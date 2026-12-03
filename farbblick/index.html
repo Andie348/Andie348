@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0b1c24" />
@@ -19,13 +19,15 @@
   <main class="app" id="app">
     <header class="brand-bar">
       <h1 class="brand">Farbblick</h1>
-      <p class="tagline">Farbe sehen. Farbe benennen.</p>
     </header>
 
     <section class="stage" aria-label="Bild-Vorschau">
       <div class="viewfinder" id="viewfinder">
-        <video id="video" playsinline autoplay muted></video>
-        <img id="still" alt="Ausgewähltes Foto" hidden />
+        <div class="media-layer" id="mediaLayer">
+          <video id="video" playsinline autoplay muted></video>
+          <img id="still" alt="Ausgewähltes Foto" hidden />
+        </div>
+        <img id="originalStill" alt="" hidden aria-hidden="true" />
         <canvas id="sampleCanvas" width="16" height="16" hidden></canvas>
 
         <div class="crosshair" id="crosshair" aria-hidden="true">
@@ -69,6 +71,8 @@
           <span id="colorHex">#------</span>
           <span class="sep" aria-hidden="true">·</span>
           <span id="colorCategory">—</span>
+          <span class="sep color-note-sep" id="colorNoteSep" hidden aria-hidden="true">·</span>
+          <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
         </p>
       </div>
     </section>
