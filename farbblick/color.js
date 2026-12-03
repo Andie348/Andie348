@@ -259,7 +259,8 @@
     };
   }
 
-  // Okabe–Ito–ähnliche Palette (gut unterscheidbar bei Rot-Grün-Sehschwäche)
+  // CVD-sichere Zielpalette: Gelb und Grün bewusst weit auseinander
+  // (Orange vs. Blau), weil Okabe-Gelb und Blaugrün bei Rot-Grün oft gleich wirken.
   /**
    * CVD-safe solids for remapped drawing strokes/fills.
    * Paper, black ink and gray stay untouched (not in the remap targets).
@@ -268,16 +269,21 @@
     { r: 0, g: 0, b: 0 }, // Schwarz / Tinte (naming / detection only)
     { r: 255, g: 255, b: 255 }, // Weiß / Papier
     { r: 153, g: 153, b: 153 }, // Grau
-    { r: 0, g: 114, b: 178 }, // Blau
+    { r: 0, g: 114, b: 178 }, // Blau (Ziele für Grün)
     { r: 86, g: 180, b: 233 }, // Hellblau
-    { r: 0, g: 158, b: 115 }, // Blaugrün
-    { r: 240, g: 228, b: 66 }, // Gelb
-    { r: 230, g: 159, b: 0 }, // Orange
+    { r: 0, g: 158, b: 115 }, // Blaugrün (nur Fallback; Grün→Blau bevorzugt)
+    { r: 240, g: 228, b: 66 }, // Gelb (nur Fallback; Gelb→Orange bevorzugt)
+    { r: 230, g: 159, b: 0 }, // Orange (Ziele für Gelb)
     { r: 213, g: 94, b: 0 }, // Rostbraun
     { r: 204, g: 121, b: 167 }, // Magenta
   ];
 
   const CHROMA_SAFE = SAFE_PALETTE.slice(3);
+  const SAFE_BLUE = SAFE_PALETTE[3];
+  const SAFE_SKY = SAFE_PALETTE[4];
+  const SAFE_ORANGE = SAFE_PALETTE[7];
+  const SAFE_VERMILION = SAFE_PALETTE[8];
+  const SAFE_MAGENTA = SAFE_PALETTE[9];
 
   function luminance(r, g, b) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -962,14 +968,34 @@
     return d > 180 ? 360 - d : d;
   }
 
-  /** Map a source hue to the nearest CVD-safe chroma (keeps orange≠blue≠green). */
+  /**
+   * Map source hue → CVD-safe chroma with forced yellow≠green split:
+   * yellows → orange (warm), greens → blue (cool). Nearest-hue alone
+   * collapses Okabe yellow and bluish-green for many red-green viewers.
+   */
   function nearestChromaSafe(h) {
+    const hue = ((h % 360) + 360) % 360;
+    // Yellow / gold / lime → strong orange (not a yellow-green)
+    if (hue >= 32 && hue < 88) return SAFE_ORANGE;
+    // Green / chartreuse-green / teal → blue (cool vs warm orange)
+    if (hue >= 88 && hue < 168) return SAFE_BLUE;
+    // Cyan → sky blue
+    if (hue >= 168 && hue < 200) return SAFE_SKY;
+    // Blue already near SAFE_BLUE / SAFE_SKY
+    if (hue >= 200 && hue < 255) return hue < 225 ? SAFE_BLUE : SAFE_SKY;
+    // Purple / magenta
+    if (hue >= 255 && hue < 330) return SAFE_MAGENTA;
+    // Red / vermillion
+    if (hue >= 330 || hue < 18) return SAFE_VERMILION;
+    // Orange-red already warm
+    if (hue >= 18 && hue < 32) return SAFE_ORANGE;
+
     let best = CHROMA_SAFE[0];
     let bestD = Infinity;
     for (let i = 0; i < CHROMA_SAFE.length; i += 1) {
       const c = CHROMA_SAFE[i];
       const ch = rgbToHsl(c.r, c.g, c.b).h;
-      const d = hueDist(h, ch);
+      const d = hueDist(hue, ch);
       if (d < bestD) {
         bestD = d;
         best = c;
@@ -981,18 +1007,21 @@
   function remapMaskedPixel(data, i, hsl) {
     const safe = nearestChromaSafe(hsl.h);
     const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
+    const warmOrange = safe === SAFE_ORANGE || safe === SAFE_VERMILION;
+    const coolBlue = safe === SAFE_BLUE || safe === SAFE_SKY;
     let outS;
     let outL;
-    // Highlighter / pale wash: keep it readable but not neon-dominant.
+    // Highlighter / pale wash: keep readable, but push yellow→orange and
+    // green→blue far enough apart that they do not read as the same tint.
     if (hsl.l >= 74 && hsl.s <= 58) {
-      outS = clamp(Math.max(hsl.s * 1.1, 30), 28, 58);
-      outL = clamp(hsl.l, 68, 90);
+      outS = clamp(Math.max(hsl.s * 1.15, warmOrange || coolBlue ? 42 : 30), 28, 64);
+      outL = clamp(hsl.l, warmOrange ? 58 : 66, warmOrange ? 82 : 90);
     } else if (hsl.l >= 62 && hsl.s < 40) {
-      outS = clamp(Math.max(hsl.s * 1.15, 38), 34, 68);
-      outL = clamp(hsl.l, 56, 88);
+      outS = clamp(Math.max(hsl.s * 1.2, warmOrange || coolBlue ? 48 : 38), 34, 72);
+      outL = clamp(hsl.l, warmOrange ? 48 : 54, 86);
     } else {
       // Solid marker strokes: CVD-safe chroma, preserve relative lightness.
-      outS = Math.max(55, safeHsl.s);
+      outS = Math.max(warmOrange || coolBlue ? 62 : 55, safeHsl.s);
       outL = clamp(hsl.l, 18, 92);
     }
     const out = hslToRgb(safeHsl.h, outS, outL);
