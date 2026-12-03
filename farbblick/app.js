@@ -3,6 +3,8 @@
 
   const video = document.getElementById("video");
   const still = document.getElementById("still");
+  const originalStill = document.getElementById("originalStill");
+  const mediaLayer = document.getElementById("mediaLayer");
   const canvas = document.getElementById("sampleCanvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const zoomCanvas = document.getElementById("zoomCanvas");
@@ -12,6 +14,8 @@
   const colorNameEl = document.getElementById("colorName");
   const colorHexEl = document.getElementById("colorHex");
   const colorCategoryEl = document.getElementById("colorCategory");
+  const colorNoteEl = document.getElementById("colorNote");
+  const colorNoteSep = document.getElementById("colorNoteSep");
   const swatchEl = document.getElementById("swatch");
   const permissionEl = document.getElementById("permission");
   const permissionTextEl = document.getElementById("permissionText");
@@ -25,20 +29,28 @@
 
   const SAMPLE = 9;
   const STABLE_DELTA = 14;
-  const ZOOM = 2;
+  const LOUPE_ZOOM = 2;
+  const MIN_SCALE = 1;
+  const MAX_SCALE = 6;
 
   let stream = null;
   let currentName = "";
   let rafId = 0;
-  let mode = "live"; // live | photo
+  let mode = "live";
   let lastRgb = { r: 0, g: 0, b: 0 };
   let probeX = 0.5;
   let probeY = 0.5;
-  let pointing = false;
-  let dragOrigin = null;
   let objectUrl = null;
   let originalStillUrl = null;
   let cvdActive = false;
+
+  let viewScale = 1;
+  let viewPanX = 0;
+  let viewPanY = 0;
+
+  const pointers = new Map();
+  let dragOrigin = null;
+  let pinch = null;
 
   function isSecureContextOk() {
     return window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -68,6 +80,29 @@
     crosshair.style.top = `${probeY * 100}%`;
   }
 
+  function resetViewTransform() {
+    viewScale = 1;
+    viewPanX = 0;
+    viewPanY = 0;
+    applyMediaTransform();
+  }
+
+  function clampPan() {
+    const rect = viewfinder.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    if (!w || !h) return;
+    const maxX = w * (viewScale - 1);
+    const maxY = h * (viewScale - 1);
+    viewPanX = Math.min(0, Math.max(-maxX, viewPanX));
+    viewPanY = Math.min(0, Math.max(-maxY, viewPanY));
+  }
+
+  function applyMediaTransform() {
+    clampPan();
+    mediaLayer.style.transform = `translate(${viewPanX}px, ${viewPanY}px) scale(${viewScale})`;
+  }
+
   function stopCameraTracks() {
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
@@ -87,6 +122,8 @@
     cvdActive = active;
     cvdBtn.setAttribute("aria-pressed", active ? "true" : "false");
     cvdBtn.textContent = active ? "Original zeigen" : "Rot-Grün-sicher";
+    colorNoteEl.hidden = !active;
+    colorNoteSep.hidden = !active;
   }
 
   function resetCvdState() {
@@ -94,6 +131,7 @@
       URL.revokeObjectURL(originalStillUrl);
     }
     originalStillUrl = null;
+    originalStill.removeAttribute("src");
     setCvdUi(false);
   }
 
@@ -116,6 +154,7 @@
     if (!originalStillUrl) {
       originalStillUrl = work.toDataURL("image/jpeg", 0.92);
     }
+    originalStill.src = originalStillUrl;
 
     const imageData = wctx.getImageData(0, 0, work.width, work.height);
     FarbblickColor.remapForRedGreen(imageData);
@@ -133,6 +172,7 @@
     if (cvdActive && originalStillUrl) {
       clearObjectUrl();
       still.src = originalStillUrl;
+      originalStill.removeAttribute("src");
       setCvdUi(false);
       enterPhotoMode(still);
       return;
@@ -162,7 +202,7 @@
     swatchEl.setAttribute("aria-label", `${named.name}, ${named.hex}`);
   }
 
-  function activeSource() {
+  function activeDisplaySource() {
     if (mode === "photo") {
       return {
         el: still,
@@ -179,57 +219,67 @@
     };
   }
 
-  function mapLayout(el, naturalW, naturalH, fit) {
-    const rect = el.getBoundingClientRect();
-    if (!rect.width || !rect.height || !naturalW || !naturalH) return null;
+  function namingSource() {
+    if (cvdActive && originalStill.naturalWidth) {
+      return {
+        el: originalStill,
+        naturalW: originalStill.naturalWidth,
+        naturalH: originalStill.naturalHeight,
+        fit: "contain",
+      };
+    }
+    return activeDisplaySource();
+  }
+
+  function viewfinderSize() {
+    const rect = viewfinder.getBoundingClientRect();
+    return { w: rect.width, h: rect.height, rect };
+  }
+
+  /** Map probe (viewfinder fraction) through pan/zoom + object-fit into image pixels. */
+  function probeToImage(naturalW, naturalH, fit) {
+    const { w: W, h: H } = viewfinderSize();
+    if (!W || !H || !naturalW || !naturalH) return null;
+
+    const lx = (probeX * W - viewPanX) / viewScale;
+    const ly = (probeY * H - viewPanY) / viewScale;
+
     const scale =
-      fit === "contain"
-        ? Math.min(rect.width / naturalW, rect.height / naturalH)
-        : Math.max(rect.width / naturalW, rect.height / naturalH);
+      fit === "contain" ? Math.min(W / naturalW, H / naturalH) : Math.max(W / naturalW, H / naturalH);
     const dispW = naturalW * scale;
     const dispH = naturalH * scale;
-    const offsetX = (rect.width - dispW) / 2;
-    const offsetY = (rect.height - dispH) / 2;
-    return { rect, scale, offsetX, offsetY };
-  }
+    const offsetX = (W - dispW) / 2;
+    const offsetY = (H - dispH) / 2;
 
-  function probeToImage(layout, naturalW, naturalH) {
-    const px = probeX * layout.rect.width;
-    const py = probeY * layout.rect.height;
-    const ix = (px - layout.offsetX) / layout.scale;
-    const iy = (py - layout.offsetY) / layout.scale;
+    const ix = (lx - offsetX) / scale;
+    const iy = (ly - offsetY) / scale;
     if (ix < 0 || iy < 0 || ix >= naturalW || iy >= naturalH) return null;
-    return { ix, iy };
+    return { ix, iy, layoutScale: scale };
   }
 
-  function sampleFromElement(el, naturalW, naturalH, fit) {
-    const layout = mapLayout(el, naturalW, naturalH, fit);
-    if (!layout) return null;
-    const pt = probeToImage(layout, naturalW, naturalH);
+  function sampleFromSource(src) {
+    const pt = probeToImage(src.naturalW, src.naturalH, src.fit);
     if (!pt) return null;
 
     const size = SAMPLE;
-    const sx = Math.min(naturalW - size, Math.max(0, Math.floor(pt.ix - size / 2)));
-    const sy = Math.min(naturalH - size, Math.max(0, Math.floor(pt.iy - size / 2)));
+    const sx = Math.min(src.naturalW - size, Math.max(0, Math.floor(pt.ix - size / 2)));
+    const sy = Math.min(src.naturalH - size, Math.max(0, Math.floor(pt.iy - size / 2)));
 
     canvas.width = size;
     canvas.height = size;
-    ctx.drawImage(el, sx, sy, size, size, 0, 0, size, size);
+    ctx.drawImage(src.el, sx, sy, size, size, 0, 0, size, size);
     const { data } = ctx.getImageData(0, 0, size, size);
     return FarbblickColor.averageRgb(data);
   }
 
   function updateZoomLoupe() {
-    const src = activeSource();
-    const layout = mapLayout(src.el, src.naturalW, src.naturalH, src.fit);
-    if (!layout) return;
-    const pt = probeToImage(layout, src.naturalW, src.naturalH);
+    const src = activeDisplaySource();
+    const pt = probeToImage(src.naturalW, src.naturalH, src.fit);
     if (!pt) return;
 
     const loupeCss = crosshair.offsetWidth || 88;
-    // 2× zoom: source patch is half the loupe footprint on screen
-    const srcDisp = loupeCss / ZOOM;
-    const srcPx = Math.max(4, srcDisp / layout.scale);
+    const srcDisp = loupeCss / LOUPE_ZOOM;
+    const srcPx = Math.max(4, srcDisp / (pt.layoutScale * viewScale));
     const half = srcPx / 2;
     let sx = pt.ix - half;
     let sy = pt.iy - half;
@@ -246,8 +296,7 @@
   }
 
   function tick() {
-    const src = activeSource();
-    const avg = sampleFromElement(src.el, src.naturalW, src.naturalH, src.fit);
+    const avg = sampleFromSource(namingSource());
     if (avg) {
       const named = FarbblickColor.nameColor(avg.r, avg.g, avg.b);
       named._r = avg.r;
@@ -275,6 +324,7 @@
     mode = "live";
     setModeButtons();
     resetCvdState();
+    resetViewTransform();
     placeCrosshair(0.5, 0.5);
     still.hidden = true;
     still.removeAttribute("src");
@@ -354,6 +404,7 @@
   function enterPhotoMode(sourceEl) {
     mode = "photo";
     setModeButtons();
+    resetViewTransform();
     placeCrosshair(0.5, 0.5);
     stopSampling();
     stopCameraTracks();
@@ -363,7 +414,7 @@
 
     const finish = () => {
       startSampling();
-      const avg = sampleFromElement(still, still.naturalWidth, still.naturalHeight, "contain");
+      const avg = sampleFromSource(namingSource());
       if (avg) {
         const named = FarbblickColor.nameColor(avg.r, avg.g, avg.b);
         named._r = avg.r;
@@ -387,17 +438,14 @@
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     if (!vw || !vh || video.hidden) {
-      if (mode !== "live") {
-        startCamera();
-      }
+      if (mode !== "live") startCamera();
       return;
     }
 
     const snap = document.createElement("canvas");
     snap.width = vw;
     snap.height = vh;
-    const sctx = snap.getContext("2d");
-    sctx.drawImage(video, 0, 0, vw, vh);
+    snap.getContext("2d").drawImage(video, 0, 0, vw, vh);
 
     resetCvdState();
     clearObjectUrl();
@@ -427,33 +475,101 @@
     };
   }
 
+  function pointerDistance(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    return Math.hypot(dx, dy);
+  }
+
+  function pointerMid(a, b) {
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  function beginPinch() {
+    const pts = [...pointers.values()];
+    if (pts.length < 2) return;
+    const dist = pointerDistance(pts[0], pts[1]);
+    const mid = pointerMid(pts[0], pts[1]);
+    const vf = viewfinder.getBoundingClientRect();
+    pinch = {
+      startDist: Math.max(1, dist),
+      startScale: viewScale,
+      startPanX: viewPanX,
+      startPanY: viewPanY,
+      startMidX: mid.x - vf.left,
+      startMidY: mid.y - vf.top,
+    };
+    dragOrigin = null;
+  }
+
+  function updatePinch() {
+    if (!pinch || pointers.size < 2) return;
+    const pts = [...pointers.values()];
+    const dist = Math.max(1, pointerDistance(pts[0], pts[1]));
+    const mid = pointerMid(pts[0], pts[1]);
+    const vf = viewfinder.getBoundingClientRect();
+    const midX = mid.x - vf.left;
+    const midY = mid.y - vf.top;
+
+    const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinch.startScale * (dist / pinch.startDist)));
+    const contentX = (pinch.startMidX - pinch.startPanX) / pinch.startScale;
+    const contentY = (pinch.startMidY - pinch.startPanY) / pinch.startScale;
+
+    viewScale = nextScale;
+    viewPanX = midX - contentX * nextScale;
+    viewPanY = midY - contentY * nextScale;
+    applyMediaTransform();
+  }
+
   function onPointerDown(e) {
     if (e.target.closest("button")) return;
-    pointing = true;
-    viewfinder.setPointerCapture(e.pointerId);
-    const p = pointerToNorm(e.clientX, e.clientY);
-    // Keep cursor where it is; only remember drag origin for relative moves
-    if (p) dragOrigin = { x: p.x, y: p.y, probeX, probeY };
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      viewfinder.setPointerCapture(e.pointerId);
+    } catch (_) {
+      /* ignore */
+    }
+
+    if (pointers.size >= 2) {
+      beginPinch();
+    } else {
+      const p = pointerToNorm(e.clientX, e.clientY);
+      if (p) dragOrigin = { x: p.x, y: p.y, probeX, probeY };
+    }
     e.preventDefault();
   }
 
   function onPointerMove(e) {
-    if (!pointing || !dragOrigin) return;
-    const p = pointerToNorm(e.clientX, e.clientY);
-    if (!p) return;
-    placeCrosshair(dragOrigin.probeX + (p.x - dragOrigin.x), dragOrigin.probeY + (p.y - dragOrigin.y));
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size >= 2) {
+      if (!pinch) beginPinch();
+      updatePinch();
+    } else if (dragOrigin && pointers.size === 1) {
+      const p = pointerToNorm(e.clientX, e.clientY);
+      if (p) {
+        placeCrosshair(dragOrigin.probeX + (p.x - dragOrigin.x), dragOrigin.probeY + (p.y - dragOrigin.y));
+      }
+    }
     e.preventDefault();
   }
 
   function onPointerUp(e) {
-    if (!pointing) return;
-    pointing = false;
-    dragOrigin = null;
+    pointers.delete(e.pointerId);
     try {
       viewfinder.releasePointerCapture(e.pointerId);
     } catch (_) {
-      /* already released */
+      /* ignore */
     }
+
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 1) {
+      const remaining = [...pointers.entries()][0];
+      const p = pointerToNorm(remaining[1].x, remaining[1].y);
+      if (p) dragOrigin = { x: p.x, y: p.y, probeX, probeY };
+    }
+    if (pointers.size === 0) dragOrigin = null;
   }
 
   viewfinder.addEventListener("pointerdown", onPointerDown);
@@ -492,5 +608,6 @@
   });
 
   placeCrosshair(0.5, 0.5);
+  applyMediaTransform();
   startCamera();
 })();
