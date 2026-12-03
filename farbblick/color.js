@@ -178,12 +178,11 @@
 
   // Okabe–Ito–ähnliche Palette (gut unterscheidbar bei Rot-Grün-Sehschwäche)
   /**
-   * ~10 discrete Okabe–Ito–inspired colors that stay separable under
-   * red–green CVD (plus ink / paper neutrals). Sehhilfe snaps every pixel
-   * to the nearest of these — no intermediate shades.
+   * CVD-safe solids for remapped drawing strokes/fills.
+   * Paper, black ink and gray stay untouched (not in the remap targets).
    */
   const SAFE_PALETTE = [
-    { r: 0, g: 0, b: 0 }, // Schwarz / Tinte
+    { r: 0, g: 0, b: 0 }, // Schwarz / Tinte (naming / detection only)
     { r: 255, g: 255, b: 255 }, // Weiß / Papier
     { r: 153, g: 153, b: 153 }, // Grau
     { r: 0, g: 114, b: 178 }, // Blau
@@ -195,92 +194,258 @@
     { r: 204, g: 121, b: 167 }, // Magenta
   ];
 
-  /** Prefer luminance + blue–yellow separation; downweight red–green. */
-  function cvdDistanceSq(r1, g1, b1, r2, g2, b2) {
-    const y1 = 0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1;
-    const y2 = 0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2;
-    const by1 = b1 - (r1 + g1) * 0.5;
-    const by2 = b2 - (r2 + g2) * 0.5;
-    const rg1 = r1 - g1;
-    const rg2 = r2 - g2;
-    const dy = y1 - y2;
-    const dby = by1 - by2;
-    const drg = rg1 - rg2;
-    return dy * dy * 2.2 + dby * dby * 1.6 + drg * drg * 0.2;
+  const CHROMA_SAFE = SAFE_PALETTE.slice(3);
+
+  function luminance(r, g, b) {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
 
-  function nearestSafeColor(r, g, b) {
-    let best = SAFE_PALETTE[0];
-    let bestDist = Infinity;
-    for (let i = 0; i < SAFE_PALETTE.length; i += 1) {
-      const c = SAFE_PALETTE[i];
-      const d = cvdDistanceSq(r, g, b, c.r, c.g, c.b);
-      if (d < bestDist) {
-        bestDist = d;
+  function hueBucket(h) {
+    return Math.floor((((h % 360) + 360) % 360) / 30);
+  }
+
+  /**
+   * "Special colors on white": marker lines, fills, circles, dots.
+   * Neutrals (paper / black print) are never special.
+   */
+  function isSpecialColor(r, g, b) {
+    const y = luminance(r, g, b);
+    const hsl = rgbToHsl(r, g, b);
+    if (y >= 246 && hsl.s < 14) return false; // paper
+    if (hsl.s < 11) return false; // gray / black ink
+    if (y <= 48 && hsl.s < 40) return false; // dark print, slight cast
+    // Saturated drawing ink
+    if (hsl.s >= 18 && hsl.l >= 12 && hsl.l <= 94) return true;
+    // Pale tinted fills on worksheets (e.g. light blue triangle)
+    if (hsl.s >= 10 && hsl.l >= 68 && hsl.l <= 96 && y < 252) return true;
+    return false;
+  }
+
+  function find(parent, i) {
+    let root = i;
+    while (parent[root] !== root) root = parent[root];
+    let cur = i;
+    while (cur !== root) {
+      const next = parent[cur];
+      parent[cur] = root;
+      cur = next;
+    }
+    return root;
+  }
+
+  function union(parent, a, b) {
+    const ra = find(parent, a);
+    const rb = find(parent, b);
+    if (ra !== rb) parent[rb] = ra;
+  }
+
+  /**
+   * Build a mask of drawing strokes/fills vs text-like glyphs.
+   * Full-frame scan; skips ink that looks like labels (small glyph components)
+   * even when those labels share the geometry colors.
+   */
+  function buildDrawingMask(imageData) {
+    const { width: w, height: h, data } = imageData;
+    const n = w * h;
+    const special = new Uint8Array(n);
+    const buckets = new Int8Array(n);
+    const parent = new Int32Array(n);
+
+    for (let p = 0; p < n; p += 1) {
+      parent[p] = p;
+      buckets[p] = -1;
+      const i = p * 4;
+      if (!isSpecialColor(data[i], data[i + 1], data[i + 2])) continue;
+      special[p] = 1;
+      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      buckets[p] = hueBucket(hsl.h);
+    }
+
+    // 8-connected components within neighboring hue buckets
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = y * w + x;
+        if (!special[p]) continue;
+        const b0 = buckets[p];
+        for (let dy = 0; dy <= 1; dy += 1) {
+          for (let dx = dy === 0 ? 1 : -1; dx <= 1; dx += 1) {
+            const xx = x + dx;
+            const yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+            const q = yy * w + xx;
+            if (!special[q]) continue;
+            const db = Math.abs(buckets[q] - b0);
+            if (db <= 1 || db >= 11) union(parent, p, q);
+          }
+        }
+      }
+    }
+
+    const comps = new Map();
+    for (let p = 0; p < n; p += 1) {
+      if (!special[p]) continue;
+      const root = find(parent, p);
+      let c = comps.get(root);
+      if (!c) {
+        c = {
+          root,
+          area: 0,
+          minX: w,
+          minY: h,
+          maxX: 0,
+          maxY: 0,
+          sumX: 0,
+          sumY: 0,
+          sumBucket: 0,
+          perimeter: 0,
+        };
+        comps.set(root, c);
+      }
+      const x = p % w;
+      const y = (p / w) | 0;
+      c.area += 1;
+      c.sumX += x;
+      c.sumY += y;
+      c.sumBucket += buckets[p];
+      if (x < c.minX) c.minX = x;
+      if (y < c.minY) c.minY = y;
+      if (x > c.maxX) c.maxX = x;
+      if (y > c.maxY) c.maxY = y;
+
+      // cheap perimeter: missing special 4-neighbor
+      const left = x > 0 && special[p - 1];
+      const right = x + 1 < w && special[p + 1];
+      const up = y > 0 && special[p - w];
+      const down = y + 1 < h && special[p + w];
+      if (!left || !right || !up || !down) c.perimeter += 1;
+    }
+
+    const minDim = Math.min(w, h);
+    const drawingRoots = new Set();
+    const list = [...comps.values()];
+
+    for (let i = 0; i < list.length; i += 1) {
+      const c = list[i];
+      const bw = c.maxX - c.minX + 1;
+      const bh = c.maxY - c.minY + 1;
+      const span = Math.max(bw, bh);
+      const shortSide = Math.min(bw, bh);
+      const boxArea = Math.max(1, bw * bh);
+      const fillRatio = c.area / boxArea;
+      const elongation = span / Math.max(1, shortSide);
+      const meanBucket = c.sumBucket / c.area;
+
+      const isLongStroke = span >= minDim * 0.2 || (elongation >= 3.2 && span >= 30);
+      const isLargeFill = c.area >= Math.max(350, minDim * 1.2) && fillRatio >= 0.28;
+      const isMarkerDot =
+        c.area >= 6 && c.area <= 120 && span <= 16 && fillRatio >= 0.42 && elongation <= 2.2;
+      const isRingy =
+        c.area >= 180 && span >= minDim * 0.28 && fillRatio <= 0.55 && elongation <= 2.8;
+
+      c.meanBucket = meanBucket;
+      c.cx = c.sumX / c.area;
+      c.cy = c.sumY / c.area;
+      c.span = span;
+      c.isDrawing = isLongStroke || isLargeFill || isMarkerDot || isRingy;
+      if (c.isDrawing) drawingRoots.add(c.root);
+    }
+
+    // Promote only solid little marks next to drawing (right-angle ticks, AA fringe).
+    // Do NOT use large bboxes (circle/lines) — labels sit inside those boxes.
+    for (let i = 0; i < list.length; i += 1) {
+      const c = list[i];
+      if (c.isDrawing) continue;
+      const bw = c.maxX - c.minX + 1;
+      const bh = c.maxY - c.minY + 1;
+      const fillRatio = c.area / Math.max(1, bw * bh);
+      const solidMark =
+        c.area <= 140 && c.span <= 22 && fillRatio >= 0.4 && c.span / Math.max(1, Math.min(bw, bh)) <= 2.4;
+      if (!solidMark) continue;
+
+      const pad = 6;
+      let nearDraw = false;
+      for (let yy = Math.max(0, c.minY - pad); yy <= Math.min(h - 1, c.maxY + pad) && !nearDraw; yy += 1) {
+        for (let xx = Math.max(0, c.minX - pad); xx <= Math.min(w - 1, c.maxX + pad); xx += 1) {
+          const q = yy * w + xx;
+          if (!special[q]) continue;
+          const root = find(parent, q);
+          if (!drawingRoots.has(root)) continue;
+          const db = Math.abs(buckets[q] - Math.round(c.meanBucket));
+          if (db <= 1 || db >= 11) {
+            nearDraw = true;
+            break;
+          }
+        }
+      }
+      if (nearDraw) {
+        c.isDrawing = true;
+        drawingRoots.add(c.root);
+      }
+    }
+
+    const mask = new Uint8Array(n);
+    for (let p = 0; p < n; p += 1) {
+      if (!special[p]) continue;
+      const root = find(parent, p);
+      if (drawingRoots.has(root)) mask[p] = 1;
+    }
+    return mask;
+  }
+
+  function hueDist(a, b) {
+    const d = Math.abs(a - b) % 360;
+    return d > 180 ? 360 - d : d;
+  }
+
+  /** Map a source hue to the nearest CVD-safe chroma (keeps orange≠blue≠green). */
+  function nearestChromaSafe(h) {
+    let best = CHROMA_SAFE[0];
+    let bestD = Infinity;
+    for (let i = 0; i < CHROMA_SAFE.length; i += 1) {
+      const c = CHROMA_SAFE[i];
+      const ch = rgbToHsl(c.r, c.g, c.b).h;
+      const d = hueDist(h, ch);
+      if (d < bestD) {
+        bestD = d;
         best = c;
       }
     }
     return best;
   }
 
-  function luminance(r, g, b) {
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  function remapMaskedPixel(data, i, hsl) {
+    const safe = nearestChromaSafe(hsl.h);
+    const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
+    // Keep relative lightness so pale fills stay pale, lines stay vivid.
+    const out = hslToRgb(safeHsl.h, Math.max(55, safeHsl.s), clamp(hsl.l, 18, 92));
+    data[i] = out.r;
+    data[i + 1] = out.g;
+    data[i + 2] = out.b;
   }
 
   /**
-   * Snap every pixel across the full frame to the ~10 CVD-safe solids.
-   * Mutates and returns the same ImageData.
+   * Remap only special-colored drawing (lines, fills, markers, circles).
+   * Paper, black/dark print, and text-like glyphs stay unchanged.
    */
   function remapForRedGreen(imageData) {
     const data = imageData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const safe = nearestSafeColor(data[i], data[i + 1], data[i + 2]);
-      data[i] = safe.r;
-      data[i + 1] = safe.g;
-      data[i + 2] = safe.b;
+    const mask = buildDrawingMask(imageData);
+
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+      if (!mask[p]) continue;
+      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      remapMaskedPixel(data, i, hsl);
     }
     return imageData;
   }
 
-  /** Mild 3×3 box blur — reduces camera noise before hard quantization. */
-  function softBlur(imageData) {
-    const { width: w, height: h, data } = imageData;
-    const src = new Uint8ClampedArray(data);
-    for (let y = 1; y < h - 1; y += 1) {
-      for (let x = 1; x < w - 1; x += 1) {
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          for (let dx = -1; dx <= 1; dx += 1) {
-            const j = ((y + dy) * w + (x + dx)) * 4;
-            r += src[j];
-            g += src[j + 1];
-            b += src[j + 2];
-          }
-        }
-        const i = (y * w + x) * 4;
-        data[i] = Math.round(r / 9);
-        data[i + 1] = Math.round(g / 9);
-        data[i + 2] = Math.round(b / 9);
-      }
-    }
-    return imageData;
-  }
-
-  /**
-   * Slightly push chromatic pixels away from gray so marker ink
-   * survives quantization more cleanly on worksheets.
-   */
-  function boostChromatic(imageData) {
+  function boostMasked(imageData, mask) {
     const data = imageData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const hsl = rgbToHsl(r, g, b);
-      if (hsl.s < 14 || hsl.l < 8 || hsl.l > 94) continue;
-      const boosted = hslToRgb(hsl.h, Math.min(100, hsl.s * 1.35 + 8), hsl.l);
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+      if (!mask[p]) continue;
+      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      if (hsl.s < 10 || hsl.l < 8 || hsl.l > 96) continue;
+      const boosted = hslToRgb(hsl.h, Math.min(100, hsl.s * 1.25 + 6), hsl.l);
       data[i] = boosted.r;
       data[i + 1] = boosted.g;
       data[i + 2] = boosted.b;
@@ -288,77 +453,18 @@
     return imageData;
   }
 
-  function paletteIndex(r, g, b) {
-    for (let k = 0; k < SAFE_PALETTE.length; k += 1) {
-      const c = SAFE_PALETTE[k];
-      if (c.r === r && c.g === g && c.b === b) return k;
-    }
-    const safe = nearestSafeColor(r, g, b);
-    for (let k = 0; k < SAFE_PALETTE.length; k += 1) {
-      const c = SAFE_PALETTE[k];
-      if (c.r === safe.r && c.g === safe.g && c.b === safe.b) return k;
-    }
-    return 0;
-  }
-
-  /** 3×3 majority vote over palette indices → cleaner solid regions. */
-  function majorityClean(imageData) {
-    const { width: w, height: h, data } = imageData;
-    const n = w * h;
-    const idx = new Uint8Array(n);
-    for (let p = 0; p < n; p += 1) {
-      const i = p * 4;
-      idx[p] = paletteIndex(data[i], data[i + 1], data[i + 2]);
-    }
-
-    const out = new Uint8Array(n);
-    const counts = new Uint8Array(SAFE_PALETTE.length);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        counts.fill(0);
-        const x0 = x > 0 ? x - 1 : 0;
-        const x1 = x < w - 1 ? x + 1 : w - 1;
-        const y0 = y > 0 ? y - 1 : 0;
-        const y1 = y < h - 1 ? y + 1 : h - 1;
-        for (let yy = y0; yy <= y1; yy += 1) {
-          const row = yy * w;
-          for (let xx = x0; xx <= x1; xx += 1) {
-            counts[idx[row + xx]] += 1;
-          }
-        }
-        let best = idx[y * w + x];
-        let bestC = counts[best];
-        for (let k = 0; k < counts.length; k += 1) {
-          if (counts[k] > bestC) {
-            bestC = counts[k];
-            best = k;
-          }
-        }
-        out[y * w + x] = best;
-      }
-    }
-
-    for (let p = 0; p < n; p += 1) {
-      const c = SAFE_PALETTE[out[p]];
-      const i = p * 4;
-      data[i] = c.r;
-      data[i + 1] = c.g;
-      data[i + 2] = c.b;
-    }
-    return imageData;
-  }
-
   /**
-   * Thorough still-frame Sehhilfe: denoise → boost markers →
-   * hard-quantize the WHOLE image to ~10 CVD-safe colors → clean regions.
+   * Thorough still-frame Sehhilfe: full-frame pass that remaps only
+   * colored drawing on paper and leaves text/labels untouched.
    */
   function remapThorough(imageData) {
-    softBlur(imageData);
-    boostChromatic(imageData);
-    remapForRedGreen(imageData);
-    // Majority filter is costly; skip on very large frames.
-    if (imageData.width * imageData.height <= 1.6e6) {
-      majorityClean(imageData);
+    const mask = buildDrawingMask(imageData);
+    boostMasked(imageData, mask);
+    const data = imageData.data;
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+      if (!mask[p]) continue;
+      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      remapMaskedPixel(data, i, hsl);
     }
     return imageData;
   }

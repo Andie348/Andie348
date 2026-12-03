@@ -1,6 +1,6 @@
 # Farbblick
 
-Mobile-first Web-App: Farben mit Live-Kamera erkennen, Foto/Galerie laden, mit dem Finger abtasten – und das **gesamte Bild** für Rot-Grün-Sehschwäche auf ≈10 sichere Vollfarben umfärben.
+Mobile-first Web-App: Farben mit Live-Kamera erkennen, Foto/Galerie laden, mit dem Finger abtasten – und auf Arbeitsblättern **farbige Linien/Flächen/Marker** für Rot-Grün-Sehschwäche umfärben, ohne Text und Beschriftungen anzufassen.
 
 ## Lokal starten
 
@@ -15,5 +15,5 @@ Dann im Browser öffnen: `http://127.0.0.1:8765`
 
 - **Live / Foto / Galerie:** Bildquelle wählen
 - Kreuz erst beim Ziehen bewegen; im Ring 2×-Zoom
-- **Sehhilfe:** alle Pixel auf ≈10 CVD-sichere Farben (Original wieder zuschaltbar)
+- **Sehhilfe:** nur besondere Zeichenfarben → CVD-sichere Palette; Text/Labels bleiben (Original wieder zuschaltbar)
 - **Arbeitsblatt erkannt:** Kamera schlägt Foto vor → gründliche Offline-Sehhilfe über das ganze Blatt
