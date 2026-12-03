@@ -150,10 +150,106 @@
     };
   }
 
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    s = clamp(s, 0, 100) / 100;
+    l = clamp(l, 0, 100) / 100;
+    if (s === 0) {
+      const v = Math.round(l * 255);
+      return { r: v, g: v, b: v };
+    }
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const hk = h / 360;
+    return {
+      r: Math.round(hue2rgb(p, q, hk + 1 / 3) * 255),
+      g: Math.round(hue2rgb(p, q, hk) * 255),
+      b: Math.round(hue2rgb(p, q, hk - 1 / 3) * 255),
+    };
+  }
+
+  // Okabe–Ito–ähnliche Palette (gut unterscheidbar bei Rot-Grün-Sehschwäche)
+  const SAFE_PALETTE = [
+    { r: 0, g: 114, b: 178 }, // Blau
+    { r: 230, g: 159, b: 0 }, // Orange
+    { r: 86, g: 180, b: 233 }, // Hellblau
+    { r: 204, g: 121, b: 167 }, // Magenta/Lila
+    { r: 213, g: 94, b: 0 }, // Rostorange
+    { r: 0, g: 158, b: 115 }, // Blaugrün
+    { r: 240, g: 228, b: 66 }, // Gelb
+  ];
+
+  function hueBucket(h) {
+    return Math.floor((((h % 360) + 360) % 360) / 30);
+  }
+
+  function isChromatic(hsl) {
+    return hsl.s >= 18 && hsl.l > 10 && hsl.l < 92;
+  }
+
+  /**
+   * Remap ImageData colors so sketch markers stay distinguishable
+   * for red–green color vision deficiency. Neutrals (paper/ink) stay gray.
+   * Mutates and returns the same ImageData.
+   */
+  function remapForRedGreen(imageData) {
+    const data = imageData.data;
+    const counts = new Array(12).fill(0);
+
+    for (let i = 0; i < data.length; i += 4) {
+      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      if (isChromatic(hsl)) counts[hueBucket(hsl.h)] += 1;
+    }
+
+    const ranked = counts
+      .map((c, bucket) => ({ c, bucket }))
+      .filter((x) => x.c > 0)
+      .sort((a, b) => b.c - a.c);
+
+    const bucketToSafe = new Array(12).fill(null);
+    ranked.forEach((item, idx) => {
+      bucketToSafe[item.bucket] = SAFE_PALETTE[idx % SAFE_PALETTE.length];
+    });
+
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const hsl = rgbToHsl(r, g, b);
+
+      if (!isChromatic(hsl)) {
+        const y = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        data[i] = y;
+        data[i + 1] = y;
+        data[i + 2] = y;
+        continue;
+      }
+
+      const safe = bucketToSafe[hueBucket(hsl.h)] || SAFE_PALETTE[0];
+      const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
+      const out = hslToRgb(safeHsl.h, Math.max(55, safeHsl.s), hsl.l);
+      data[i] = out.r;
+      data[i + 1] = out.g;
+      data[i + 2] = out.b;
+    }
+
+    return imageData;
+  }
+
   global.FarbblickColor = {
     nameColor,
     rgbToHex,
     rgbToHsl,
+    hslToRgb,
     averageRgb,
+    remapForRedGreen,
   };
 })(window);

@@ -21,6 +21,7 @@
   const captureBtn = document.getElementById("captureBtn");
   const galleryBtn = document.getElementById("galleryBtn");
   const galleryInput = document.getElementById("galleryInput");
+  const cvdBtn = document.getElementById("cvdBtn");
 
   const SAMPLE = 9;
   const STABLE_DELTA = 14;
@@ -36,6 +37,8 @@
   let pointing = false;
   let dragOrigin = null;
   let objectUrl = null;
+  let originalStillUrl = null;
+  let cvdActive = false;
 
   function isSecureContextOk() {
     return window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -74,10 +77,78 @@
   }
 
   function clearObjectUrl() {
-    if (objectUrl) {
+    if (objectUrl && objectUrl !== originalStillUrl && objectUrl.startsWith("blob:")) {
       URL.revokeObjectURL(objectUrl);
-      objectUrl = null;
     }
+    objectUrl = null;
+  }
+
+  function setCvdUi(active) {
+    cvdActive = active;
+    cvdBtn.setAttribute("aria-pressed", active ? "true" : "false");
+    cvdBtn.textContent = active ? "Original zeigen" : "Rot-Grün-sicher";
+  }
+
+  function resetCvdState() {
+    if (originalStillUrl && originalStillUrl.startsWith("blob:") && originalStillUrl !== objectUrl) {
+      URL.revokeObjectURL(originalStillUrl);
+    }
+    originalStillUrl = null;
+    setCvdUi(false);
+  }
+
+  function drawSourceToCanvas(el, w, h) {
+    const work = document.createElement("canvas");
+    const maxSide = 1600;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    work.width = Math.max(1, Math.round(w * scale));
+    work.height = Math.max(1, Math.round(h * scale));
+    const wctx = work.getContext("2d", { willReadFrequently: true });
+    wctx.drawImage(el, 0, 0, work.width, work.height);
+    return work;
+  }
+
+  function applyCvdRemapFromElement(el, w, h) {
+    if (!w || !h) return false;
+    const work = drawSourceToCanvas(el, w, h);
+    const wctx = work.getContext("2d", { willReadFrequently: true });
+
+    if (!originalStillUrl) {
+      originalStillUrl = work.toDataURL("image/jpeg", 0.92);
+    }
+
+    const imageData = wctx.getImageData(0, 0, work.width, work.height);
+    FarbblickColor.remapForRedGreen(imageData);
+    wctx.putImageData(imageData, 0, 0);
+
+    clearObjectUrl();
+    objectUrl = work.toDataURL("image/jpeg", 0.92);
+    still.src = objectUrl;
+    setCvdUi(true);
+    enterPhotoMode(still);
+    return true;
+  }
+
+  function runCvdRemap() {
+    if (cvdActive && originalStillUrl) {
+      clearObjectUrl();
+      still.src = originalStillUrl;
+      setCvdUi(false);
+      enterPhotoMode(still);
+      return;
+    }
+
+    if (mode === "photo" && still.naturalWidth) {
+      applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight);
+      return;
+    }
+
+    if (mode === "live" && video.videoWidth) {
+      applyCvdRemapFromElement(video, video.videoWidth, video.videoHeight);
+      return;
+    }
+
+    showPermission("Bitte zuerst ein Foto aufnehmen oder ein Bild aus der Galerie laden.");
   }
 
   function applyNamedColor(named) {
@@ -203,6 +274,7 @@
   async function startCamera() {
     mode = "live";
     setModeButtons();
+    resetCvdState();
     placeCrosshair(0.5, 0.5);
     still.hidden = true;
     still.removeAttribute("src");
@@ -327,6 +399,7 @@
     const sctx = snap.getContext("2d");
     sctx.drawImage(video, 0, 0, vw, vh);
 
+    resetCvdState();
     clearObjectUrl();
     objectUrl = snap.toDataURL("image/jpeg", 0.92);
     still.src = objectUrl;
@@ -338,6 +411,7 @@
       showPermission("Bitte eine Bilddatei aus der Galerie wählen.");
       return;
     }
+    resetCvdState();
     clearObjectUrl();
     objectUrl = URL.createObjectURL(file);
     still.src = objectUrl;
@@ -407,6 +481,10 @@
   galleryInput.addEventListener("change", () => {
     const file = galleryInput.files && galleryInput.files[0];
     if (file) loadGalleryFile(file);
+  });
+
+  cvdBtn.addEventListener("click", () => {
+    runCvdRemap();
   });
 
   retryBtn.addEventListener("click", () => {
