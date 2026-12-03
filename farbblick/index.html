@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#0b1c24" />
+  <meta name="theme-color" content="#05080a" />
   <meta name="description" content="Farbblick – Farben mit der Kamera oder auf Fotos erkennen und auf Deutsch benennen." />
   <title>Farbblick</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -14,68 +14,72 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="atmosphere" aria-hidden="true"></div>
-
   <main class="app" id="app">
-    <header class="brand-bar">
-      <h1 class="brand">Farbblick</h1>
-    </header>
+    <div class="viewfinder" id="viewfinder">
+      <div class="media-layer" id="mediaLayer">
+        <video id="video" playsinline autoplay muted></video>
+        <img id="still" alt="Ausgewähltes Foto" hidden />
+      </div>
+      <img id="originalStill" alt="" hidden aria-hidden="true" />
+      <canvas id="sampleCanvas" width="16" height="16" hidden></canvas>
 
-    <section class="stage" aria-label="Bild-Vorschau">
-      <div class="viewfinder" id="viewfinder">
-        <div class="media-layer" id="mediaLayer">
-          <video id="video" playsinline autoplay muted></video>
-          <img id="still" alt="Ausgewähltes Foto" hidden />
-        </div>
-        <img id="originalStill" alt="" hidden aria-hidden="true" />
-        <canvas id="sampleCanvas" width="16" height="16" hidden></canvas>
+      <div class="vignette" aria-hidden="true"></div>
 
-        <div class="crosshair" id="crosshair" aria-hidden="true">
-          <canvas id="zoomCanvas" class="crosshair-zoom" width="160" height="160"></canvas>
-          <span class="crosshair-ring"></span>
-          <span class="crosshair-dot"></span>
-        </div>
+      <div class="crosshair" id="crosshair" aria-hidden="true">
+        <canvas id="zoomCanvas" class="crosshair-zoom" width="160" height="160"></canvas>
+        <span class="crosshair-ring"></span>
+        <span class="crosshair-dot"></span>
+      </div>
 
-        <div class="permission" id="permission" hidden>
+      <header class="top-chrome">
+        <h1 class="brand glass-chip">Farbblick</h1>
+      </header>
+
+      <div class="permission" id="permission" hidden>
+        <div class="glass-panel permission-panel">
           <p class="permission-title">Kamera freigeben</p>
           <p class="permission-text" id="permissionText">
             Damit Farbblick Farben erkennen kann, braucht es Zugriff auf die Kamera.
           </p>
-          <button type="button" class="btn btn-primary" id="retryCamera">Erneut versuchen</button>
+          <button type="button" class="btn glass-btn glass-btn-strong" id="retryCamera">Erneut versuchen</button>
         </div>
+      </div>
 
-        <div class="loading" id="loading">
+      <div class="loading" id="loading">
+        <div class="glass-panel loading-panel">
           <p>Kamera wird gestartet…</p>
         </div>
       </div>
-    </section>
 
-    <section class="mode-bar" aria-label="Bildquelle">
-      <button type="button" class="btn btn-mode" id="liveBtn" aria-pressed="true">Live</button>
-      <button type="button" class="btn btn-mode" id="captureBtn">Foto</button>
-      <button type="button" class="btn btn-mode" id="galleryBtn">Galerie</button>
-      <input type="file" id="galleryInput" accept="image/*" hidden />
-    </section>
+      <footer class="bottom-chrome">
+        <section class="readout glass-panel" aria-live="polite" aria-atomic="true">
+          <div class="swatch" id="swatch" role="img" aria-label="Aktuelle Farbe"></div>
+          <div class="readout-text">
+            <p class="color-name" id="colorName">—</p>
+            <p class="color-meta">
+              <span id="colorHex">#------</span>
+              <span class="sep" aria-hidden="true">·</span>
+              <span id="colorCategory">—</span>
+              <span class="sep color-note-sep" id="colorNoteSep" hidden aria-hidden="true">·</span>
+              <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
+            </p>
+          </div>
+        </section>
 
-    <section class="action-bar" aria-label="Sehhilfe">
-      <button type="button" class="btn btn-action" id="cvdBtn" aria-pressed="false">
-        Rot-Grün-sicher
-      </button>
-    </section>
+        <section class="mode-bar glass-bar" aria-label="Bildquelle">
+          <button type="button" class="btn glass-btn" id="liveBtn" aria-pressed="true">Live</button>
+          <button type="button" class="btn glass-btn" id="captureBtn">Foto</button>
+          <button type="button" class="btn glass-btn" id="galleryBtn">Galerie</button>
+          <input type="file" id="galleryInput" accept="image/*" hidden />
+        </section>
 
-    <section class="readout" aria-live="polite" aria-atomic="true">
-      <div class="swatch" id="swatch" role="img" aria-label="Aktuelle Farbe"></div>
-      <div class="readout-text">
-        <p class="color-name" id="colorName">—</p>
-        <p class="color-meta">
-          <span id="colorHex">#------</span>
-          <span class="sep" aria-hidden="true">·</span>
-          <span id="colorCategory">—</span>
-          <span class="sep color-note-sep" id="colorNoteSep" hidden aria-hidden="true">·</span>
-          <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
-        </p>
-      </div>
-    </section>
+        <section class="action-bar" aria-label="Sehhilfe">
+          <button type="button" class="btn glass-btn glass-btn-accent" id="cvdBtn" aria-pressed="false">
+            Rot-Grün-sicher
+          </button>
+        </section>
+      </footer>
+    </div>
   </main>
 
   <script src="color.js"></script>
