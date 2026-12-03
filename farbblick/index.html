@@ -51,7 +51,23 @@
         </div>
       </div>
 
+      <div class="processing" id="processing" hidden>
+        <div class="glass-panel processing-panel">
+          <p>Sehhilfe wird berechnet…</p>
+        </div>
+      </div>
+
       <footer class="bottom-chrome">
+        <aside class="sheet-hint glass-panel" id="sheetHint" hidden role="status" aria-live="polite">
+          <div class="sheet-hint-text">
+            <p class="sheet-hint-title">Arbeitsblatt erkannt</p>
+            <p class="sheet-hint-body">Foto für klare Sehhilfe über das ganze Blatt</p>
+          </div>
+          <button type="button" class="btn glass-btn glass-btn-strong sheet-hint-btn" id="sheetHintBtn">
+            Foto + Sehhilfe
+          </button>
+        </aside>
+
         <section class="readout glass-panel" aria-live="polite" aria-atomic="true">
           <div class="swatch" id="swatch" role="img" aria-label="Aktuelle Farbe"></div>
           <div class="readout-text">

@@ -1,6 +1,7 @@
 :root {
   --mist: #f2f7f5;
   --mist-dim: rgba(242, 247, 245, 0.8);
+  --mist-mute: rgba(242, 247, 245, 0.62);
   --accent: #7ddea8;
   --accent-warm: #f0c15a;
   --glass-fill: rgba(255, 255, 255, 0.025);
@@ -8,7 +9,8 @@
   --tap: 2.4rem;
   --font-brand: "Fraunces", Georgia, serif;
   --font-body: "Atkinson Hyperlegible", "Segoe UI", sans-serif;
-  --pad-x: max(0.7rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --pad-x: max(0.85rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --pad-bottom: max(1.15rem, calc(0.55rem + env(safe-area-inset-bottom, 0px)));
 }
 
 *,
@@ -203,7 +205,7 @@ body {
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  padding: 0.55rem var(--pad-x) max(0.7rem, env(safe-area-inset-bottom, 0px));
+  padding: 0.55rem var(--pad-x) var(--pad-bottom);
   pointer-events: none;
 }
 
@@ -348,7 +350,8 @@ body {
 }
 
 .permission,
-.loading {
+.loading,
+.processing {
   position: absolute;
   inset: 0;
   z-index: 6;
@@ -363,16 +366,75 @@ body {
 }
 
 .permission[hidden],
-.loading[hidden] {
+.loading[hidden],
+.processing[hidden] {
   display: none;
 }
 
 .permission-panel,
-.loading-panel {
+.loading-panel,
+.processing-panel {
   max-width: min(20rem, calc(100% - 0.5rem));
   padding: 1.1rem 1.15rem;
   border-radius: 1.25rem;
   background: rgba(255, 255, 255, 0.06);
+}
+
+.processing-panel p,
+.loading-panel p {
+  margin: 0;
+  color: var(--mist-dim);
+  font-size: 1rem;
+}
+
+.sheet-hint {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.55rem 0.65rem;
+  border-radius: 1.05rem;
+  background: rgba(125, 222, 168, 0.1);
+  border-color: rgba(125, 222, 168, 0.28);
+  animation: hint-in 0.35s ease both;
+}
+
+.sheet-hint[hidden] {
+  display: none;
+}
+
+.sheet-hint-title {
+  margin: 0;
+  font-family: var(--font-brand);
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #fff;
+  line-height: 1.15;
+}
+
+.sheet-hint-body {
+  margin: 0.18rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--mist-mute);
+}
+
+.sheet-hint-btn {
+  white-space: nowrap;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.78rem;
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .permission-title {
@@ -389,19 +451,14 @@ body {
   font-size: 0.95rem;
 }
 
-.loading-panel p {
-  margin: 0;
-  color: var(--mist-dim);
-  font-size: 1rem;
-}
-
 .btn {
   border-style: solid;
   cursor: pointer;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .crosshair-ring {
+  .crosshair-ring,
+  .sheet-hint {
     animation: none;
   }
 
