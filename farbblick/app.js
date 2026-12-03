@@ -20,18 +20,23 @@
   const permissionEl = document.getElementById("permission");
   const permissionTextEl = document.getElementById("permissionText");
   const loadingEl = document.getElementById("loading");
+  const processingEl = document.getElementById("processing");
   const retryBtn = document.getElementById("retryCamera");
   const liveBtn = document.getElementById("liveBtn");
   const captureBtn = document.getElementById("captureBtn");
   const galleryBtn = document.getElementById("galleryBtn");
   const galleryInput = document.getElementById("galleryInput");
   const cvdBtn = document.getElementById("cvdBtn");
+  const sheetHint = document.getElementById("sheetHint");
+  const sheetHintBtn = document.getElementById("sheetHintBtn");
 
   const SAMPLE = 9;
   const STABLE_DELTA = 14;
   const LOUPE_ZOOM = 2;
   const MIN_SCALE = 1;
   const MAX_SCALE = 6;
+  const SHEET_CHECK_MS = 700;
+  const SHEET_CONFIRM = 2;
 
   let stream = null;
   let currentName = "";
@@ -43,6 +48,10 @@
   let objectUrl = null;
   let originalStillUrl = null;
   let cvdActive = false;
+  let sheetHits = 0;
+  let sheetHintVisible = false;
+  let sheetTimer = 0;
+  let pendingThorough = false;
 
   let viewScale = 1;
   let viewPanX = 0;
@@ -65,6 +74,65 @@
   function hideOverlays() {
     loadingEl.hidden = true;
     permissionEl.hidden = true;
+    processingEl.hidden = true;
+  }
+
+  function showProcessing(show) {
+    processingEl.hidden = !show;
+  }
+
+  function setSheetHint(visible) {
+    sheetHintVisible = visible;
+    sheetHint.hidden = !visible;
+  }
+
+  function hideSheetHint() {
+    sheetHits = 0;
+    setSheetHint(false);
+  }
+
+  function stopSheetWatch() {
+    if (sheetTimer) {
+      clearInterval(sheetTimer);
+      sheetTimer = 0;
+    }
+    hideSheetHint();
+  }
+
+  function sampleFrameForSheet() {
+    if (mode !== "live" || !video.videoWidth || video.hidden) return null;
+    const maxSide = 240;
+    const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+    const w = Math.max(1, Math.round(video.videoWidth * scale));
+    const h = Math.max(1, Math.round(video.videoHeight * scale));
+    const work = document.createElement("canvas");
+    work.width = w;
+    work.height = h;
+    const wctx = work.getContext("2d", { willReadFrequently: true });
+    wctx.drawImage(video, 0, 0, w, h);
+    return wctx.getImageData(0, 0, w, h);
+  }
+
+  function checkWorksheet() {
+    if (mode !== "live" || permissionEl.hidden === false || loadingEl.hidden === false) {
+      hideSheetHint();
+      return;
+    }
+    const frame = sampleFrameForSheet();
+    if (!frame) return;
+    const result = FarbblickColor.detectWorksheet(frame);
+    if (result.likely) {
+      sheetHits += 1;
+      if (sheetHits >= SHEET_CONFIRM) setSheetHint(true);
+    } else {
+      sheetHits = Math.max(0, sheetHits - 1);
+      if (sheetHits === 0) setSheetHint(false);
+    }
+  }
+
+  function startSheetWatch() {
+    stopSheetWatch();
+    sheetTimer = window.setInterval(checkWorksheet, SHEET_CHECK_MS);
   }
 
   function setModeButtons() {
@@ -135,10 +203,10 @@
     setCvdUi(false);
   }
 
-  function drawSourceToCanvas(el, w, h) {
+  function drawSourceToCanvas(el, w, h, maxSide) {
     const work = document.createElement("canvas");
-    const maxSide = 1600;
-    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const limit = maxSide || 1600;
+    const scale = Math.min(1, limit / Math.max(w, h));
     work.width = Math.max(1, Math.round(w * scale));
     work.height = Math.max(1, Math.round(h * scale));
     const wctx = work.getContext("2d", { willReadFrequently: true });
@@ -146,25 +214,37 @@
     return work;
   }
 
-  function applyCvdRemapFromElement(el, w, h) {
+  function applyCvdRemapFromElement(el, w, h, thorough) {
     if (!w || !h) return false;
-    const work = drawSourceToCanvas(el, w, h);
-    const wctx = work.getContext("2d", { willReadFrequently: true });
+    const useThorough = thorough !== false;
+    showProcessing(true);
+    hideSheetHint();
 
-    if (!originalStillUrl) {
-      originalStillUrl = work.toDataURL("image/jpeg", 0.92);
-    }
-    originalStill.src = originalStillUrl;
+    // Yield so the processing overlay can paint before heavy pixel work.
+    requestAnimationFrame(() => {
+      const work = drawSourceToCanvas(el, w, h, useThorough ? 1400 : 1200);
+      const wctx = work.getContext("2d", { willReadFrequently: true });
 
-    const imageData = wctx.getImageData(0, 0, work.width, work.height);
-    FarbblickColor.remapForRedGreen(imageData);
-    wctx.putImageData(imageData, 0, 0);
+      if (!originalStillUrl) {
+        originalStillUrl = work.toDataURL("image/jpeg", 0.92);
+      }
+      originalStill.src = originalStillUrl;
 
-    clearObjectUrl();
-    objectUrl = work.toDataURL("image/jpeg", 0.92);
-    still.src = objectUrl;
-    setCvdUi(true);
-    enterPhotoMode(still);
+      const imageData = wctx.getImageData(0, 0, work.width, work.height);
+      if (useThorough) {
+        FarbblickColor.remapThorough(imageData);
+      } else {
+        FarbblickColor.remapForRedGreen(imageData);
+      }
+      wctx.putImageData(imageData, 0, 0);
+
+      clearObjectUrl();
+      objectUrl = work.toDataURL("image/jpeg", 0.92);
+      still.src = objectUrl;
+      setCvdUi(true);
+      enterPhotoMode(still);
+      showProcessing(false);
+    });
     return true;
   }
 
@@ -179,12 +259,14 @@
     }
 
     if (mode === "photo" && still.naturalWidth) {
-      applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight);
+      applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight, true);
       return;
     }
 
     if (mode === "live" && video.videoWidth) {
-      applyCvdRemapFromElement(video, video.videoWidth, video.videoHeight);
+      // Still-frame path: freeze first, then thorough remap of the whole image.
+      pendingThorough = true;
+      captureStill();
       return;
     }
 
@@ -326,12 +408,15 @@
     resetCvdState();
     resetViewTransform();
     placeCrosshair(0.5, 0.5);
+    pendingThorough = false;
+    stopSheetWatch();
     still.hidden = true;
     still.removeAttribute("src");
     clearObjectUrl();
     video.hidden = false;
     loadingEl.hidden = false;
     permissionEl.hidden = true;
+    processingEl.hidden = true;
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showPermission(
@@ -399,6 +484,7 @@
 
     hideOverlays();
     startSampling();
+    startSheetWatch();
   }
 
   function enterPhotoMode(sourceEl) {
@@ -407,12 +493,18 @@
     resetViewTransform();
     placeCrosshair(0.5, 0.5);
     stopSampling();
+    stopSheetWatch();
     stopCameraTracks();
     video.hidden = true;
     still.hidden = false;
     hideOverlays();
 
     const finish = () => {
+      if (pendingThorough) {
+        pendingThorough = false;
+        applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight, true);
+        return;
+      }
       startSampling();
       const avg = sampleFromSource(namingSource());
       if (avg) {
@@ -429,12 +521,14 @@
     } else {
       sourceEl.onload = finish;
       sourceEl.onerror = () => {
+        pendingThorough = false;
         showPermission("Das Bild konnte nicht geladen werden. Bitte ein anderes Foto wählen.");
       };
     }
   }
 
-  function captureStill() {
+  function captureStill(opts) {
+    const wantThorough = !!(opts && opts.thorough);
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     if (!vw || !vh || video.hidden) {
@@ -442,6 +536,7 @@
       return;
     }
 
+    hideSheetHint();
     const snap = document.createElement("canvas");
     snap.width = vw;
     snap.height = vh;
@@ -451,6 +546,7 @@
     clearObjectUrl();
     objectUrl = snap.toDataURL("image/jpeg", 0.92);
     still.src = objectUrl;
+    pendingThorough = wantThorough || pendingThorough;
     enterPhotoMode(still);
   }
 
@@ -459,6 +555,7 @@
       showPermission("Bitte eine Bilddatei aus der Galerie wählen.");
       return;
     }
+    hideSheetHint();
     resetCvdState();
     clearObjectUrl();
     objectUrl = URL.createObjectURL(file);
@@ -583,7 +680,7 @@
 
   captureBtn.addEventListener("click", () => {
     if (mode === "live" && video.videoWidth) {
-      captureStill();
+      captureStill({ thorough: sheetHintVisible });
     } else {
       startCamera();
     }
@@ -601,6 +698,12 @@
 
   cvdBtn.addEventListener("click", () => {
     runCvdRemap();
+  });
+
+  sheetHintBtn.addEventListener("click", () => {
+    if (mode === "live" && video.videoWidth) {
+      captureStill({ thorough: true });
+    }
   });
 
   retryBtn.addEventListener("click", () => {
