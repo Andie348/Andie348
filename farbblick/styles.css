@@ -203,7 +203,7 @@ body {
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  padding: 0.55rem var(--pad-x) max(0.7rem, env(safe-area-inset-bottom, 0px));
+  padding: 0.55rem var(--pad-x) calc(0.5cm + max(0.7rem, env(safe-area-inset-bottom, 0px)));
   pointer-events: none;
 }
 
