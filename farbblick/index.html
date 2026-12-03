@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1c24" />
+  <meta name="description" content="Farbblick – Farben mit der Kamera erkennen und auf Deutsch benennen." />
+  <title>Farbblick</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="atmosphere" aria-hidden="true"></div>
+
+  <main class="app" id="app">
+    <header class="brand-bar">
+      <h1 class="brand">Farbblick</h1>
+      <p class="tagline">Farbe sehen. Farbe hören.</p>
+    </header>
+
+    <section class="stage" aria-label="Kamera-Vorschau">
+      <div class="viewfinder" id="viewfinder">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="sampleCanvas" width="16" height="16" hidden></canvas>
+
+        <div class="crosshair" aria-hidden="true">
+          <span class="crosshair-ring"></span>
+          <span class="crosshair-dot"></span>
+        </div>
+
+        <div class="permission" id="permission" hidden>
+          <p class="permission-title">Kamera freigeben</p>
+          <p class="permission-text" id="permissionText">
+            Damit Farbblick Farben erkennen kann, braucht es Zugriff auf die Kamera.
+          </p>
+          <button type="button" class="btn btn-primary" id="retryCamera">Erneut versuchen</button>
+        </div>
+
+        <div class="loading" id="loading">
+          <p>Kamera wird gestartet…</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="readout" aria-live="polite" aria-atomic="true">
+      <button type="button" class="swatch" id="swatch" aria-label="Farbe tippen zum Vorlesen"></button>
+      <div class="readout-text">
+        <p class="color-name" id="colorName">—</p>
+        <p class="color-meta">
+          <span id="colorHex">#------</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span id="colorCategory">—</span>
+        </p>
+      </div>
+    </section>
+
+    <section class="controls">
+      <button type="button" class="btn btn-speak" id="speakToggle" aria-pressed="true">
+        <span class="btn-label" id="speakLabel">Stimme an</span>
+      </button>
+      <button type="button" class="btn btn-secondary" id="speakNow">Jetzt sprechen</button>
+    </section>
+
+    <p class="hint">Ziele mit dem Kreuz auf eine Farbe. Tippe die Farbe an oder warte, bis sie stabil ist.</p>
+  </main>
+
+  <script src="color.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
