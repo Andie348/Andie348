@@ -29,6 +29,7 @@
         <canvas id="sampleCanvas" width="16" height="16" hidden></canvas>
 
         <div class="crosshair" id="crosshair" aria-hidden="true">
+          <canvas id="zoomCanvas" class="crosshair-zoom" width="160" height="160"></canvas>
           <span class="crosshair-ring"></span>
           <span class="crosshair-dot"></span>
         </div>
@@ -65,8 +66,6 @@
         </p>
       </div>
     </section>
-
-    <p class="hint" id="hint">Ziele mit dem Kreuz auf eine Farbe. Oder Foto / Galerie und mit dem Finger abtasten.</p>
   </main>
 
   <script src="color.js"></script>
