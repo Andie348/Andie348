@@ -15,5 +15,5 @@ Dann im Browser öffnen: `http://127.0.0.1:8765`
 
 - **Live / Foto / Galerie:** Bildquelle wählen
 - Kreuz erst beim Ziehen bewegen; im Ring 2×-Zoom
-- **Sehhilfe:** klassische CV-Heuristik im Browser (Papier schätzen, Tinte vs. Fläche, Strichbreite, Glyph-Form) mappt nur Zeichenfarben auf eine CVD-sichere Palette; Text/Labels und dunkle Logos bleiben. Keine Cloud-API.
+- **Sehhilfe:** klassische CV-Heuristik im Browser (Papier/Schatten trennen, Textmarker ohne Neon-Dominanz, Strichbreite, Glyph-Form) mappt nur Zeichenfarben auf eine CVD-sichere Palette; Text/Labels und dunkle Logos bleiben. Kreuz-Probe bevorzugt Tinte/Marke statt Papier-AA. Keine Cloud-API.
 - **Arbeitsblatt erkannt:** Kamera schlägt Foto vor → gründliche Offline-Sehhilfe über das ganze Blatt

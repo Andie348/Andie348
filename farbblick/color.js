@@ -53,14 +53,15 @@
     const { h, s, l } = hsl;
     const hex = rgbToHex(r, g, b);
 
-    // Neutrals first
-    if (l <= 8) {
+    // Neutrals first — warm phone lighting can tint black print slightly;
+    // keep near-black readings on Schwarz/Dunkelgrau instead of Braun.
+    if (l <= 10 || (l <= 18 && s <= 28)) {
       return { name: "Schwarz", category: "Neutral", hex, hsl };
     }
     if (l >= 93 && s <= 18) {
       return { name: "Weiß", category: "Neutral", hex, hsl };
     }
-    if (s <= 12) {
+    if (s <= 14 || (l <= 28 && s <= 22)) {
       if (l < 35) return { name: "Dunkelgrau", category: "Neutral", hex, hsl };
       if (l > 70) return { name: "Hellgrau", category: "Neutral", hex, hsl };
       return { name: "Grau", category: "Neutral", hex, hsl };
@@ -150,6 +151,88 @@
     };
   }
 
+  /**
+   * Crosshair probe: prefer printed ink or chromatic marks over paper/AA.
+   * A plain window average on thin black text reads as gray; this keeps the
+   * darkest ink cluster (or strongest chroma) when present under the probe.
+   */
+  function sampleMeaningfulRgb(data) {
+    const pixels = data.length / 4;
+    if (!pixels) return { r: 0, g: 0, b: 0 };
+    if (pixels <= 4) return averageRgb(data);
+
+    const list = new Array(pixels);
+    let sumY = 0;
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const y = luminance(r, g, b);
+      const hsl = rgbToHsl(r, g, b);
+      list[p] = { r, g, b, y, s: hsl.s, l: hsl.l };
+      sumY += y;
+    }
+
+    // Local paper ≈ brightest quartile median (robust to a few speculars).
+    const byY = list.slice().sort((a, b) => b.y - a.y);
+    const brightN = Math.max(1, Math.ceil(pixels * 0.25));
+    const paperY = byY[Math.floor(brightN / 2)].y;
+    const meanY = sumY / pixels;
+
+    const ink = [];
+    const chroma = [];
+    for (let p = 0; p < pixels; p += 1) {
+      const px = list[p];
+      const inkGap = paperY - px.y;
+      const range = Math.max(px.r, px.g, px.b) - Math.min(px.r, px.g, px.b);
+      // Printed / pen ink: clearly darker than local paper. Warm phone lighting
+      // can lift HSL saturation on black print — trust low RGB range instead.
+      if (
+        inkGap >= 24 &&
+        px.y <= Math.min(120, paperY - 24) &&
+        (range <= 48 || px.s <= 30 || px.y <= 85)
+      ) {
+        ink.push(px);
+      }
+      // Marker / highlighter / colored pencil under the probe.
+      if (px.s >= 16 && range >= 28 && px.l >= 10 && px.l <= 92 && inkGap >= 6) {
+        chroma.push(px);
+      }
+    }
+
+    function meanOf(arr) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let i = 0; i < arr.length; i += 1) {
+        r += arr[i].r;
+        g += arr[i].g;
+        b += arr[i].b;
+      }
+      return { r: r / arr.length, g: g / arr.length, b: b / arr.length };
+    }
+
+    // Prefer ink when a meaningful dark cluster exists (not just one AA pixel).
+    if (ink.length >= Math.max(2, Math.ceil(pixels * 0.08))) {
+      ink.sort((a, b) => a.y - b.y);
+      const take = Math.max(2, Math.ceil(ink.length * 0.55));
+      return meanOf(ink.slice(0, take));
+    }
+
+    if (chroma.length >= Math.max(2, Math.ceil(pixels * 0.1))) {
+      chroma.sort((a, b) => b.s - a.s || a.y - b.y);
+      const take = Math.max(2, Math.ceil(chroma.length * 0.45));
+      return meanOf(chroma.slice(0, take));
+    }
+
+    // No clear mark: slight center bias via darker-half mean if mixed, else full avg.
+    if (meanY < paperY - 10) {
+      byY.sort((a, b) => a.y - b.y);
+      return meanOf(byY.slice(0, Math.max(2, Math.ceil(pixels * 0.4))));
+    }
+    return averageRgb(data);
+  }
+
   function hslToRgb(h, s, l) {
     h = ((h % 360) + 360) % 360;
     s = clamp(s, 0, 100) / 100;
@@ -210,7 +293,8 @@
 
   /**
    * Estimate worksheet paper color from bright, low-chroma pixels.
-   * Falls back to pure white when the frame is not paper-like.
+   * Warm cream paper has high HSL saturation near white, so we key off
+   * RGB channel range instead of HSL S. Prefer the bright quartile.
    */
   function estimatePaper(imageData) {
     const { width: w, height: h, data } = imageData;
@@ -227,16 +311,19 @@
         const g = data[i + 1];
         const b = data[i + 2];
         const yv = luminance(r, g, b);
-        const hsl = rgbToHsl(r, g, b);
-        if (yv >= 200 && hsl.s <= 18) samples.push({ r, g, b, y: yv });
+        const range = Math.max(r, g, b) - Math.min(r, g, b);
+        // Cream/off-white paper: bright with modest RGB spread (not neon wash).
+        if (yv >= 198 && range <= 42) samples.push({ r, g, b, y: yv });
       }
     }
 
     if (samples.length < 12) return { r: 255, g: 255, b: 255, y: 255 };
 
-    samples.sort((a, b) => a.y - b.y);
-    const mid = samples[samples.length >> 1];
-    return { r: mid.r, g: mid.g, b: mid.b, y: mid.y };
+    samples.sort((a, b) => b.y - a.y);
+    // Median of the brightest quartile ≈ lit paper, not soft shadows.
+    const topN = Math.max(12, Math.ceil(samples.length * 0.25));
+    const pick = samples[Math.floor(topN / 2)];
+    return { r: pick.r, g: pick.g, b: pick.b, y: pick.y };
   }
 
   /**
@@ -260,6 +347,27 @@
   }
 
   /**
+   * Soft shadows / uneven lighting darken paper roughly evenly across RGB.
+   * Highlighter washes shift one channel (often blue drops) much more.
+   */
+  function isNeutralPaperShadow(r, g, b, paper) {
+    const dr = paper.r - r;
+    const dg = paper.g - g;
+    const db = paper.b - b;
+    if (dr < 4 && dg < 4 && db < 4) return false;
+    // Brightening / specular is not a shadow tint we care about.
+    if (dr < -2 || dg < -2 || db < -2) return false;
+    const mean = (Math.max(0, dr) + Math.max(0, dg) + Math.max(0, db)) / 3;
+    if (mean < 5 || mean > 55) return false;
+    const spread =
+      Math.abs(Math.max(0, dr) - mean) +
+      Math.abs(Math.max(0, dg) - mean) +
+      Math.abs(Math.max(0, db) - mean);
+    // Near-uniform channel drop → shadow / fold, not a colored wash.
+    return spread <= 14;
+  }
+
+  /**
    * "Special colors on paper": marker lines, fills, circles, dots.
    * Neutrals (paper / black print) and ink on dark bars are never special.
    * Thresholds are relative to the estimated paper color.
@@ -270,21 +378,37 @@
     const hsl = rgbToHsl(r, g, b);
     const paperDelta = chromaDist(r, g, b, paper.r, paper.g, paper.b);
     const paperY = paper.y || 255;
+    const range = Math.max(r, g, b) - Math.min(r, g, b);
 
-    // Close to paper → background
-    if (paperDelta < 18 && hsl.s < 16) return false;
-    if (y >= paperY - 8 && hsl.s < 14) return false;
+    // Close to paper → background (use RGB range; cream paper has high HSL S)
+    if (paperDelta < 22 && range <= 28) return false;
+    if (y >= paperY - 8 && range <= 30) return false;
+    // Near-white / cream paper grain brighter than the estimate
+    if (y >= paperY - 2 && range < 55 && hsl.l >= 86) return false;
+    // Soft warm/cool lighting on blank paper must not become a "fill".
+    if (isNeutralPaperShadow(r, g, b, paper) && range < 36) return false;
 
     // Gray / black print (labels printed in black stay untouched)
-    if (hsl.s < 11) return false;
+    if (hsl.s < 12 && range < 28) return false;
     if (y <= 48 && hsl.s < 40) return false;
     // Muted dark-teal / navy logo glyphs on otherwise bright pages
     if (y <= 115 && hsl.s < 42 && hsl.l < 48) return false;
 
-    // Saturated drawing ink
-    if (hsl.s >= 18 && hsl.l >= 12 && hsl.l <= 94 && paperDelta >= 22) return true;
-    // Pale tinted fills (light wash over paper)
-    if (hsl.s >= 8 && hsl.l >= 66 && hsl.l <= 97 && paperDelta >= 14 && y < paperY - 2) return true;
+    // Saturated drawing ink (markers, pens) — needs clear channel separation
+    if (hsl.s >= 22 && hsl.l >= 12 && hsl.l <= 92 && paperDelta >= 28 && range >= 32) {
+      return true;
+    }
+    // Pale highlighter / tinted wash: clear tint vs paper, not a soft shadow.
+    if (
+      range >= 36 &&
+      hsl.l >= 62 &&
+      hsl.l <= 94 &&
+      paperDelta >= 30 &&
+      y <= paperY - 4 &&
+      !isNeutralPaperShadow(r, g, b, paper)
+    ) {
+      return true;
+    }
     return false;
   }
 
@@ -440,6 +564,8 @@
           sumX: 0,
           sumY: 0,
           sumBucket: 0,
+          sumSat: 0,
+          sumPaperDelta: 0,
           perimeter: 0,
         };
         comps.set(root, c);
@@ -447,10 +573,14 @@
       }
       const x = p % w;
       const y = (p / w) | 0;
+      const i = p * 4;
+      const hslPx = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       c.area += 1;
       c.sumX += x;
       c.sumY += y;
       c.sumBucket += buckets[p];
+      c.sumSat += hslPx.s;
+      c.sumPaperDelta += chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b);
       if (x < c.minX) c.minX = x;
       if (y < c.minY) c.minY = y;
       if (x > c.maxX) c.maxX = x;
@@ -478,6 +608,8 @@
       const fillRatio = c.area / boxArea;
       const elongation = span / Math.max(1, shortSide);
       const meanBucket = c.sumBucket / c.area;
+      const meanSat = c.sumSat / c.area;
+      const meanPaperDelta = c.sumPaperDelta / c.area;
       const periRatio = c.perimeter / Math.max(1, c.area);
       const strokeW = meanStrokeWidth(
         w,
@@ -491,8 +623,20 @@
 
       const isLongStroke =
         span >= minDim * 0.18 || (elongation >= 2.8 && span >= 24 && strokeW <= 4.2);
+      // Diffuse lighting / shadow clouds: large, pale, close to paper — not drawing.
+      const isWashyShadowBlob =
+        c.area >= Math.max(400, minDim * 1.2) &&
+        meanSat < 22 &&
+        meanPaperDelta < 36 &&
+        fillRatio >= 0.2;
+      // Large fills need real coverage and clearer chroma than a lighting blob.
       const isLargeFill =
-        c.area >= Math.max(280, minDim * 1.0) && fillRatio >= 0.26 && strokeW >= 2.2;
+        !isWashyShadowBlob &&
+        c.area >= Math.max(320, minDim * 1.15) &&
+        fillRatio >= 0.32 &&
+        strokeW >= 2.4 &&
+        meanSat >= 18 &&
+        meanPaperDelta >= 28;
       const isMarkerDot =
         c.area >= 6 &&
         c.area <= 140 &&
@@ -539,6 +683,8 @@
         !isArcFragment;
 
       c.meanBucket = meanBucket;
+      c.meanSat = meanSat;
+      c.meanPaperDelta = meanPaperDelta;
       c.cx = c.sumX / c.area;
       c.cy = c.sumY / c.area;
       c.span = span;
@@ -549,8 +695,11 @@
       c.strokeW = strokeW;
       c.periRatio = periRatio;
       c.isGlyphLike = isGlyphLike;
+      c.isWashyShadowBlob = isWashyShadowBlob;
       c.isDrawing =
-        !isGlyphLike && (isLongStroke || isLargeFill || isMarkerDot || isRingy || isArcFragment);
+        !isGlyphLike &&
+        !isWashyShadowBlob &&
+        (isLongStroke || isLargeFill || isMarkerDot || isRingy || isArcFragment);
       // Geometry ticks are drawing only if we later confirm neighborhood,
       // unless they already look like marker dots.
       c.isGeomTick = isGeomTick && !isGlyphLike;
@@ -762,13 +911,15 @@
       const root = find(parent2, p);
       let c = thinComps.get(root);
       if (!c) {
-        c = { area: 0, minX: w, minY: h, maxX: 0, maxY: 0, sumBucket: 0 };
+        c = { area: 0, minX: w, minY: h, maxX: 0, maxY: 0, sumBucket: 0, sumSat: 0 };
         thinComps.set(root, c);
       }
       const x = p % w;
       const y = (p / w) | 0;
+      const i = p * 4;
       c.area += 1;
       c.sumBucket += buckets[p];
+      c.sumSat += rgbToHsl(data[i], data[i + 1], data[i + 2]).s;
       if (x < c.minX) c.minX = x;
       if (y < c.minY) c.minY = y;
       if (x > c.maxX) c.maxX = x;
@@ -783,11 +934,13 @@
       const shortSide = Math.min(bw, bh);
       const fillRatio = c.area / Math.max(1, bw * bh);
       const elongation = span / Math.max(1, shortSide);
+      const meanSat = c.sumSat / Math.max(1, c.area);
       const isThinStroke =
         span >= minDim * 0.16 || (elongation >= 3 && span >= 22 && fillRatio <= 0.45);
       const isThinArc =
         c.area >= 60 && span >= Math.max(32, minDim * 0.08) && fillRatio <= 0.3;
-      const isThinFill = c.area >= 280 && fillRatio >= 0.28;
+      // Skip washy lighting blobs recovered as "fills".
+      const isThinFill = c.area >= 280 && fillRatio >= 0.3 && meanSat >= 18;
       if (isThinStroke || isThinArc || isThinFill) thinDrawing.add(root);
     });
 
@@ -828,8 +981,21 @@
   function remapMaskedPixel(data, i, hsl) {
     const safe = nearestChromaSafe(hsl.h);
     const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
-    // Keep relative lightness so pale fills stay pale, lines stay vivid.
-    const out = hslToRgb(safeHsl.h, Math.max(55, safeHsl.s), clamp(hsl.l, 18, 92));
+    let outS;
+    let outL;
+    // Highlighter / pale wash: keep it readable but not neon-dominant.
+    if (hsl.l >= 74 && hsl.s <= 58) {
+      outS = clamp(Math.max(hsl.s * 1.1, 30), 28, 58);
+      outL = clamp(hsl.l, 68, 90);
+    } else if (hsl.l >= 62 && hsl.s < 40) {
+      outS = clamp(Math.max(hsl.s * 1.15, 38), 34, 68);
+      outL = clamp(hsl.l, 56, 88);
+    } else {
+      // Solid marker strokes: CVD-safe chroma, preserve relative lightness.
+      outS = Math.max(55, safeHsl.s);
+      outL = clamp(hsl.l, 18, 92);
+    }
+    const out = hslToRgb(safeHsl.h, outS, outL);
     data[i] = out.r;
     data[i + 1] = out.g;
     data[i + 2] = out.b;
@@ -857,7 +1023,12 @@
       if (!mask[p]) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       if (hsl.s < 10 || hsl.l < 8 || hsl.l > 96) continue;
-      const boosted = hslToRgb(hsl.h, Math.min(100, hsl.s * 1.25 + 6), hsl.l);
+      // Pale highlighter: tiny nudge only — heavy boost makes washes dominate.
+      const sat =
+        hsl.l >= 74
+          ? Math.min(100, hsl.s * 1.06 + 2)
+          : Math.min(100, hsl.s * 1.2 + 5);
+      const boosted = hslToRgb(hsl.h, sat, hsl.l);
       data[i] = boosted.r;
       data[i + 1] = boosted.g;
       data[i + 2] = boosted.b;
@@ -955,6 +1126,7 @@
     rgbToHsl,
     hslToRgb,
     averageRgb,
+    sampleMeaningfulRgb,
     remapForRedGreen,
     remapThorough,
     detectWorksheet,
