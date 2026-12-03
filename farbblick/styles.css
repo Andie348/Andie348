@@ -9,10 +9,10 @@
   --font-brand: "Fraunces", Georgia, serif;
   --font-body: "Atkinson Hyperlegible", "Segoe UI", sans-serif;
   /* Extra inset so glass chrome never hugs/clips the phone bezel.
-     Base values must leave a clear gap even when safe-area insets are 0
-     (headless Chrome / some WebViews); real phones add inset on top. */
-  --pad-x: max(1.35rem, calc(env(safe-area-inset-left, 0px) + 0.85rem), calc(env(safe-area-inset-right, 0px) + 0.85rem));
-  --pad-bottom: calc(0.5cm + max(1.65rem, env(safe-area-inset-bottom, 0px) + 1rem));
+     Base values leave a clear gap even when safe-area is 0; real phones
+     stack env(safe-area-inset-*) on top (not inside max()). */
+  --pad-x: calc(2rem + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
+  --pad-bottom: calc(0.5cm + 2.35rem + env(safe-area-inset-bottom, 0px));
 }
 
 *,
