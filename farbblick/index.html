@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0b1c24" />
-  <meta name="description" content="Farbblick – Farben mit der Kamera erkennen und auf Deutsch benennen." />
+  <meta name="description" content="Farbblick – Farben mit der Kamera oder auf Fotos erkennen und auf Deutsch benennen." />
   <title>Farbblick</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,12 +22,13 @@
       <p class="tagline">Farbe sehen. Farbe hören.</p>
     </header>
 
-    <section class="stage" aria-label="Kamera-Vorschau">
+    <section class="stage" aria-label="Bild-Vorschau">
       <div class="viewfinder" id="viewfinder">
         <video id="video" playsinline autoplay muted></video>
+        <img id="still" alt="Ausgewähltes Foto" hidden />
         <canvas id="sampleCanvas" width="16" height="16" hidden></canvas>
 
-        <div class="crosshair" aria-hidden="true">
+        <div class="crosshair" id="crosshair" aria-hidden="true">
           <span class="crosshair-ring"></span>
           <span class="crosshair-dot"></span>
         </div>
@@ -44,6 +45,13 @@
           <p>Kamera wird gestartet…</p>
         </div>
       </div>
+    </section>
+
+    <section class="mode-bar" aria-label="Bildquelle">
+      <button type="button" class="btn btn-mode" id="liveBtn" aria-pressed="true">Live</button>
+      <button type="button" class="btn btn-mode" id="captureBtn">Foto</button>
+      <button type="button" class="btn btn-mode" id="galleryBtn">Galerie</button>
+      <input type="file" id="galleryInput" accept="image/*" hidden />
     </section>
 
     <section class="readout" aria-live="polite" aria-atomic="true">
@@ -65,7 +73,7 @@
       <button type="button" class="btn btn-secondary" id="speakNow">Jetzt sprechen</button>
     </section>
 
-    <p class="hint">Ziele mit dem Kreuz auf eine Farbe. Tippe die Farbe an oder warte, bis sie stabil ist.</p>
+    <p class="hint" id="hint">Ziele mit dem Kreuz auf eine Farbe. Tippe die Farbe an oder warte, bis sie stabil ist.</p>
   </main>
 
   <script src="color.js"></script>
