@@ -204,20 +204,87 @@
     return Math.floor((((h % 360) + 360) % 360) / 30);
   }
 
+  function chromaDist(r, g, b, pr, pg, pb) {
+    return Math.abs(r - pr) + Math.abs(g - pg) + Math.abs(b - pb);
+  }
+
   /**
-   * "Special colors on white": marker lines, fills, circles, dots.
-   * Neutrals (paper / black print) are never special.
+   * Estimate worksheet paper color from bright, low-chroma pixels.
+   * Falls back to pure white when the frame is not paper-like.
    */
-  function isSpecialColor(r, g, b) {
+  function estimatePaper(imageData) {
+    const { width: w, height: h, data } = imageData;
+    if (!w || !h) return { r: 255, g: 255, b: 255, y: 255 };
+
+    const stepX = Math.max(1, Math.floor(w / 96));
+    const stepY = Math.max(1, Math.floor(h / 96));
+    const samples = [];
+
+    for (let y = 0; y < h; y += stepY) {
+      for (let x = 0; x < w; x += stepX) {
+        const i = (y * w + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const yv = luminance(r, g, b);
+        const hsl = rgbToHsl(r, g, b);
+        if (yv >= 200 && hsl.s <= 18) samples.push({ r, g, b, y: yv });
+      }
+    }
+
+    if (samples.length < 12) return { r: 255, g: 255, b: 255, y: 255 };
+
+    samples.sort((a, b) => a.y - b.y);
+    const mid = samples[samples.length >> 1];
+    return { r: mid.r, g: mid.g, b: mid.b, y: mid.y };
+  }
+
+  /**
+   * True when the pixel sits on a dark strip/logo rather than white paper.
+   * Uses a cheap local luminance vote so StudySmarter-style bars stay untouched.
+   */
+  function onDarkSupport(data, w, h, x, y) {
+    let dark = 0;
+    let seen = 0;
+    for (let dy = -3; dy <= 3; dy += 3) {
+      for (let dx = -4; dx <= 4; dx += 4) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const i = (yy * w + xx) * 4;
+        seen += 1;
+        if (luminance(data[i], data[i + 1], data[i + 2]) < 90) dark += 1;
+      }
+    }
+    return seen > 0 && dark / seen >= 0.45;
+  }
+
+  /**
+   * "Special colors on paper": marker lines, fills, circles, dots.
+   * Neutrals (paper / black print) and ink on dark bars are never special.
+   * Thresholds are relative to the estimated paper color.
+   */
+  function isSpecialColor(r, g, b, paper, onDark) {
+    if (onDark) return false;
     const y = luminance(r, g, b);
     const hsl = rgbToHsl(r, g, b);
-    if (y >= 246 && hsl.s < 14) return false; // paper
-    if (hsl.s < 11) return false; // gray / black ink
-    if (y <= 48 && hsl.s < 40) return false; // dark print, slight cast
+    const paperDelta = chromaDist(r, g, b, paper.r, paper.g, paper.b);
+    const paperY = paper.y || 255;
+
+    // Close to paper → background
+    if (paperDelta < 18 && hsl.s < 16) return false;
+    if (y >= paperY - 8 && hsl.s < 14) return false;
+
+    // Gray / black print (labels printed in black stay untouched)
+    if (hsl.s < 11) return false;
+    if (y <= 48 && hsl.s < 40) return false;
+    // Muted dark-teal / navy logo glyphs on otherwise bright pages
+    if (y <= 115 && hsl.s < 42 && hsl.l < 48) return false;
+
     // Saturated drawing ink
-    if (hsl.s >= 18 && hsl.l >= 12 && hsl.l <= 94) return true;
-    // Pale tinted fills on worksheets (e.g. light blue triangle)
-    if (hsl.s >= 10 && hsl.l >= 68 && hsl.l <= 96 && y < 252) return true;
+    if (hsl.s >= 18 && hsl.l >= 12 && hsl.l <= 94 && paperDelta >= 22) return true;
+    // Pale tinted fills (light wash over paper)
+    if (hsl.s >= 8 && hsl.l >= 66 && hsl.l <= 97 && paperDelta >= 14 && y < paperY - 2) return true;
     return false;
   }
 
@@ -239,33 +306,109 @@
     if (ra !== rb) parent[rb] = ra;
   }
 
+  function bucketsClose(a, b) {
+    const db = Math.abs(a - b);
+    return db <= 1 || db >= 11;
+  }
+
+  /**
+   * Approximate mean stroke width via a few binary erosions on the
+   * component bbox only. Thin ink erodes away fast; solid fills survive.
+   */
+  function meanStrokeWidth(w, h, pixels, minX, minY, maxX, maxY) {
+    if (!pixels.length) return 0;
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    const alive = new Uint8Array(bw * bh);
+    for (let i = 0; i < pixels.length; i += 1) {
+      const p = pixels[i];
+      const x = (p % w) - minX;
+      const y = ((p / w) | 0) - minY;
+      alive[y * bw + x] = 1;
+    }
+
+    let remaining = pixels.length;
+    let weighted = 0;
+    const maxIter = 5;
+    const next = new Uint8Array(bw * bh);
+    for (let iter = 1; iter <= maxIter && remaining > 0; iter += 1) {
+      next.fill(0);
+      let kept = 0;
+      for (let y = 0; y < bh; y += 1) {
+        for (let x = 0; x < bw; x += 1) {
+          const i = y * bw + x;
+          if (!alive[i]) continue;
+          const edge =
+            x === 0 ||
+            y === 0 ||
+            x === bw - 1 ||
+            y === bh - 1 ||
+            !alive[i - 1] ||
+            !alive[i + 1] ||
+            !alive[i - bw] ||
+            !alive[i + bw];
+          if (edge) continue;
+          next[i] = 1;
+          kept += 1;
+        }
+      }
+      const eroded = remaining - kept;
+      weighted += eroded * iter;
+      remaining = kept;
+      alive.set(next);
+      if (eroded === 0) break;
+    }
+    weighted += remaining * (maxIter + 1);
+    return weighted / Math.max(1, pixels.length);
+  }
+
+  /** 4-connected erode — breaks 1px AA bridges between labels and strokes. */
+  function erodeSpecial(special, w, h) {
+    const out = new Uint8Array(special.length);
+    for (let y = 1; y < h - 1; y += 1) {
+      for (let x = 1; x < w - 1; x += 1) {
+        const p = y * w + x;
+        if (!special[p]) continue;
+        if (special[p - 1] && special[p + 1] && special[p - w] && special[p + w]) out[p] = 1;
+      }
+    }
+    return out;
+  }
+
   /**
    * Build a mask of drawing strokes/fills vs text-like glyphs.
-   * Full-frame scan; skips ink that looks like labels (small glyph components)
-   * even when those labels share the geometry colors.
+   * Classical CV heuristics only (paper estimate, local dark support,
+   * stroke-width, component shape, erode-to-split AA bridges) — no cloud API.
    */
   function buildDrawingMask(imageData) {
     const { width: w, height: h, data } = imageData;
     const n = w * h;
     const special = new Uint8Array(n);
     const buckets = new Int8Array(n);
-    const parent = new Int32Array(n);
+    const paper = estimatePaper(imageData);
 
     for (let p = 0; p < n; p += 1) {
-      parent[p] = p;
       buckets[p] = -1;
       const i = p * 4;
-      if (!isSpecialColor(data[i], data[i + 1], data[i + 2])) continue;
+      const x = p % w;
+      const y = (p / w) | 0;
+      const dark = onDarkSupport(data, w, h, x, y);
+      if (!isSpecialColor(data[i], data[i + 1], data[i + 2], paper, dark)) continue;
       special[p] = 1;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       buckets[p] = hueBucket(hsl.h);
     }
 
-    // 8-connected components within neighboring hue buckets
+    // Erode first so label↔stroke AA bridges split before components are formed.
+    const seed = erodeSpecial(special, w, h);
+    const parent = new Int32Array(n);
+    for (let p = 0; p < n; p += 1) parent[p] = p;
+
+    // 8-connected components on eroded seeds, neighboring hue buckets
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
         const p = y * w + x;
-        if (!special[p]) continue;
+        if (!seed[p]) continue;
         const b0 = buckets[p];
         for (let dy = 0; dy <= 1; dy += 1) {
           for (let dx = dy === 0 ? 1 : -1; dx <= 1; dx += 1) {
@@ -273,17 +416,17 @@
             const yy = y + dy;
             if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
             const q = yy * w + xx;
-            if (!special[q]) continue;
-            const db = Math.abs(buckets[q] - b0);
-            if (db <= 1 || db >= 11) union(parent, p, q);
+            if (!seed[q]) continue;
+            if (bucketsClose(buckets[q], b0)) union(parent, p, q);
           }
         }
       }
     }
 
     const comps = new Map();
+    const pixelsByRoot = new Map();
     for (let p = 0; p < n; p += 1) {
-      if (!special[p]) continue;
+      if (!seed[p]) continue;
       const root = find(parent, p);
       let c = comps.get(root);
       if (!c) {
@@ -300,6 +443,7 @@
           perimeter: 0,
         };
         comps.set(root, c);
+        pixelsByRoot.set(root, []);
       }
       const x = p % w;
       const y = (p / w) | 0;
@@ -311,12 +455,12 @@
       if (y < c.minY) c.minY = y;
       if (x > c.maxX) c.maxX = x;
       if (y > c.maxY) c.maxY = y;
+      pixelsByRoot.get(root).push(p);
 
-      // cheap perimeter: missing special 4-neighbor
-      const left = x > 0 && special[p - 1];
-      const right = x + 1 < w && special[p + 1];
-      const up = y > 0 && special[p - w];
-      const down = y + 1 < h && special[p + w];
+      const left = x > 0 && seed[p - 1];
+      const right = x + 1 < w && seed[p + 1];
+      const up = y > 0 && seed[p - w];
+      const down = y + 1 < h && seed[p + w];
       if (!left || !right || !up || !down) c.perimeter += 1;
     }
 
@@ -334,61 +478,329 @@
       const fillRatio = c.area / boxArea;
       const elongation = span / Math.max(1, shortSide);
       const meanBucket = c.sumBucket / c.area;
+      const periRatio = c.perimeter / Math.max(1, c.area);
+      const strokeW = meanStrokeWidth(
+        w,
+        h,
+        pixelsByRoot.get(c.root) || [],
+        c.minX,
+        c.minY,
+        c.maxX,
+        c.maxY
+      );
 
-      const isLongStroke = span >= minDim * 0.2 || (elongation >= 3.2 && span >= 30);
-      const isLargeFill = c.area >= Math.max(350, minDim * 1.2) && fillRatio >= 0.28;
+      const isLongStroke =
+        span >= minDim * 0.18 || (elongation >= 2.8 && span >= 24 && strokeW <= 4.2);
+      const isLargeFill =
+        c.area >= Math.max(280, minDim * 1.0) && fillRatio >= 0.26 && strokeW >= 2.2;
       const isMarkerDot =
-        c.area >= 6 && c.area <= 120 && span <= 16 && fillRatio >= 0.42 && elongation <= 2.2;
+        c.area >= 6 &&
+        c.area <= 140 &&
+        span <= 18 &&
+        fillRatio >= 0.4 &&
+        elongation <= 2.3 &&
+        strokeW >= 1.2;
       const isRingy =
-        c.area >= 180 && span >= minDim * 0.28 && fillRatio <= 0.55 && elongation <= 2.8;
+        c.area >= 160 &&
+        span >= minDim * 0.22 &&
+        fillRatio <= 0.58 &&
+        elongation <= 3.2 &&
+        periRatio >= 0.18;
+      // Broken circle/arc fragments from AA gaps
+      const isArcFragment =
+        c.area >= 80 &&
+        span >= Math.max(36, minDim * 0.08) &&
+        fillRatio <= 0.28 &&
+        periRatio >= 0.22 &&
+        strokeW <= 3.8;
+      // Right-angle ticks / geometry annotations (L-shaped, sparse fill)
+      const isGeomTick =
+        c.area >= 40 &&
+        c.area <= 900 &&
+        span >= 12 &&
+        span <= Math.max(70, minDim * 0.16) &&
+        elongation <= 2.6 &&
+        fillRatio >= 0.1 &&
+        fillRatio <= 0.34 &&
+        periRatio >= 0.22;
+
+      // Compact letter-like: denser than sparse ticks, thin stroke, modest span
+      const isGlyphLike =
+        c.area >= 18 &&
+        c.area <= 420 &&
+        span <= Math.max(44, minDim * 0.1) &&
+        elongation <= 2.4 &&
+        fillRatio >= 0.36 &&
+        fillRatio <= 0.8 &&
+        strokeW <= 2.4 &&
+        !isLongStroke &&
+        !isLargeFill &&
+        !isRingy &&
+        !isArcFragment;
 
       c.meanBucket = meanBucket;
       c.cx = c.sumX / c.area;
       c.cy = c.sumY / c.area;
       c.span = span;
-      c.isDrawing = isLongStroke || isLargeFill || isMarkerDot || isRingy;
+      c.bw = bw;
+      c.bh = bh;
+      c.fillRatio = fillRatio;
+      c.elongation = elongation;
+      c.strokeW = strokeW;
+      c.periRatio = periRatio;
+      c.isGlyphLike = isGlyphLike;
+      c.isDrawing =
+        !isGlyphLike && (isLongStroke || isLargeFill || isMarkerDot || isRingy || isArcFragment);
+      // Geometry ticks are drawing only if we later confirm neighborhood,
+      // unless they already look like marker dots.
+      c.isGeomTick = isGeomTick && !isGlyphLike;
       if (c.isDrawing) drawingRoots.add(c.root);
     }
 
-    // Promote only solid little marks next to drawing (right-angle ticks, AA fringe).
-    // Do NOT use large bboxes (circle/lines) — labels sit inside those boxes.
-    for (let i = 0; i < list.length; i += 1) {
-      const c = list[i];
-      if (c.isDrawing) continue;
-      const bw = c.maxX - c.minX + 1;
-      const bh = c.maxY - c.minY + 1;
-      const fillRatio = c.area / Math.max(1, bw * bh);
-      const solidMark =
-        c.area <= 140 && c.span <= 22 && fillRatio >= 0.4 && c.span / Math.max(1, Math.min(bw, bh)) <= 2.4;
-      if (!solidMark) continue;
-
-      const pad = 6;
-      let nearDraw = false;
-      for (let yy = Math.max(0, c.minY - pad); yy <= Math.min(h - 1, c.maxY + pad) && !nearDraw; yy += 1) {
+    function nearDrawing(c, pad, requireHue) {
+      for (let yy = Math.max(0, c.minY - pad); yy <= Math.min(h - 1, c.maxY + pad); yy += 1) {
         for (let xx = Math.max(0, c.minX - pad); xx <= Math.min(w - 1, c.maxX + pad); xx += 1) {
           const q = yy * w + xx;
-          if (!special[q]) continue;
+          if (!seed[q]) continue;
           const root = find(parent, q);
           if (!drawingRoots.has(root)) continue;
-          const db = Math.abs(buckets[q] - Math.round(c.meanBucket));
-          if (db <= 1 || db >= 11) {
-            nearDraw = true;
-            break;
-          }
+          if (!requireHue) return true;
+          if (bucketsClose(buckets[q], Math.round(c.meanBucket))) return true;
         }
       }
-      if (nearDraw) {
+      return false;
+    }
+
+    // Promote solid ticks / arc scraps next to same-hue drawing.
+    // Skip glyph-like labels even when they share the stroke color.
+    for (let i = 0; i < list.length; i += 1) {
+      const c = list[i];
+      if (c.isDrawing || c.isGlyphLike) continue;
+
+      const solidMark =
+        c.area <= 160 &&
+        c.span <= 24 &&
+        c.fillRatio >= 0.38 &&
+        c.elongation <= 2.5 &&
+        c.strokeW >= 1.1;
+
+      const promote =
+        (solidMark && nearDrawing(c, 8, true)) ||
+        (c.isGeomTick && nearDrawing(c, 14, true)) ||
+        (c.fillRatio <= 0.3 &&
+          c.span >= 30 &&
+          c.periRatio >= 0.2 &&
+          c.strokeW <= 4 &&
+          nearDrawing(c, 18, true));
+
+      if (promote) {
         c.isDrawing = true;
         drawingRoots.add(c.root);
       }
     }
 
-    const mask = new Uint8Array(n);
+    // Second pass: same-hue arc/stroke scraps near established drawing of that hue
+    for (let i = 0; i < list.length; i += 1) {
+      const c = list[i];
+      if (c.isDrawing || c.isGlyphLike) continue;
+      if (c.area < 50 || c.span < 28) continue;
+      if (c.fillRatio > 0.35 && c.elongation < 2.4) continue;
+      if (!nearDrawing(c, 22, true)) continue;
+      c.isDrawing = true;
+      drawingRoots.add(c.root);
+    }
+
+    // Dilate drawing seeds back onto original special pixels (same hue family),
+    // without swallowing glyph seeds — including labels wiped by erosion.
+    const glyphBlock = new Uint8Array(n);
+    for (let i = 0; i < list.length; i += 1) {
+      const c = list[i];
+      if (!c.isGlyphLike || c.isDrawing) continue;
+      const pix = pixelsByRoot.get(c.root) || [];
+      for (let j = 0; j < pix.length; j += 1) glyphBlock[pix[j]] = 1;
+    }
+
+    // Core-ink glyph pass: ignore pale AA bridges (low sat / very light) so
+    // letters that touch same-hue strokes still form their own blobs.
+    const core = new Uint8Array(n);
     for (let p = 0; p < n; p += 1) {
       if (!special[p]) continue;
-      const root = find(parent, p);
-      if (drawingRoots.has(root)) mask[p] = 1;
+      const i = p * 4;
+      const hs = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      if (hs.s >= 28 && hs.l <= 88) core[p] = 1;
     }
+    const gParent = new Int32Array(n);
+    for (let p = 0; p < n; p += 1) gParent[p] = p;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = y * w + x;
+        if (!core[p]) continue;
+        const b0 = buckets[p];
+        if (x + 1 < w) {
+          const q = p + 1;
+          if (core[q] && bucketsClose(buckets[q], b0)) union(gParent, p, q);
+        }
+        if (y + 1 < h) {
+          const q = p + w;
+          if (core[q] && bucketsClose(buckets[q], b0)) union(gParent, p, q);
+        }
+      }
+    }
+    const gComps = new Map();
+    for (let p = 0; p < n; p += 1) {
+      if (!core[p]) continue;
+      const root = find(gParent, p);
+      let c = gComps.get(root);
+      if (!c) {
+        c = { area: 0, minX: w, minY: h, maxX: 0, maxY: 0, pixels: [] };
+        gComps.set(root, c);
+      }
+      const x = p % w;
+      const y = (p / w) | 0;
+      c.area += 1;
+      c.pixels.push(p);
+      if (x < c.minX) c.minX = x;
+      if (y < c.minY) c.minY = y;
+      if (x > c.maxX) c.maxX = x;
+      if (y > c.maxY) c.maxY = y;
+    }
+    gComps.forEach((c) => {
+      const bw = c.maxX - c.minX + 1;
+      const bh = c.maxY - c.minY + 1;
+      const span = Math.max(bw, bh);
+      const shortSide = Math.min(bw, bh);
+      const fillRatio = c.area / Math.max(1, bw * bh);
+      const elongation = span / Math.max(1, shortSide);
+      const letter =
+        c.area >= 18 &&
+        c.area <= 480 &&
+        span <= Math.max(46, minDim * 0.11) &&
+        elongation <= 2.5 &&
+        fillRatio >= 0.34 &&
+        fillRatio <= 0.82;
+      if (!letter) return;
+      // Expand glyph block by 1px onto special AA of the same hue
+      for (let j = 0; j < c.pixels.length; j += 1) {
+        const p = c.pixels[j];
+        glyphBlock[p] = 1;
+        const x = p % w;
+        const y = (p / w) | 0;
+        const b0 = buckets[p];
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const xx = x + dx;
+            const yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+            const q = yy * w + xx;
+            if (!special[q]) continue;
+            if (bucketsClose(buckets[q], b0)) glyphBlock[q] = 1;
+          }
+        }
+      }
+    });
+
+    const mask = new Uint8Array(n);
+    const queue = new Int32Array(n);
+    let qh = 0;
+    let qt = 0;
+    for (let p = 0; p < n; p += 1) {
+      if (!seed[p]) continue;
+      const root = find(parent, p);
+      if (!drawingRoots.has(root)) continue;
+      mask[p] = 1;
+      queue[qt++] = p;
+    }
+
+    while (qh < qt) {
+      const p = queue[qh++];
+      const x = p % w;
+      const y = (p / w) | 0;
+      const b0 = buckets[p];
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const q = yy * w + xx;
+          if (mask[q] || !special[q] || glyphBlock[q]) continue;
+          if (!bucketsClose(buckets[q], b0)) continue;
+          mask[q] = 1;
+          // Keep dilating through seed cores; fringe AA is covered once.
+          if (seed[q]) queue[qt++] = q;
+        }
+      }
+    }
+
+    // Recover thin strokes wiped by erosion (1–2px lines often vanish).
+    // 4-connected leftover CCs keep diagonal AA from welding labels onto lines.
+    const parent2 = new Int32Array(n);
+    for (let p = 0; p < n; p += 1) parent2[p] = p;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = y * w + x;
+        if (!special[p] || mask[p] || glyphBlock[p]) continue;
+        const b0 = buckets[p];
+        if (x + 1 < w) {
+          const q = p + 1;
+          if (special[q] && !mask[q] && !glyphBlock[q] && bucketsClose(buckets[q], b0)) {
+            union(parent2, p, q);
+          }
+        }
+        if (y + 1 < h) {
+          const q = p + w;
+          if (special[q] && !mask[q] && !glyphBlock[q] && bucketsClose(buckets[q], b0)) {
+            union(parent2, p, q);
+          }
+        }
+      }
+    }
+
+    const thinComps = new Map();
+    for (let p = 0; p < n; p += 1) {
+      if (!special[p] || mask[p] || glyphBlock[p]) continue;
+      const root = find(parent2, p);
+      let c = thinComps.get(root);
+      if (!c) {
+        c = { area: 0, minX: w, minY: h, maxX: 0, maxY: 0, sumBucket: 0 };
+        thinComps.set(root, c);
+      }
+      const x = p % w;
+      const y = (p / w) | 0;
+      c.area += 1;
+      c.sumBucket += buckets[p];
+      if (x < c.minX) c.minX = x;
+      if (y < c.minY) c.minY = y;
+      if (x > c.maxX) c.maxX = x;
+      if (y > c.maxY) c.maxY = y;
+    }
+
+    const thinDrawing = new Set();
+    thinComps.forEach((c, root) => {
+      const bw = c.maxX - c.minX + 1;
+      const bh = c.maxY - c.minY + 1;
+      const span = Math.max(bw, bh);
+      const shortSide = Math.min(bw, bh);
+      const fillRatio = c.area / Math.max(1, bw * bh);
+      const elongation = span / Math.max(1, shortSide);
+      const isThinStroke =
+        span >= minDim * 0.16 || (elongation >= 3 && span >= 22 && fillRatio <= 0.45);
+      const isThinArc =
+        c.area >= 60 && span >= Math.max(32, minDim * 0.08) && fillRatio <= 0.3;
+      const isThinFill = c.area >= 280 && fillRatio >= 0.28;
+      if (isThinStroke || isThinArc || isThinFill) thinDrawing.add(root);
+    });
+
+    for (let p = 0; p < n; p += 1) {
+      if (!special[p] || mask[p] || glyphBlock[p]) continue;
+      if (thinDrawing.has(find(parent2, p))) mask[p] = 1;
+    }
+
+    // Final safety: never remap blocked glyph cores / their AA fringe
+    for (let p = 0; p < n; p += 1) {
+      if (glyphBlock[p]) mask[p] = 0;
+    }
+
     return mask;
   }
 
@@ -478,15 +890,18 @@
     const { width: w, height: h, data } = imageData;
     if (!w || !h) return { score: 0, likely: false };
 
+    const paper = estimatePaper(imageData);
     let bright = 0;
     let dark = 0;
     let mid = 0;
     let chromatic = 0;
     let edge = 0;
+    let nearPaper = 0;
     let samples = 0;
 
     const stepX = Math.max(1, Math.floor(w / 64));
     const stepY = Math.max(1, Math.floor(h / 64));
+    const paperFloor = Math.max(170, paper.y - 55);
 
     for (let y = 1; y < h - 1; y += stepY) {
       for (let x = 1; x < w - 1; x += stepX) {
@@ -498,14 +913,15 @@
         const hsl = rgbToHsl(r, g, b);
         samples += 1;
 
-        if (yv >= 185) bright += 1;
+        if (yv >= paperFloor) bright += 1;
         else if (yv <= 55) dark += 1;
         else mid += 1;
 
-        if (hsl.s >= 22 && hsl.l > 12 && hsl.l < 88) chromatic += 1;
+        if (chromaDist(r, g, b, paper.r, paper.g, paper.b) < 22 && hsl.s < 16) nearPaper += 1;
+        if (hsl.s >= 18 && hsl.l > 12 && hsl.l < 88) chromatic += 1;
 
-        const iR = ((y * w + (x + stepX < w ? x + stepX : x)) * 4);
-        const iD = ((((y + stepY < h ? y + stepY : y) * w) + x) * 4);
+        const iR = (y * w + (x + stepX < w ? x + stepX : x)) * 4;
+        const iD = ((y + stepY < h ? y + stepY : y) * w + x) * 4;
         const yR = luminance(data[iR], data[iR + 1], data[iR + 2]);
         const yD = luminance(data[iD], data[iD + 1], data[iD + 2]);
         if (Math.abs(yv - yR) > 28 || Math.abs(yv - yD) > 28) edge += 1;
@@ -519,11 +935,12 @@
     const midR = mid / samples;
     const chromaR = chromatic / samples;
     const edgeR = edge / samples;
+    const paperR = nearPaper / samples;
 
     // Paper-heavy, some ink, textured edges, not a colorful scene dump
     let score = 0;
-    if (brightR > 0.42) score += 0.34;
-    else if (brightR > 0.28) score += 0.18;
+    if (brightR > 0.42 || paperR > 0.4) score += 0.34;
+    else if (brightR > 0.28 || paperR > 0.28) score += 0.18;
     if (darkR > 0.04 && darkR < 0.35) score += 0.22;
     if (edgeR > 0.08 && edgeR < 0.55) score += 0.2;
     if (chromaR > 0.02 && chromaR < 0.45) score += 0.14;
@@ -541,6 +958,8 @@
     remapForRedGreen,
     remapThorough,
     detectWorksheet,
+    estimatePaper,
+    buildDrawingMask,
     SAFE_PALETTE,
   };
 })(window);
