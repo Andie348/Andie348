@@ -15,9 +15,6 @@
   const permissionTextEl = document.getElementById("permissionText");
   const loadingEl = document.getElementById("loading");
   const retryBtn = document.getElementById("retryCamera");
-  const speakToggle = document.getElementById("speakToggle");
-  const speakLabel = document.getElementById("speakLabel");
-  const speakNowBtn = document.getElementById("speakNow");
   const liveBtn = document.getElementById("liveBtn");
   const captureBtn = document.getElementById("captureBtn");
   const galleryBtn = document.getElementById("galleryBtn");
@@ -25,19 +22,11 @@
   const hintEl = document.getElementById("hint");
 
   const SAMPLE = 9;
-  const STABLE_MS = 650;
   const STABLE_DELTA = 14;
-  const SPEAK_COOLDOWN_MS = 1600;
 
   let stream = null;
-  let speechOn = true;
-  let lastSpoken = "";
-  let lastSpeakAt = 0;
-  let stableName = "";
-  let stableSince = 0;
   let currentName = "";
   let rafId = 0;
-  let germanVoice = null;
   let mode = "live"; // live | photo
   let lastRgb = { r: 0, g: 0, b: 0 };
   let probeX = 0.5;
@@ -47,41 +36,6 @@
 
   function isSecureContextOk() {
     return window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
-  }
-
-  function pickGermanVoice() {
-    const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-    germanVoice =
-      voices.find((v) => /^de(-|_)/i.test(v.lang) && /female|anna|petra|hedda|katrin|samantha/i.test(v.name)) ||
-      voices.find((v) => /^de(-|_)/i.test(v.lang)) ||
-      null;
-  }
-
-  if (window.speechSynthesis) {
-    pickGermanVoice();
-    speechSynthesis.addEventListener("voiceschanged", pickGermanVoice);
-  }
-
-  function speak(name, force) {
-    if (!window.speechSynthesis || !name || name === "—") return;
-    if (!force && !speechOn) return;
-    const now = performance.now();
-    if (!force && name === lastSpoken && now - lastSpeakAt < SPEAK_COOLDOWN_MS) return;
-
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(name);
-    u.lang = "de-DE";
-    u.rate = 0.95;
-    u.pitch = 1;
-    if (germanVoice) u.voice = germanVoice;
-    speechSynthesis.speak(u);
-    lastSpoken = name;
-    lastSpeakAt = now;
-  }
-
-  function setSpeechUi() {
-    speakToggle.setAttribute("aria-pressed", speechOn ? "true" : "false");
-    speakLabel.textContent = speechOn ? "Stimme an" : "Stimme aus";
   }
 
   function showPermission(message) {
@@ -103,7 +57,7 @@
 
   function updateHint() {
     if (mode === "photo") {
-      hintEl.textContent = "Mit dem Finger über das Bild fahren – die Farbe unter dem Kreuz wird genannt.";
+      hintEl.textContent = "Mit dem Finger über das Bild fahren – die Farbe unter dem Kreuz erscheint unten.";
     } else {
       hintEl.textContent =
         "Ziele mit dem Kreuz auf eine Farbe. Oder Foto aufnehmen / Galerie öffnen und mit dem Finger abtasten.";
@@ -132,35 +86,15 @@
     }
   }
 
-  function applyNamedColor(named, speakIfStable) {
+  function applyNamedColor(named) {
     const avg = { r: named._r, g: named._g, b: named._b };
-    const changed = colorDistance(avg, lastRgb) > STABLE_DELTA;
-
-    if (changed) {
-      lastRgb = avg;
-      stableName = named.name;
-      stableSince = performance.now();
-    } else if (named.name !== currentName && named.name !== stableName) {
-      stableName = named.name;
-      stableSince = performance.now();
-    }
-
+    lastRgb = avg;
     currentName = named.name;
     colorNameEl.textContent = named.name;
     colorHexEl.textContent = named.hex;
     colorCategoryEl.textContent = named.category;
     swatchEl.style.background = named.hex;
-    swatchEl.setAttribute("aria-label", `${named.name}, ${named.hex}. Tippen zum Vorlesen`);
-
-    if (
-      speakIfStable &&
-      speechOn &&
-      stableName === named.name &&
-      performance.now() - stableSince >= STABLE_MS &&
-      named.name !== lastSpoken
-    ) {
-      speak(named.name, false);
-    }
+    swatchEl.setAttribute("aria-label", `${named.name}, ${named.hex}`);
   }
 
   function sampleFromElement(el, naturalW, naturalH, fit) {
@@ -178,7 +112,6 @@
     const offsetX = (rect.width - dispW) / 2;
     const offsetY = (rect.height - dispH) / 2;
 
-    // probeX/Y are fractions of the viewfinder; map into natural image pixels
     const px = probeX * rect.width;
     const py = probeY * rect.height;
     const ix = (px - offsetX) / scale;
@@ -215,7 +148,9 @@
       named._r = avg.r;
       named._g = avg.g;
       named._b = avg.b;
-      applyNamedColor(named, mode === "live" || pointing);
+      if (colorDistance(avg, lastRgb) > STABLE_DELTA || named.name !== currentName) {
+        applyNamedColor(named);
+      }
     }
     rafId = requestAnimationFrame(tick);
   }
@@ -329,8 +264,7 @@
         named._r = avg.r;
         named._g = avg.g;
         named._b = avg.b;
-        applyNamedColor(named, true);
-        speak(named.name, true);
+        applyNamedColor(named);
       }
     };
 
@@ -348,11 +282,8 @@
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     if (!vw || !vh || video.hidden) {
-      // No live frame — open camera then user can tap Foto again, or use gallery
       if (mode !== "live") {
-        startCamera().then(() => {
-          /* wait for frames */
-        });
+        startCamera();
       }
       return;
     }
@@ -395,11 +326,7 @@
     pointing = true;
     viewfinder.setPointerCapture(e.pointerId);
     const p = pointerToNorm(e.clientX, e.clientY);
-    if (p) {
-      placeCrosshair(p.x, p.y);
-      lastSpoken = "";
-      stableSince = 0;
-    }
+    if (p) placeCrosshair(p.x, p.y);
     e.preventDefault();
   }
 
@@ -418,7 +345,6 @@
     } catch (_) {
       /* already released */
     }
-    if (currentName) speak(currentName, true);
   }
 
   viewfinder.addEventListener("pointerdown", onPointerDown);
@@ -448,34 +374,10 @@
     if (file) loadGalleryFile(file);
   });
 
-  speakToggle.addEventListener("click", () => {
-    speechOn = !speechOn;
-    setSpeechUi();
-    if (!speechOn && window.speechSynthesis) speechSynthesis.cancel();
-    if (speechOn && currentName) speak(currentName, true);
-  });
-
-  speakNowBtn.addEventListener("click", () => {
-    speak(currentName || colorNameEl.textContent, true);
-  });
-
-  swatchEl.addEventListener("click", () => {
-    speak(currentName || colorNameEl.textContent, true);
-  });
-
-  colorNameEl.addEventListener("click", () => {
-    speak(currentName || colorNameEl.textContent, true);
-  });
-
   retryBtn.addEventListener("click", () => {
     startCamera();
   });
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden && window.speechSynthesis) speechSynthesis.cancel();
-  });
-
-  setSpeechUi();
   updateHint();
   placeCrosshair(0.5, 0.5);
   startCamera();

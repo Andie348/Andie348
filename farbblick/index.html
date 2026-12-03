@@ -19,7 +19,7 @@
   <main class="app" id="app">
     <header class="brand-bar">
       <h1 class="brand">Farbblick</h1>
-      <p class="tagline">Farbe sehen. Farbe hören.</p>
+      <p class="tagline">Farbe sehen. Farbe benennen.</p>
     </header>
 
     <section class="stage" aria-label="Bild-Vorschau">
@@ -55,7 +55,7 @@
     </section>
 
     <section class="readout" aria-live="polite" aria-atomic="true">
-      <button type="button" class="swatch" id="swatch" aria-label="Farbe tippen zum Vorlesen"></button>
+      <div class="swatch" id="swatch" role="img" aria-label="Aktuelle Farbe"></div>
       <div class="readout-text">
         <p class="color-name" id="colorName">—</p>
         <p class="color-meta">
@@ -66,14 +66,7 @@
       </div>
     </section>
 
-    <section class="controls">
-      <button type="button" class="btn btn-speak" id="speakToggle" aria-pressed="true">
-        <span class="btn-label" id="speakLabel">Stimme an</span>
-      </button>
-      <button type="button" class="btn btn-secondary" id="speakNow">Jetzt sprechen</button>
-    </section>
-
-    <p class="hint" id="hint">Ziele mit dem Kreuz auf eine Farbe. Tippe die Farbe an oder warte, bis sie stabil ist.</p>
+    <p class="hint" id="hint">Ziele mit dem Kreuz auf eine Farbe. Oder Foto / Galerie und mit dem Finger abtasten.</p>
   </main>
 
   <script src="color.js"></script>

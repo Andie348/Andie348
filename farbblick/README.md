@@ -1,6 +1,6 @@
 # Farbblick
 
-Mobile-first Web-App: Farben mit Live-Kamera erkennen, Foto aufnehmen oder aus der Galerie laden und mit dem Finger abtasten – deutsche Farbnamen sehen und hören.
+Mobile-first Web-App: Farben mit Live-Kamera erkennen, Foto aufnehmen oder aus der Galerie laden und mit dem Finger abtasten – deutsche Farbnamen anzeigen.
 
 ## Lokal starten
 
