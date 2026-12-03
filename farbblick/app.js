@@ -5,6 +5,8 @@
   const still = document.getElementById("still");
   const canvas = document.getElementById("sampleCanvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const zoomCanvas = document.getElementById("zoomCanvas");
+  const zctx = zoomCanvas.getContext("2d", { alpha: false });
   const viewfinder = document.getElementById("viewfinder");
   const crosshair = document.getElementById("crosshair");
   const colorNameEl = document.getElementById("colorName");
@@ -19,10 +21,10 @@
   const captureBtn = document.getElementById("captureBtn");
   const galleryBtn = document.getElementById("galleryBtn");
   const galleryInput = document.getElementById("galleryInput");
-  const hintEl = document.getElementById("hint");
 
   const SAMPLE = 9;
   const STABLE_DELTA = 14;
+  const ZOOM = 2;
 
   let stream = null;
   let currentName = "";
@@ -32,6 +34,7 @@
   let probeX = 0.5;
   let probeY = 0.5;
   let pointing = false;
+  let dragOrigin = null;
   let objectUrl = null;
 
   function isSecureContextOk() {
@@ -53,15 +56,6 @@
     liveBtn.setAttribute("aria-pressed", mode === "live" ? "true" : "false");
     captureBtn.setAttribute("aria-pressed", "false");
     galleryBtn.setAttribute("aria-pressed", "false");
-  }
-
-  function updateHint() {
-    if (mode === "photo") {
-      hintEl.textContent = "Mit dem Finger über das Bild fahren – die Farbe unter dem Kreuz erscheint unten.";
-    } else {
-      hintEl.textContent =
-        "Ziele mit dem Kreuz auf eine Farbe. Oder Foto aufnehmen / Galerie öffnen und mit dem Finger abtasten.";
-    }
   }
 
   function placeCrosshair(nx, ny) {
@@ -97,12 +91,26 @@
     swatchEl.setAttribute("aria-label", `${named.name}, ${named.hex}`);
   }
 
-  function sampleFromElement(el, naturalW, naturalH, fit) {
-    if (!naturalW || !naturalH) return null;
+  function activeSource() {
+    if (mode === "photo") {
+      return {
+        el: still,
+        naturalW: still.naturalWidth,
+        naturalH: still.naturalHeight,
+        fit: "contain",
+      };
+    }
+    return {
+      el: video,
+      naturalW: video.videoWidth,
+      naturalH: video.videoHeight,
+      fit: "cover",
+    };
+  }
 
+  function mapLayout(el, naturalW, naturalH, fit) {
     const rect = el.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-
+    if (!rect.width || !rect.height || !naturalW || !naturalH) return null;
     const scale =
       fit === "contain"
         ? Math.min(rect.width / naturalW, rect.height / naturalH)
@@ -111,16 +119,27 @@
     const dispH = naturalH * scale;
     const offsetX = (rect.width - dispW) / 2;
     const offsetY = (rect.height - dispH) / 2;
+    return { rect, scale, offsetX, offsetY };
+  }
 
-    const px = probeX * rect.width;
-    const py = probeY * rect.height;
-    const ix = (px - offsetX) / scale;
-    const iy = (py - offsetY) / scale;
+  function probeToImage(layout, naturalW, naturalH) {
+    const px = probeX * layout.rect.width;
+    const py = probeY * layout.rect.height;
+    const ix = (px - layout.offsetX) / layout.scale;
+    const iy = (py - layout.offsetY) / layout.scale;
     if (ix < 0 || iy < 0 || ix >= naturalW || iy >= naturalH) return null;
+    return { ix, iy };
+  }
+
+  function sampleFromElement(el, naturalW, naturalH, fit) {
+    const layout = mapLayout(el, naturalW, naturalH, fit);
+    if (!layout) return null;
+    const pt = probeToImage(layout, naturalW, naturalH);
+    if (!pt) return null;
 
     const size = SAMPLE;
-    const sx = Math.min(naturalW - size, Math.max(0, Math.floor(ix - size / 2)));
-    const sy = Math.min(naturalH - size, Math.max(0, Math.floor(iy - size / 2)));
+    const sx = Math.min(naturalW - size, Math.max(0, Math.floor(pt.ix - size / 2)));
+    const sy = Math.min(naturalH - size, Math.max(0, Math.floor(pt.iy - size / 2)));
 
     canvas.width = size;
     canvas.height = size;
@@ -129,12 +148,26 @@
     return FarbblickColor.averageRgb(data);
   }
 
-  function sampleLive() {
-    return sampleFromElement(video, video.videoWidth, video.videoHeight, "cover");
-  }
+  function updateZoomLoupe() {
+    const src = activeSource();
+    const layout = mapLayout(src.el, src.naturalW, src.naturalH, src.fit);
+    if (!layout) return;
+    const pt = probeToImage(layout, src.naturalW, src.naturalH);
+    if (!pt) return;
 
-  function samplePhoto() {
-    return sampleFromElement(still, still.naturalWidth, still.naturalHeight, "contain");
+    const loupeCss = crosshair.offsetWidth || 88;
+    // 2× zoom: source patch is half the loupe footprint on screen
+    const srcDisp = loupeCss / ZOOM;
+    const srcPx = Math.max(4, srcDisp / layout.scale);
+    const half = srcPx / 2;
+    let sx = pt.ix - half;
+    let sy = pt.iy - half;
+    sx = Math.min(src.naturalW - srcPx, Math.max(0, sx));
+    sy = Math.min(src.naturalH - srcPx, Math.max(0, sy));
+
+    const Z = zoomCanvas.width;
+    zctx.imageSmoothingEnabled = true;
+    zctx.drawImage(src.el, sx, sy, srcPx, srcPx, 0, 0, Z, Z);
   }
 
   function colorDistance(a, b) {
@@ -142,7 +175,8 @@
   }
 
   function tick() {
-    const avg = mode === "photo" ? samplePhoto() : sampleLive();
+    const src = activeSource();
+    const avg = sampleFromElement(src.el, src.naturalW, src.naturalH, src.fit);
     if (avg) {
       const named = FarbblickColor.nameColor(avg.r, avg.g, avg.b);
       named._r = avg.r;
@@ -152,6 +186,7 @@
         applyNamedColor(named);
       }
     }
+    updateZoomLoupe();
     rafId = requestAnimationFrame(tick);
   }
 
@@ -168,7 +203,6 @@
   async function startCamera() {
     mode = "live";
     setModeButtons();
-    updateHint();
     placeCrosshair(0.5, 0.5);
     still.hidden = true;
     still.removeAttribute("src");
@@ -248,7 +282,6 @@
   function enterPhotoMode(sourceEl) {
     mode = "photo";
     setModeButtons();
-    updateHint();
     placeCrosshair(0.5, 0.5);
     stopSampling();
     stopCameraTracks();
@@ -258,7 +291,7 @@
 
     const finish = () => {
       startSampling();
-      const avg = samplePhoto();
+      const avg = sampleFromElement(still, still.naturalWidth, still.naturalHeight, "contain");
       if (avg) {
         const named = FarbblickColor.nameColor(avg.r, avg.g, avg.b);
         named._r = avg.r;
@@ -321,25 +354,27 @@
   }
 
   function onPointerDown(e) {
-    if (mode !== "photo") return;
     if (e.target.closest("button")) return;
     pointing = true;
     viewfinder.setPointerCapture(e.pointerId);
     const p = pointerToNorm(e.clientX, e.clientY);
-    if (p) placeCrosshair(p.x, p.y);
+    // Keep cursor where it is; only remember drag origin for relative moves
+    if (p) dragOrigin = { x: p.x, y: p.y, probeX, probeY };
     e.preventDefault();
   }
 
   function onPointerMove(e) {
-    if (!pointing || mode !== "photo") return;
+    if (!pointing || !dragOrigin) return;
     const p = pointerToNorm(e.clientX, e.clientY);
-    if (p) placeCrosshair(p.x, p.y);
+    if (!p) return;
+    placeCrosshair(dragOrigin.probeX + (p.x - dragOrigin.x), dragOrigin.probeY + (p.y - dragOrigin.y));
     e.preventDefault();
   }
 
   function onPointerUp(e) {
     if (!pointing) return;
     pointing = false;
+    dragOrigin = null;
     try {
       viewfinder.releasePointerCapture(e.pointerId);
     } catch (_) {
@@ -378,7 +413,6 @@
     startCamera();
   });
 
-  updateHint();
   placeCrosshair(0.5, 0.5);
   startCamera();
 })();
