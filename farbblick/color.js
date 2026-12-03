@@ -177,68 +177,65 @@
   }
 
   // Okabe–Ito–ähnliche Palette (gut unterscheidbar bei Rot-Grün-Sehschwäche)
+  /**
+   * ~10 discrete Okabe–Ito–inspired colors that stay separable under
+   * red–green CVD (plus ink / paper neutrals). Sehhilfe snaps every pixel
+   * to the nearest of these — no intermediate shades.
+   */
   const SAFE_PALETTE = [
+    { r: 0, g: 0, b: 0 }, // Schwarz / Tinte
+    { r: 255, g: 255, b: 255 }, // Weiß / Papier
+    { r: 153, g: 153, b: 153 }, // Grau
     { r: 0, g: 114, b: 178 }, // Blau
-    { r: 230, g: 159, b: 0 }, // Orange
     { r: 86, g: 180, b: 233 }, // Hellblau
-    { r: 204, g: 121, b: 167 }, // Magenta/Lila
-    { r: 213, g: 94, b: 0 }, // Rostorange
     { r: 0, g: 158, b: 115 }, // Blaugrün
     { r: 240, g: 228, b: 66 }, // Gelb
+    { r: 230, g: 159, b: 0 }, // Orange
+    { r: 213, g: 94, b: 0 }, // Rostbraun
+    { r: 204, g: 121, b: 167 }, // Magenta
   ];
 
-  function hueBucket(h) {
-    return Math.floor((((h % 360) + 360) % 360) / 30);
+  /** Prefer luminance + blue–yellow separation; downweight red–green. */
+  function cvdDistanceSq(r1, g1, b1, r2, g2, b2) {
+    const y1 = 0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1;
+    const y2 = 0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2;
+    const by1 = b1 - (r1 + g1) * 0.5;
+    const by2 = b2 - (r2 + g2) * 0.5;
+    const rg1 = r1 - g1;
+    const rg2 = r2 - g2;
+    const dy = y1 - y2;
+    const dby = by1 - by2;
+    const drg = rg1 - rg2;
+    return dy * dy * 2.2 + dby * dby * 1.6 + drg * drg * 0.2;
   }
 
-  function isChromatic(hsl) {
-    return hsl.s >= 18 && hsl.l > 10 && hsl.l < 92;
+  function nearestSafeColor(r, g, b) {
+    let best = SAFE_PALETTE[0];
+    let bestDist = Infinity;
+    for (let i = 0; i < SAFE_PALETTE.length; i += 1) {
+      const c = SAFE_PALETTE[i];
+      const d = cvdDistanceSq(r, g, b, c.r, c.g, c.b);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    return best;
   }
 
   /**
-   * Remap ImageData colors so sketch markers stay distinguishable
-   * for red–green color vision deficiency. Neutrals (paper/ink) stay gray.
+   * Remap ImageData to ~10 CVD-safe solid colors so sketch markers
+   * stay easy to tell apart (especially red–green deficiency).
    * Mutates and returns the same ImageData.
    */
   function remapForRedGreen(imageData) {
     const data = imageData.data;
-    const counts = new Array(12).fill(0);
 
     for (let i = 0; i < data.length; i += 4) {
-      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
-      if (isChromatic(hsl)) counts[hueBucket(hsl.h)] += 1;
-    }
-
-    const ranked = counts
-      .map((c, bucket) => ({ c, bucket }))
-      .filter((x) => x.c > 0)
-      .sort((a, b) => b.c - a.c);
-
-    const bucketToSafe = new Array(12).fill(null);
-    ranked.forEach((item, idx) => {
-      bucketToSafe[item.bucket] = SAFE_PALETTE[idx % SAFE_PALETTE.length];
-    });
-
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const hsl = rgbToHsl(r, g, b);
-
-      if (!isChromatic(hsl)) {
-        const y = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-        data[i] = y;
-        data[i + 1] = y;
-        data[i + 2] = y;
-        continue;
-      }
-
-      const safe = bucketToSafe[hueBucket(hsl.h)] || SAFE_PALETTE[0];
-      const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
-      const out = hslToRgb(safeHsl.h, Math.max(55, safeHsl.s), hsl.l);
-      data[i] = out.r;
-      data[i + 1] = out.g;
-      data[i + 2] = out.b;
+      const safe = nearestSafeColor(data[i], data[i + 1], data[i + 2]);
+      data[i] = safe.r;
+      data[i + 1] = safe.g;
+      data[i + 2] = safe.b;
     }
 
     return imageData;
