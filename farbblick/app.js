@@ -121,7 +121,7 @@
   function setCvdUi(active) {
     cvdActive = active;
     cvdBtn.setAttribute("aria-pressed", active ? "true" : "false");
-    cvdBtn.textContent = active ? "Original zeigen" : "Rot-Grün-sicher";
+    cvdBtn.textContent = active ? "Original" : "Sehhilfe";
     colorNoteEl.hidden = !active;
     colorNoteSep.hidden = !active;
   }

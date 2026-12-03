@@ -1,17 +1,14 @@
 :root {
   --mist: #f2f7f5;
-  --mist-dim: rgba(242, 247, 245, 0.78);
+  --mist-dim: rgba(242, 247, 245, 0.8);
   --accent: #7ddea8;
   --accent-warm: #f0c15a;
-  /* Closer to Apple system ultra-thin material */
-  --glass-fill: rgba(255, 255, 255, 0.06);
-  --glass-fill-strong: rgba(255, 255, 255, 0.1);
-  --glass-border: rgba(255, 255, 255, 0.22);
-  --glass-shine: rgba(255, 255, 255, 0.35);
-  --tap: 2.75rem;
+  --glass-fill: rgba(255, 255, 255, 0.025);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --tap: 2.4rem;
   --font-brand: "Fraunces", Georgia, serif;
   --font-body: "Atkinson Hyperlegible", "Segoe UI", sans-serif;
-  --chrome-inline: max(0.85rem, env(safe-area-inset-right, 0px), env(safe-area-inset-left, 0px));
+  --pad-x: max(0.7rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
 }
 
 *,
@@ -25,7 +22,7 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
-  max-width: 100%;
+  max-width: 100vw;
   height: 100%;
   min-height: 100dvh;
   background: #000;
@@ -34,50 +31,51 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
   touch-action: manipulation;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: hidden;
 }
 
-.app {
+.app,
+.viewfinder {
   position: fixed;
-  inset: 0;
-  width: auto;
-  max-width: 100%;
-  height: auto;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-width: 100vw;
+  height: 100%;
+  max-height: 100dvh;
   margin: 0;
   padding: 0;
+  border: 0;
   border-radius: 0;
   overflow: hidden;
 }
 
 .viewfinder {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  border-radius: 0;
-  overflow: hidden;
   background: #000;
   touch-action: none;
 }
 
 .media-layer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
-  max-width: 100%;
   transform-origin: 0 0;
   will-change: transform;
+  overflow: hidden;
 }
 
 #video,
 #still {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
-  max-width: 100%;
   background: #000;
   pointer-events: none;
   user-select: none;
@@ -95,7 +93,7 @@ body {
 #video[hidden],
 #still[hidden],
 #originalStill {
-  display: none;
+  display: none !important;
 }
 
 .vignette {
@@ -104,51 +102,47 @@ body {
   pointer-events: none;
   z-index: 1;
   background:
-    radial-gradient(120% 70% at 50% 0%, rgba(0, 0, 0, 0.22), transparent 55%),
-    radial-gradient(120% 80% at 50% 100%, rgba(0, 0, 0, 0.4), transparent 58%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0.12), transparent 16%, transparent 74%, rgba(0, 0, 0, 0.32));
+    linear-gradient(180deg, rgba(0, 0, 0, 0.18), transparent 18%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.38), transparent 28%);
 }
 
-/* —— Transparent Apple-like glass —— */
 .glass-panel,
-.glass-bar,
 .glass-chip,
 .glass-btn {
   background: var(--glass-fill);
   border: 0.5px solid var(--glass-border);
-  box-shadow:
-    0 8px 28px rgba(0, 0, 0, 0.22),
-    inset 0 0.5px 0 var(--glass-shine);
-  -webkit-backdrop-filter: blur(40px) saturate(190%);
-  backdrop-filter: blur(40px) saturate(190%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
   color: var(--mist);
 }
 
 .glass-chip {
   margin: 0;
   display: inline-block;
-  padding: 0.45rem 0.9rem;
+  padding: 0.35rem 0.75rem;
   border-radius: 999px;
   font-family: var(--font-brand);
-  font-size: clamp(1.15rem, 4.5vw, 1.45rem);
+  font-size: clamp(1.05rem, 4vw, 1.3rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4);
-  animation: chip-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
-  background: rgba(255, 255, 255, 0.08);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .glass-btn {
-  min-height: 2.55rem;
+  min-height: 2.15rem;
   min-width: 0;
   border-radius: 999px;
-  padding: 0.55rem 0.7rem;
+  padding: 0.35rem 0.45rem;
   font-family: var(--font-body);
-  font-size: 0.92rem;
+  font-size: 0.82rem;
   font-weight: 700;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .glass-btn:active {
@@ -156,27 +150,27 @@ body {
 }
 
 .glass-btn:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline: 2px solid rgba(255, 255, 255, 0.7);
   outline-offset: 2px;
 }
 
 .glass-btn[aria-pressed="true"],
 .glass-btn-accent[aria-pressed="true"] {
-  background: rgba(240, 193, 90, 0.22);
-  border-color: rgba(240, 193, 90, 0.42);
+  background: rgba(240, 193, 90, 0.16);
+  border-color: rgba(240, 193, 90, 0.35);
   color: #fff8e8;
 }
 
 .glass-btn-accent {
-  background: rgba(125, 222, 168, 0.14);
-  border-color: rgba(125, 222, 168, 0.32);
+  background: rgba(125, 222, 168, 0.08);
+  border-color: rgba(125, 222, 168, 0.22);
   color: #e8fff2;
 }
 
 .glass-btn-strong {
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.45);
   color: #0b1410;
-  border-color: rgba(255, 255, 255, 0.6);
+  border-color: rgba(255, 255, 255, 0.55);
 }
 
 .top-chrome {
@@ -187,12 +181,11 @@ body {
   z-index: 5;
   display: flex;
   justify-content: center;
-  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
-  padding-right: var(--chrome-inline);
-  padding-bottom: 0.5rem;
-  padding-left: var(--chrome-inline);
-  pointer-events: none;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 100%;
+  padding: max(0.65rem, env(safe-area-inset-top, 0px)) var(--pad-x) 0.4rem;
+  pointer-events: none;
 }
 
 .top-chrome .brand {
@@ -206,32 +199,35 @@ body {
   bottom: 0;
   z-index: 5;
   display: grid;
-  gap: 0.55rem;
-  width: auto;
+  gap: 0.4rem;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 100%;
-  padding-top: 0.75rem;
-  padding-right: var(--chrome-inline);
-  padding-bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
-  padding-left: var(--chrome-inline);
+  padding: 0.55rem var(--pad-x) max(0.7rem, env(safe-area-inset-bottom, 0px));
   pointer-events: none;
-  animation: chrome-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .bottom-chrome > * {
   pointer-events: auto;
   min-width: 0;
   max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .mode-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 0.4rem;
-  padding: 0.32rem;
-  border-radius: 999px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
   width: 100%;
   max-width: 100%;
-  background: rgba(255, 255, 255, 0.05);
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .action-bar {
@@ -243,46 +239,43 @@ body {
 .readout {
   display: grid;
   grid-template-columns: var(--tap) minmax(0, 1fr);
-  gap: 0.75rem;
+  gap: 0.6rem;
   align-items: center;
-  padding: 0.65rem 0.85rem;
-  border-radius: 1.35rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 1.1rem;
   width: 100%;
   max-width: 100%;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .swatch {
   width: var(--tap);
   height: var(--tap);
-  border: 2px solid rgba(255, 255, 255, 0.65);
-  border-radius: 0.95rem;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-radius: 0.8rem;
   background: #808080;
   padding: 0;
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.25),
-    0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
 .color-name {
   margin: 0;
   font-family: var(--font-brand);
-  font-size: clamp(1.45rem, 6.2vw, 2.05rem);
+  font-size: clamp(1.3rem, 5.5vw, 1.85rem);
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: -0.02em;
   color: #fff;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.4);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
 }
 
 .color-meta {
-  margin: 0.2rem 0 0;
+  margin: 0.15rem 0 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
   align-items: center;
-  font-size: 0.9rem;
+  font-size: 0.84rem;
   color: var(--mist-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -300,8 +293,8 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 5.4rem;
-  height: 5.4rem;
+  width: 5.1rem;
+  height: 5.1rem;
   margin: 0;
   transform: translate(-50%, -50%);
   z-index: 3;
@@ -325,9 +318,7 @@ body {
   inset: 0;
   border: 2px solid rgba(255, 255, 255, 0.95);
   border-radius: 50%;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
   animation: pulse-ring 2.6s ease-in-out infinite;
 }
 
@@ -335,8 +326,8 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 0.4rem;
-  height: 0.4rem;
+  width: 0.38rem;
+  height: 0.38rem;
   border-radius: 50%;
   background: #fff;
   transform: translate(-50%, -50%);
@@ -356,28 +347,6 @@ body {
   }
 }
 
-@keyframes chip-in {
-  from {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes chrome-up {
-  from {
-    opacity: 0;
-    transform: translateY(18px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .permission,
 .loading {
   position: absolute;
@@ -386,9 +355,11 @@ body {
   display: grid;
   place-content: center;
   gap: 0.75rem;
-  padding: 1.5rem;
+  padding: 1.25rem;
   text-align: center;
   background: rgba(0, 0, 0, 0.28);
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
 .permission[hidden],
@@ -398,30 +369,30 @@ body {
 
 .permission-panel,
 .loading-panel {
-  max-width: min(22rem, calc(100vw - 2rem));
-  padding: 1.25rem 1.35rem;
-  border-radius: 1.5rem;
-  background: rgba(255, 255, 255, 0.1);
+  max-width: min(20rem, calc(100% - 0.5rem));
+  padding: 1.1rem 1.15rem;
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .permission-title {
   margin: 0;
   font-family: var(--font-brand);
-  font-size: 1.5rem;
+  font-size: 1.4rem;
   color: #fff;
 }
 
 .permission-text {
-  margin: 0.75rem auto 1rem;
+  margin: 0.7rem auto 0.9rem;
   color: var(--mist-dim);
   line-height: 1.45;
-  font-size: 1rem;
+  font-size: 0.95rem;
 }
 
 .loading-panel p {
   margin: 0;
   color: var(--mist-dim);
-  font-size: 1.05rem;
+  font-size: 1rem;
 }
 
 .btn {
@@ -430,9 +401,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .crosshair-ring,
-  .glass-chip,
-  .bottom-chrome {
+  .crosshair-ring {
     animation: none;
   }
 
