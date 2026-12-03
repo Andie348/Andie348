@@ -30,7 +30,7 @@
   const sheetHint = document.getElementById("sheetHint");
   const sheetHintBtn = document.getElementById("sheetHintBtn");
 
-  const SAMPLE = 9;
+  const SAMPLE = 11;
   const STABLE_DELTA = 14;
   const LOUPE_ZOOM = 2;
   const MIN_SCALE = 1;
@@ -351,7 +351,8 @@
     canvas.height = size;
     ctx.drawImage(src.el, sx, sy, size, size, 0, 0, size, size);
     const { data } = ctx.getImageData(0, 0, size, size);
-    return FarbblickColor.averageRgb(data);
+    // Prefer ink / chromatic marks under the crosshair over paper + AA gray.
+    return FarbblickColor.sampleMeaningfulRgb(data);
   }
 
   function updateZoomLoupe() {
