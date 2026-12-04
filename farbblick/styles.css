@@ -185,7 +185,9 @@ body {
   right: 0;
   z-index: 5;
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
@@ -193,8 +195,85 @@ body {
   pointer-events: none;
 }
 
-.top-chrome .brand {
+.top-chrome .brand,
+.top-chrome .options-chip {
   pointer-events: auto;
+}
+
+.options-chip {
+  flex-shrink: 0;
+  min-height: 2rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+}
+
+.options-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-content: end center;
+  padding: 1rem var(--pad-x) var(--pad-bottom);
+  background: rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+}
+
+.options-sheet[hidden] {
+  display: none;
+}
+
+.options-panel {
+  width: min(22rem, 100%);
+  padding: 1rem 1.05rem 1.05rem;
+  border-radius: 1.2rem;
+  background: rgba(255, 255, 255, 0.06);
+  display: grid;
+  gap: 0.85rem;
+}
+
+.options-title {
+  margin: 0;
+  font-family: var(--font-brand);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+
+.options-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.options-row-label {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--mist);
+}
+
+.options-row-hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--mist-mute);
+}
+
+.options-switch {
+  min-width: 3.4rem;
+  padding: 0.4rem 0.65rem;
+}
+
+.options-switch[aria-checked="true"] {
+  background: rgba(125, 222, 168, 0.2);
+  border-color: rgba(125, 222, 168, 0.4);
+  color: #e8fff2;
+}
+
+.options-close {
+  width: 100%;
 }
 
 .bottom-chrome {

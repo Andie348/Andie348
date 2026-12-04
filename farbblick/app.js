@@ -31,6 +31,10 @@
   const cvdBtn = document.getElementById("cvdBtn");
   const sheetHint = document.getElementById("sheetHint");
   const sheetHintBtn = document.getElementById("sheetHintBtn");
+  const optionsBtn = document.getElementById("optionsBtn");
+  const optionsSheet = document.getElementById("optionsSheet");
+  const optionsClose = document.getElementById("optionsClose");
+  const sketchLabelsToggle = document.getElementById("sketchLabelsToggle");
 
   const SAMPLE = 11;
   const STABLE_DELTA = 14;
@@ -39,9 +43,10 @@
   const MAX_SCALE = 6;
   const SHEET_CHECK_MS = 700;
   const SHEET_CONFIRM = 2;
-  // Live remap: keep sharp on phone screens (was ~560 → soft upscale).
-  const LIVE_CVD_MS = 170;
-  const LIVE_CVD_MAX = 1080;
+  // Max quality/FPS: native camera resolution, rAF-driven (no fixed throttle).
+  const LIVE_CVD_MAX = 2160;
+  const PHOTO_CVD_MAX = 4096;
+  const SKETCH_LABELS_KEY = "farbblick.sketchLabels";
 
   let stream = null;
   let currentName = "";
@@ -57,9 +62,12 @@
   let sheetHintVisible = false;
   let sheetTimer = 0;
   let pendingThorough = false;
-  let liveCvdTimer = 0;
+  let liveCvdRaf = 0;
   let liveCvdBusy = false;
   let liveWork = null;
+  let liveSheetCache = false;
+  let liveSheetFrame = 0;
+  let sketchLabelsEnabled = true;
 
   let viewScale = 1;
   let viewPanX = 0;
@@ -206,6 +214,40 @@
     colorNoteSep.hidden = !active;
   }
 
+  function readSketchLabelsPref() {
+    try {
+      const raw = localStorage.getItem(SKETCH_LABELS_KEY);
+      if (raw === null) return true;
+      return raw === "1" || raw === "true";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function writeSketchLabelsPref(on) {
+    try {
+      localStorage.setItem(SKETCH_LABELS_KEY, on ? "1" : "0");
+    } catch (_) {
+      /* private mode */
+    }
+  }
+
+  function setSketchLabelsUi(on) {
+    sketchLabelsEnabled = !!on;
+    sketchLabelsToggle.setAttribute("aria-checked", sketchLabelsEnabled ? "true" : "false");
+    sketchLabelsToggle.textContent = sketchLabelsEnabled ? "An" : "Aus";
+  }
+
+  function openOptions() {
+    optionsSheet.hidden = false;
+    optionsBtn.setAttribute("aria-expanded", "true");
+  }
+
+  function closeOptions() {
+    optionsSheet.hidden = true;
+    optionsBtn.setAttribute("aria-expanded", "false");
+  }
+
   function ensureLiveWork(w, h) {
     if (!liveWork || liveWork.width !== w || liveWork.height !== h) {
       liveWork = document.createElement("canvas");
@@ -216,11 +258,13 @@
   }
 
   function stopLiveCvd() {
-    if (liveCvdTimer) {
-      clearInterval(liveCvdTimer);
-      liveCvdTimer = 0;
+    if (liveCvdRaf) {
+      cancelAnimationFrame(liveCvdRaf);
+      liveCvdRaf = 0;
     }
     liveCvdBusy = false;
+    liveSheetCache = false;
+    liveSheetFrame = 0;
     liveCvd.hidden = true;
     liveCvd.width = 0;
     liveCvd.height = 0;
@@ -240,13 +284,23 @@
       const h = Math.max(1, Math.round(vh * scale));
       const work = ensureLiveWork(w, h);
       const wctx = work.getContext("2d", { willReadFrequently: true, alpha: false });
-      wctx.imageSmoothingEnabled = true;
-      if ("imageSmoothingQuality" in wctx) wctx.imageSmoothingQuality = "high";
+      // Avoid smoothing when 1:1; high quality only when we must scale down.
+      wctx.imageSmoothingEnabled = scale < 1;
+      if (scale < 1 && "imageSmoothingQuality" in wctx) wctx.imageSmoothingQuality = "high";
       wctx.drawImage(video, 0, 0, w, h);
       const imageData = wctx.getImageData(0, 0, w, h);
-      const sheet = FarbblickColor.detectWorksheet(imageData);
-      // Same drawing-mask remap as Foto; label math-sketch strokes when worksheet-like.
-      FarbblickColor.remapForRedGreen(imageData, { labels: sheet.likely });
+
+      let wantLabels = false;
+      if (sketchLabelsEnabled) {
+        liveSheetFrame += 1;
+        // Worksheet detect is cheaper than remapping; refresh every 4th frame.
+        if (liveSheetFrame === 1 || liveSheetFrame % 4 === 0) {
+          liveSheetCache = FarbblickColor.detectWorksheet(imageData).likely;
+        }
+        wantLabels = liveSheetCache;
+      }
+
+      FarbblickColor.remapForRedGreen(imageData, { labels: wantLabels });
       wctx.putImageData(imageData, 0, 0);
 
       if (liveCvd.width !== w || liveCvd.height !== h) {
@@ -264,13 +318,21 @@
     }
   }
 
+  function liveCvdLoop() {
+    liveCvdRaf = 0;
+    if (!cvdActive || mode !== "live") return;
+    processLiveCvdFrame();
+    liveCvdRaf = requestAnimationFrame(liveCvdLoop);
+  }
+
   function startLiveCvd() {
     stopLiveCvd();
     if (mode !== "live" || !video.videoWidth) return;
     hideSheetHint();
     setCvdUi(true);
+    liveSheetFrame = 0;
     processLiveCvdFrame();
-    liveCvdTimer = window.setInterval(processLiveCvdFrame, LIVE_CVD_MS);
+    liveCvdRaf = requestAnimationFrame(liveCvdLoop);
   }
 
   function resetCvdState() {
@@ -285,11 +347,13 @@
 
   function drawSourceToCanvas(el, w, h, maxSide) {
     const work = document.createElement("canvas");
-    const limit = maxSide || 1600;
+    const limit = maxSide || PHOTO_CVD_MAX;
     const scale = Math.min(1, limit / Math.max(w, h));
     work.width = Math.max(1, Math.round(w * scale));
     work.height = Math.max(1, Math.round(h * scale));
     const wctx = work.getContext("2d", { willReadFrequently: true });
+    wctx.imageSmoothingEnabled = scale < 1;
+    if (scale < 1 && "imageSmoothingQuality" in wctx) wctx.imageSmoothingQuality = "high";
     wctx.drawImage(el, 0, 0, work.width, work.height);
     return work;
   }
@@ -302,9 +366,8 @@
 
     // Yield so the processing overlay can paint before heavy pixel work.
     requestAnimationFrame(() => {
-      const work = drawSourceToCanvas(el, w, h, useThorough ? 1800 : 1600);
+      const work = drawSourceToCanvas(el, w, h, PHOTO_CVD_MAX);
       const wctx = work.getContext("2d", { willReadFrequently: true });
-      if ("imageSmoothingQuality" in wctx) wctx.imageSmoothingQuality = "high";
 
       if (!originalStillUrl) {
         originalStillUrl = work.toDataURL("image/jpeg", 0.92);
@@ -312,8 +375,10 @@
       originalStill.src = originalStillUrl;
 
       const imageData = wctx.getImageData(0, 0, work.width, work.height);
-      const sheet = FarbblickColor.detectWorksheet(imageData);
-      const labelOpts = { labels: useThorough || sheet.likely };
+      const sheet = sketchLabelsEnabled ? FarbblickColor.detectWorksheet(imageData) : { likely: false };
+      const labelOpts = {
+        labels: sketchLabelsEnabled && (useThorough || sheet.likely),
+      };
       if (useThorough) {
         FarbblickColor.remapThorough(imageData, labelOpts);
       } else {
@@ -822,6 +887,35 @@
     startCamera();
   });
 
+  optionsBtn.addEventListener("click", () => {
+    if (optionsSheet.hidden) openOptions();
+    else closeOptions();
+  });
+
+  optionsClose.addEventListener("click", () => {
+    closeOptions();
+  });
+
+  optionsSheet.addEventListener("click", (e) => {
+    if (e.target === optionsSheet) closeOptions();
+  });
+
+  sketchLabelsToggle.addEventListener("click", () => {
+    const next = !sketchLabelsEnabled;
+    setSketchLabelsUi(next);
+    writeSketchLabelsPref(next);
+    // Live picks up on next frame; photo re-runs from the unremapped original.
+    if (cvdActive && mode === "photo" && originalStill.naturalWidth) {
+      applyCvdRemapFromElement(
+        originalStill,
+        originalStill.naturalWidth,
+        originalStill.naturalHeight,
+        true
+      );
+    }
+  });
+
+  setSketchLabelsUi(readSketchLabelsPref());
   placeCrosshair(0.5, 0.5);
   applyMediaTransform();
   startCamera();

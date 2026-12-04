@@ -34,7 +34,41 @@
 
       <header class="top-chrome">
         <h1 class="brand glass-chip">Farbblick</h1>
+        <button
+          type="button"
+          class="btn glass-btn options-chip"
+          id="optionsBtn"
+          aria-haspopup="dialog"
+          aria-controls="optionsSheet"
+          aria-expanded="false"
+        >
+          Optionen
+        </button>
       </header>
+
+      <div class="options-sheet" id="optionsSheet" hidden role="dialog" aria-modal="true" aria-labelledby="optionsTitle">
+        <div class="glass-panel options-panel">
+          <p class="options-title" id="optionsTitle">Optionen</p>
+          <div class="options-row">
+            <div class="options-row-text">
+              <p class="options-row-label">Farbnamen an Skizzen</p>
+              <p class="options-row-hint">Beschriftung der farbigen Striche (Pfeile/Labels)</p>
+            </div>
+            <button
+              type="button"
+              class="btn glass-btn options-switch"
+              id="sketchLabelsToggle"
+              role="switch"
+              aria-checked="true"
+            >
+              An
+            </button>
+          </div>
+          <button type="button" class="btn glass-btn glass-btn-strong options-close" id="optionsClose">
+            Schließen
+          </button>
+        </div>
+      </div>
 
       <div class="permission" id="permission" hidden>
         <div class="glass-panel permission-panel">
