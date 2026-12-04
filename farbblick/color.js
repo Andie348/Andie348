@@ -259,7 +259,8 @@
     };
   }
 
-  // Okabe–Ito–ähnliche Palette (gut unterscheidbar bei Rot-Grün-Sehschwäche)
+  // Okabe–Ito–ähnlich, aber kräftiger/satter (gleiche Hue-Familien, mehr Punch).
+  // Weiß/Grau/Schwarz bleiben Nicht-Ziele; Maske unverändert zu PR #16.
   /**
    * CVD-safe solids for remapped drawing strokes/fills.
    * Paper, black ink and gray stay untouched (not in the remap targets).
@@ -268,13 +269,13 @@
     { r: 0, g: 0, b: 0 }, // Schwarz / Tinte (naming / detection only)
     { r: 255, g: 255, b: 255 }, // Weiß / Papier
     { r: 153, g: 153, b: 153 }, // Grau
-    { r: 0, g: 114, b: 178 }, // Blau
-    { r: 86, g: 180, b: 233 }, // Hellblau
-    { r: 0, g: 158, b: 115 }, // Blaugrün
-    { r: 240, g: 228, b: 66 }, // Gelb
-    { r: 230, g: 159, b: 0 }, // Orange
-    { r: 213, g: 94, b: 0 }, // Rostbraun
-    { r: 204, g: 121, b: 167 }, // Magenta
+    { r: 0, g: 95, b: 210 }, // Blau (kräftiger)
+    { r: 30, g: 170, b: 255 }, // Hellblau (kräftiger)
+    { r: 0, g: 175, b: 125 }, // Blaugrün (kräftiger)
+    { r: 255, g: 215, b: 0 }, // Gelb (kräftiger)
+    { r: 255, g: 140, b: 0 }, // Orange (kräftiger)
+    { r: 235, g: 70, b: 0 }, // Rostbraun / Rot-Orange (kräftiger)
+    { r: 230, g: 70, b: 165 }, // Magenta (kräftiger)
   ];
 
   const CHROMA_SAFE = SAFE_PALETTE.slice(3);
@@ -983,17 +984,17 @@
     const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
     let outS;
     let outL;
-    // Highlighter / pale wash: keep it readable but not neon-dominant.
+    // Highlighter / pale wash: a bit richer, still wash-like (no paper neon).
     if (hsl.l >= 74 && hsl.s <= 58) {
-      outS = clamp(Math.max(hsl.s * 1.1, 30), 28, 58);
-      outL = clamp(hsl.l, 68, 90);
+      outS = clamp(Math.max(hsl.s * 1.18, 34), 30, 64);
+      outL = clamp(hsl.l, 66, 90);
     } else if (hsl.l >= 62 && hsl.s < 40) {
-      outS = clamp(Math.max(hsl.s * 1.15, 38), 34, 68);
-      outL = clamp(hsl.l, 56, 88);
+      outS = clamp(Math.max(hsl.s * 1.22, 42), 36, 72);
+      outL = clamp(hsl.l, 54, 88);
     } else {
-      // Solid marker strokes: CVD-safe chroma, preserve relative lightness.
-      outS = Math.max(55, safeHsl.s);
-      outL = clamp(hsl.l, 18, 92);
+      // Solid marker strokes: punchy CVD-safe chroma, keep relative lightness.
+      outS = clamp(Math.max(72, safeHsl.s), 68, 96);
+      outL = clamp(hsl.l, 18, 90);
     }
     const out = hslToRgb(safeHsl.h, outS, outL);
     data[i] = out.r;
