@@ -39,8 +39,9 @@
   const MAX_SCALE = 6;
   const SHEET_CHECK_MS = 700;
   const SHEET_CONFIRM = 2;
-  const LIVE_CVD_MS = 160;
-  const LIVE_CVD_MAX = 520;
+  // Live remap cadence: keep thin fineliners visible without stalling the UI.
+  const LIVE_CVD_MS = 140;
+  const LIVE_CVD_MAX = 560;
 
   let stream = null;
   let currentName = "";
