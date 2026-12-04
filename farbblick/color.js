@@ -187,10 +187,11 @@
       const range = Math.max(px.r, px.g, px.b) - Math.min(px.r, px.g, px.b);
       // Printed / pen ink: clearly darker than local paper. Warm phone lighting
       // can lift HSL saturation on black print — trust low RGB range instead.
+      // Thin AA glyphs often leave only a few dark pixels in the probe window.
       if (
-        inkGap >= 24 &&
-        px.y <= Math.min(120, paperY - 24) &&
-        (range <= 48 || px.s <= 30 || px.y <= 85)
+        inkGap >= 16 &&
+        px.y <= Math.min(150, paperY - 16) &&
+        (range <= 52 || px.s <= 34 || px.y <= 95)
       ) {
         ink.push(px);
       }
@@ -212,10 +213,10 @@
       return { r: r / arr.length, g: g / arr.length, b: b / arr.length };
     }
 
-    // Prefer ink when a meaningful dark cluster exists (not just one AA pixel).
-    if (ink.length >= Math.max(2, Math.ceil(pixels * 0.08))) {
+    // Prefer ink when a dark cluster exists — even a few glyph cores beat AA gray.
+    if (ink.length >= Math.max(1, Math.ceil(pixels * 0.04))) {
       ink.sort((a, b) => a.y - b.y);
-      const take = Math.max(2, Math.ceil(ink.length * 0.55));
+      const take = Math.max(1, Math.ceil(ink.length * 0.6));
       return meanOf(ink.slice(0, take));
     }
 
@@ -226,9 +227,9 @@
     }
 
     // No clear mark: slight center bias via darker-half mean if mixed, else full avg.
-    if (meanY < paperY - 10) {
+    if (meanY < paperY - 8) {
       byY.sort((a, b) => a.y - b.y);
-      return meanOf(byY.slice(0, Math.max(2, Math.ceil(pixels * 0.4))));
+      return meanOf(byY.slice(0, Math.max(2, Math.ceil(pixels * 0.35))));
     }
     return averageRgb(data);
   }
@@ -404,13 +405,27 @@
     if (hsl.s >= 22 && hsl.l >= 12 && hsl.l <= 92 && paperDelta >= 28 && range >= 32) {
       return true;
     }
-    // Pale highlighter / tinted wash: clear tint vs paper, not a soft shadow.
+    // Fineliner / thin diagram AA: slightly softer chroma than solid markers,
+    // but still clearly off paper (not a lighting wash).
     if (
-      range >= 36 &&
+      ((hsl.s >= 18 && range >= 24) || (hsl.s >= 24 && range >= 20)) &&
+      hsl.l >= 16 &&
+      hsl.l <= 86 &&
+      paperDelta >= 26 &&
+      y <= paperY - 8 &&
+      !isNeutralPaperShadow(r, g, b, paper)
+    ) {
+      return true;
+    }
+    // Pale highlighter / tinted wash: clear tint vs paper, not a soft shadow
+    // or JPEG grain that later dilates into a yellow spray on blank paper.
+    if (
+      range >= 40 &&
+      hsl.s >= 14 &&
       hsl.l >= 62 &&
-      hsl.l <= 94 &&
-      paperDelta >= 30 &&
-      y <= paperY - 4 &&
+      hsl.l <= 92 &&
+      paperDelta >= 36 &&
+      y <= paperY - 8 &&
       !isNeutralPaperShadow(r, g, b, paper)
     ) {
       return true;
@@ -506,6 +521,34 @@
   }
 
   /**
+   * Re-seed 1px fineliner ridges wiped by 4-erode (horizontal/vertical/diagonal
+   * chains). Keeps thin diagram strokes in the component graph without bringing
+   * back soft AA bridges that only touch on a single corner.
+   */
+  function seedThinRidges(special, seed, w, h) {
+    for (let y = 1; y < h - 1; y += 1) {
+      for (let x = 1; x < w - 1; x += 1) {
+        const p = y * w + x;
+        if (!special[p] || seed[p]) continue;
+        const L = special[p - 1];
+        const R = special[p + 1];
+        const U = special[p - w];
+        const D = special[p + w];
+        const n4 = (L ? 1 : 0) + (R ? 1 : 0) + (U ? 1 : 0) + (D ? 1 : 0);
+        // Classic 1px stroke: opposite neighbors, open on the other axis.
+        const hvRidge = (L && R && !U && !D) || (U && D && !L && !R);
+        // Short diagonal / stepped AA of a thin colored line.
+        const diagRidge =
+          n4 >= 1 &&
+          n4 <= 2 &&
+          (special[p - w - 1] || special[p - w + 1] || special[p + w - 1] || special[p + w + 1]);
+        if (hvRidge || (diagRidge && n4 >= 1)) seed[p] = 1;
+      }
+    }
+    return seed;
+  }
+
+  /**
    * Build a mask of drawing strokes/fills vs text-like glyphs.
    * Classical CV heuristics only (paper estimate, local dark support,
    * stroke-width, component shape, erode-to-split AA bridges) — no cloud API.
@@ -529,8 +572,9 @@
       buckets[p] = hueBucket(hsl.h);
     }
 
-    // Erode first so label↔stroke AA bridges split before components are formed.
-    const seed = erodeSpecial(special, w, h);
+    // Erode first so label↔stroke AA bridges split before components are formed,
+    // then put 1px fineliner ridges back so thin diagram strokes stay as seeds.
+    const seed = seedThinRidges(special, erodeSpecial(special, w, h), w, h);
     const parent = new Int32Array(n);
     for (let p = 0; p < n; p += 1) parent[p] = p;
 
@@ -627,60 +671,64 @@
         c.maxY
       );
 
+      // Long / thin strokes: include fineliner fragments (low strokeW, modest span).
       const isLongStroke =
-        span >= minDim * 0.18 || (elongation >= 2.8 && span >= 24 && strokeW <= 4.2);
+        span >= minDim * 0.12 ||
+        (elongation >= 2.2 && span >= 16 && strokeW <= 4.5) ||
+        (strokeW <= 1.8 && elongation >= 1.8 && span >= 12 && meanSat >= 15 && fillRatio <= 0.55);
       // Diffuse lighting / shadow clouds: large, pale, close to paper — not drawing.
       const isWashyShadowBlob =
-        c.area >= Math.max(400, minDim * 1.2) &&
-        meanSat < 22 &&
-        meanPaperDelta < 36 &&
-        fillRatio >= 0.2;
+        c.area >= Math.max(320, minDim * 1.0) &&
+        meanSat < 24 &&
+        meanPaperDelta < 40 &&
+        fillRatio >= 0.18;
       // Large fills need real coverage and clearer chroma than a lighting blob.
       const isLargeFill =
         !isWashyShadowBlob &&
         c.area >= Math.max(320, minDim * 1.15) &&
         fillRatio >= 0.32 &&
         strokeW >= 2.4 &&
-        meanSat >= 18 &&
-        meanPaperDelta >= 28;
+        meanSat >= 20 &&
+        meanPaperDelta >= 32;
       const isMarkerDot =
-        c.area >= 6 &&
+        c.area >= 4 &&
         c.area <= 140 &&
         span <= 18 &&
-        fillRatio >= 0.4 &&
-        elongation <= 2.3 &&
-        strokeW >= 1.2;
+        fillRatio >= 0.35 &&
+        elongation <= 2.4 &&
+        strokeW >= 0.9;
       const isRingy =
-        c.area >= 160 &&
-        span >= minDim * 0.22 &&
+        c.area >= 120 &&
+        span >= minDim * 0.18 &&
         fillRatio <= 0.58 &&
         elongation <= 3.2 &&
-        periRatio >= 0.18;
+        periRatio >= 0.16;
       // Broken circle/arc fragments from AA gaps
       const isArcFragment =
-        c.area >= 80 &&
-        span >= Math.max(36, minDim * 0.08) &&
-        fillRatio <= 0.28 &&
-        periRatio >= 0.22 &&
-        strokeW <= 3.8;
+        c.area >= 50 &&
+        span >= Math.max(28, minDim * 0.06) &&
+        fillRatio <= 0.32 &&
+        periRatio >= 0.2 &&
+        strokeW <= 4.2;
       // Right-angle ticks / geometry annotations (L-shaped, sparse fill)
       const isGeomTick =
-        c.area >= 40 &&
+        c.area >= 28 &&
         c.area <= 900 &&
-        span >= 12 &&
+        span >= 10 &&
         span <= Math.max(70, minDim * 0.16) &&
-        elongation <= 2.6 &&
-        fillRatio >= 0.1 &&
-        fillRatio <= 0.34 &&
-        periRatio >= 0.22;
+        elongation <= 2.8 &&
+        fillRatio >= 0.08 &&
+        fillRatio <= 0.36 &&
+        periRatio >= 0.2;
 
-      // Compact letter-like: denser than sparse ticks, thin stroke, modest span
+      // Compact letter-like: denser than sparse ticks, thin stroke, modest span.
+      // Do not mark elongated fineliners as glyphs.
       const isGlyphLike =
         c.area >= 18 &&
         c.area <= 420 &&
         span <= Math.max(44, minDim * 0.1) &&
-        elongation <= 2.4 &&
-        fillRatio >= 0.36 &&
+        elongation <= 2.2 &&
+        fillRatio >= 0.38 &&
         fillRatio <= 0.8 &&
         strokeW <= 2.4 &&
         !isLongStroke &&
@@ -880,6 +928,14 @@
           const q = yy * w + xx;
           if (mask[q] || !special[q] || glyphBlock[q]) continue;
           if (!bucketsClose(buckets[q], b0)) continue;
+          // Near-paper / low-chroma fringe must not expand into a spray wash,
+          // but thin-stroke AA (slightly softer) still needs to stick to the line.
+          if (!seed[q]) {
+            const qi = q * 4;
+            const qDelta = chromaDist(data[qi], data[qi + 1], data[qi + 2], paper.r, paper.g, paper.b);
+            const qHsl = rgbToHsl(data[qi], data[qi + 1], data[qi + 2]);
+            if (qDelta < 24 || qHsl.s < 11) continue;
+          }
           mask[q] = 1;
           // Keep dilating through seed cores; fringe AA is covered once.
           if (seed[q]) queue[qt++] = q;
@@ -941,13 +997,31 @@
       const fillRatio = c.area / Math.max(1, bw * bh);
       const elongation = span / Math.max(1, shortSide);
       const meanSat = c.sumSat / Math.max(1, c.area);
+      // Recover 1–2px fineliners / broken diagram edges wiped by 4-erode.
       const isThinStroke =
-        span >= minDim * 0.16 || (elongation >= 3 && span >= 22 && fillRatio <= 0.45);
+        span >= minDim * 0.08 ||
+        (elongation >= 2.2 && span >= 12 && fillRatio <= 0.5) ||
+        (elongation >= 3.5 && span >= 8 && fillRatio <= 0.55 && meanSat >= 14);
       const isThinArc =
-        c.area >= 60 && span >= Math.max(32, minDim * 0.08) && fillRatio <= 0.3;
+        c.area >= 36 && span >= Math.max(22, minDim * 0.05) && fillRatio <= 0.34 && meanSat >= 12;
       // Skip washy lighting blobs recovered as "fills".
       const isThinFill = c.area >= 280 && fillRatio >= 0.3 && meanSat >= 18;
-      if (isThinStroke || isThinArc || isThinFill) thinDrawing.add(root);
+      // Tiny same-hue scraps next to already-masked drawing of that hue.
+      let nearMasked = false;
+      if (!isThinStroke && !isThinArc && !isThinFill && c.area >= 8 && c.area <= 120 && meanSat >= 14) {
+        const pad = 6;
+        outer: for (let yy = Math.max(0, c.minY - pad); yy <= Math.min(h - 1, c.maxY + pad); yy += 1) {
+          for (let xx = Math.max(0, c.minX - pad); xx <= Math.min(w - 1, c.maxX + pad); xx += 1) {
+            const q = yy * w + xx;
+            if (!mask[q]) continue;
+            if (bucketsClose(buckets[q], Math.round(c.sumBucket / Math.max(1, c.area)))) {
+              nearMasked = true;
+              break outer;
+            }
+          }
+        }
+      }
+      if (isThinStroke || isThinArc || isThinFill || nearMasked) thinDrawing.add(root);
     });
 
     for (let p = 0; p < n; p += 1) {
@@ -1037,10 +1111,18 @@
   function remapForRedGreen(imageData) {
     const data = imageData.data;
     const mask = buildDrawingMask(imageData);
+    const paper = estimatePaper(imageData);
 
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      // Safety: never remap near-paper neutrals that slipped into the mask.
+      if (
+        hsl.s < 12 ||
+        chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b) < 22
+      ) {
+        continue;
+      }
       remapMaskedPixel(data, i, hsl);
     }
     return imageData;
@@ -1073,9 +1155,16 @@
     const mask = buildDrawingMask(imageData);
     boostMasked(imageData, mask);
     const data = imageData.data;
+    const paper = estimatePaper(imageData);
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      if (
+        hsl.s < 12 ||
+        chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b) < 22
+      ) {
+        continue;
+      }
       remapMaskedPixel(data, i, hsl);
     }
     return imageData;

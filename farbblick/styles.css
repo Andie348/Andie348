@@ -72,6 +72,7 @@ body {
 }
 
 #video,
+#liveCvd,
 #still {
   position: absolute;
   top: 0;
@@ -84,7 +85,8 @@ body {
   -webkit-user-select: none;
 }
 
-#video {
+#video,
+#liveCvd {
   object-fit: cover;
 }
 
@@ -93,6 +95,7 @@ body {
 }
 
 #video[hidden],
+#liveCvd[hidden],
 #still[hidden],
 #originalStill {
   display: none !important;
