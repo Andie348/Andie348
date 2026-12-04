@@ -43,8 +43,8 @@
   const MAX_SCALE = 6;
   const SHEET_CHECK_MS = 700;
   const SHEET_CONFIRM = 2;
-  // Max quality/FPS: native camera resolution, rAF-driven (no fixed throttle).
-  const LIVE_CVD_MAX = 2160;
+  // Max quality/FPS: prefer full camera res; soft cap only for extreme 4K+.
+  const LIVE_CVD_MAX = 2880;
   const PHOTO_CVD_MAX = 4096;
   const SKETCH_LABELS_KEY = "farbblick.sketchLabels";
 
@@ -307,7 +307,9 @@
         liveCvd.width = w;
         liveCvd.height = h;
       }
-      liveCvdCtx.imageSmoothingEnabled = false;
+      // Same-size blit; CSS scales the canvas — keep smoothing on for clean upscale.
+      liveCvdCtx.imageSmoothingEnabled = true;
+      if ("imageSmoothingQuality" in liveCvdCtx) liveCvdCtx.imageSmoothingQuality = "high";
       liveCvdCtx.drawImage(work, 0, 0);
       liveCvd.hidden = false;
       video.hidden = true;
@@ -370,7 +372,7 @@
       const wctx = work.getContext("2d", { willReadFrequently: true });
 
       if (!originalStillUrl) {
-        originalStillUrl = work.toDataURL("image/jpeg", 0.92);
+        originalStillUrl = work.toDataURL("image/jpeg", 0.96);
       }
       originalStill.src = originalStillUrl;
 
@@ -387,7 +389,7 @@
       wctx.putImageData(imageData, 0, 0);
 
       clearObjectUrl();
-      objectUrl = work.toDataURL("image/jpeg", 0.92);
+      objectUrl = work.toDataURL("image/jpeg", 0.96);
       still.src = objectUrl;
       setCvdUi(true);
       enterPhotoMode(still);
@@ -721,7 +723,7 @@
 
     resetCvdState();
     clearObjectUrl();
-    objectUrl = snap.toDataURL("image/jpeg", 0.92);
+    objectUrl = snap.toDataURL("image/jpeg", 0.96);
     still.src = objectUrl;
     pendingThorough = wantThorough || pendingThorough;
     enterPhotoMode(still);

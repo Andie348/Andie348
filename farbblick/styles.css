@@ -88,6 +88,8 @@ body {
 #video,
 #liveCvd {
   object-fit: cover;
+  /* Prefer smooth CSS upscale over blocky nearest-neighbor when canvas < screen. */
+  image-rendering: auto;
 }
 
 #still {

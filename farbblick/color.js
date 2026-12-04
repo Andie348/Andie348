@@ -375,28 +375,35 @@
   /**
    * Soft shadows / uneven lighting darken paper roughly evenly across RGB.
    * Highlighter washes shift one channel (often blue drops) much more.
+   * Also catches cool/warm ambient casts that raise one channel slightly.
    */
   function isNeutralPaperShadow(r, g, b, paper) {
-    const dr = paper.r - r;
-    const dg = paper.g - g;
-    const db = paper.b - b;
-    if (dr < 4 && dg < 4 && db < 4) return false;
-    // Brightening / specular is not a shadow tint we care about.
-    if (dr < -2 || dg < -2 || db < -2) return false;
-    const mean = (Math.max(0, dr) + Math.max(0, dg) + Math.max(0, db)) / 3;
+    const dr = r - paper.r;
+    const dg = g - paper.g;
+    const db = b - paper.b;
+    const absMean = (Math.abs(dr) + Math.abs(dg) + Math.abs(db)) / 3;
+    if (absMean < 4 || absMean > 48) return false;
+    const spread = Math.abs(Math.abs(dr) - absMean) + Math.abs(Math.abs(dg) - absMean) + Math.abs(Math.abs(db) - absMean);
+    // Near-uniform channel shift → lighting / fold, not a colored wash.
+    if (spread <= 16) return true;
+    // Classic darkening shadow (all channels drop together).
+    const dropR = paper.r - r;
+    const dropG = paper.g - g;
+    const dropB = paper.b - b;
+    if (dropR < -2 || dropG < -2 || dropB < -2) return false;
+    const mean = (Math.max(0, dropR) + Math.max(0, dropG) + Math.max(0, dropB)) / 3;
     if (mean < 5 || mean > 55) return false;
-    const spread =
-      Math.abs(Math.max(0, dr) - mean) +
-      Math.abs(Math.max(0, dg) - mean) +
-      Math.abs(Math.max(0, db) - mean);
-    // Near-uniform channel drop → shadow / fold, not a colored wash.
-    return spread <= 14;
+    const dropSpread =
+      Math.abs(Math.max(0, dropR) - mean) +
+      Math.abs(Math.max(0, dropG) - mean) +
+      Math.abs(Math.max(0, dropB) - mean);
+    return dropSpread <= 14;
   }
 
   /**
    * "Special colors on paper": marker lines, fills, circles, dots.
-   * Neutrals (paper / black print) and ink on dark bars are never special.
-   * Thresholds are relative to the estimated paper color.
+   * Neutrals (paper / black print), desk background, and ink on dark bars
+   * are never special. Thresholds are relative to the estimated paper color.
    */
   function isSpecialColor(r, g, b, paper, onDark) {
     if (onDark) return false;
@@ -407,12 +414,14 @@
     const range = Math.max(r, g, b) - Math.min(r, g, b);
 
     // Close to paper → background (use RGB range; cream paper has high HSL S)
-    if (paperDelta < 22 && range <= 28) return false;
-    if (y >= paperY - 8 && range <= 30) return false;
+    if (paperDelta < 24 && range <= 30) return false;
+    if (y >= paperY - 8 && range <= 32) return false;
     // Near-white / cream paper grain brighter than the estimate
     if (y >= paperY - 2 && range < 55 && hsl.l >= 86) return false;
     // Soft warm/cool lighting on blank paper must not become a "fill".
-    if (isNeutralPaperShadow(r, g, b, paper) && range < 36) return false;
+    if (isNeutralPaperShadow(r, g, b, paper) && range < 40) return false;
+    // Desk / table around a worksheet: darker than paper and not marker-strong.
+    if (y < paperY - 55 && hsl.s < 45 && range < 70) return false;
 
     // Gray / black print (labels printed in black stay untouched)
     if (hsl.s < 12 && range < 28) return false;
@@ -421,30 +430,32 @@
     if (y <= 115 && hsl.s < 42 && hsl.l < 48) return false;
 
     // Saturated drawing ink (markers, pens) — needs clear channel separation
-    if (hsl.s >= 22 && hsl.l >= 12 && hsl.l <= 92 && paperDelta >= 28 && range >= 32) {
+    if (hsl.s >= 26 && hsl.l >= 14 && hsl.l <= 88 && paperDelta >= 32 && range >= 36) {
       return true;
     }
     // Fineliner / thin diagram AA: slightly softer chroma than solid markers,
-    // but still clearly off paper (not a lighting wash).
+    // but still clearly off paper (not a lighting wash). Stay near paper Y.
     if (
-      ((hsl.s >= 18 && range >= 24) || (hsl.s >= 24 && range >= 20)) &&
-      hsl.l >= 16 &&
-      hsl.l <= 86 &&
-      paperDelta >= 26 &&
-      y <= paperY - 8 &&
+      ((hsl.s >= 22 && range >= 28) || (hsl.s >= 28 && range >= 22)) &&
+      hsl.l >= 18 &&
+      hsl.l <= 84 &&
+      paperDelta >= 30 &&
+      y <= paperY - 6 &&
+      y >= paperY - 90 &&
       !isNeutralPaperShadow(r, g, b, paper)
     ) {
       return true;
     }
-    // Pale highlighter / tinted wash: clear tint vs paper, not a soft shadow
-    // or JPEG grain that later dilates into a yellow spray on blank paper.
+    // Pale highlighter / tinted wash: clear tint vs paper, not a soft shadow,
+    // cool desk cast, or JPEG grain that dilates into a spray on blank paper.
     if (
-      range >= 40 &&
-      hsl.s >= 14 &&
-      hsl.l >= 62 &&
-      hsl.l <= 92 &&
-      paperDelta >= 36 &&
-      y <= paperY - 8 &&
+      range >= 48 &&
+      hsl.s >= 22 &&
+      hsl.l >= 58 &&
+      hsl.l <= 90 &&
+      paperDelta >= 44 &&
+      y <= paperY - 6 &&
+      y >= paperY - 45 &&
       !isNeutralPaperShadow(r, g, b, paper)
     ) {
       return true;
@@ -695,20 +706,28 @@
         span >= minDim * 0.12 ||
         (elongation >= 2.2 && span >= 16 && strokeW <= 4.5) ||
         (strokeW <= 1.8 && elongation >= 1.8 && span >= 12 && meanSat >= 15 && fillRatio <= 0.55);
-      // Diffuse lighting / shadow clouds: large, pale, close to paper — not drawing.
+      // Diffuse lighting / desk / cool cast clouds: large, modest chroma — not drawing.
       const isWashyShadowBlob =
-        c.area >= Math.max(320, minDim * 1.0) &&
-        meanSat < 24 &&
-        meanPaperDelta < 40 &&
-        fillRatio >= 0.18;
+        c.area >= Math.max(280, minDim * 0.9) &&
+        meanSat < 30 &&
+        meanPaperDelta < 48 &&
+        fillRatio >= 0.16;
+      // Huge connected regions (desk, wall, table) must never count as a fill.
+      const tooBigForFill = c.area >= Math.max(900, n * 0.06);
+      const touchesBorder =
+        c.minX <= 1 || c.minY <= 1 || c.maxX >= w - 2 || c.maxY >= h - 2;
+      const borderBackground = touchesBorder && c.area >= Math.max(600, n * 0.035) && fillRatio >= 0.2;
       // Large fills need real coverage and clearer chroma than a lighting blob.
       const isLargeFill =
         !isWashyShadowBlob &&
+        !tooBigForFill &&
+        !borderBackground &&
         c.area >= Math.max(320, minDim * 1.15) &&
-        fillRatio >= 0.32 &&
-        strokeW >= 2.4 &&
-        meanSat >= 20 &&
-        meanPaperDelta >= 32;
+        c.area < Math.max(900, n * 0.06) &&
+        fillRatio >= 0.34 &&
+        strokeW >= 2.6 &&
+        meanSat >= 26 &&
+        meanPaperDelta >= 38;
       const isMarkerDot =
         c.area >= 4 &&
         c.area <= 140 &&
@@ -769,9 +788,11 @@
       c.periRatio = periRatio;
       c.isGlyphLike = isGlyphLike;
       c.isWashyShadowBlob = isWashyShadowBlob;
+      c.isBackgroundBlob = tooBigForFill || borderBackground;
       c.isDrawing =
         !isGlyphLike &&
         !isWashyShadowBlob &&
+        !c.isBackgroundBlob &&
         (isLongStroke || isLargeFill || isMarkerDot || isRingy || isArcFragment);
       // Geometry ticks are drawing only if we later confirm neighborhood,
       // unless they already look like marker dots.
@@ -953,7 +974,7 @@
             const qi = q * 4;
             const qDelta = chromaDist(data[qi], data[qi + 1], data[qi + 2], paper.r, paper.g, paper.b);
             const qHsl = rgbToHsl(data[qi], data[qi + 1], data[qi + 2]);
-            if (qDelta < 24 || qHsl.s < 11) continue;
+            if (qDelta < 30 || qHsl.s < 14 || qHsl.l >= 90) continue;
           }
           mask[q] = 1;
           // Keep dilating through seed cores; fringe AA is covered once.
@@ -1106,20 +1127,19 @@
     const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
     let outS;
     let outL;
-    // Snap hard to the target hue/chroma. Pull lightness toward the destination
-    // so families stay separated by L + blue–yellow even after CVD collapse —
-    // soft "tint only" remaps made Gelb/Grün/Orange look the same again.
-    if (hsl.l >= 78 && hsl.s <= 50) {
-      // Very pale highlighter / wash: stay wash-like, but keep target identity.
-      outS = clamp(Math.max(hsl.s * 1.35, 36), 30, 68);
-      outL = clamp(0.5 * hsl.l + 0.5 * Math.max(safeHsl.l, 62), 60, 92);
-    } else if (hsl.l >= 68 && hsl.s <= 58) {
-      outS = clamp(Math.max(hsl.s * 1.3, safeHsl.s * 0.55, 42), 36, 78);
-      outL = clamp(0.4 * hsl.l + 0.6 * safeHsl.l, 48, 90);
+    // Pale washes: rotate hue to the CVD target but keep wash lightness —
+    // hard L/S snaps turned soft paper casts into neon Hellblau blocks.
+    // Solid strokes still snap strongly so Gelb/Grün stay CVD-distinct.
+    if (hsl.l >= 76 && hsl.s <= 48) {
+      outS = clamp(Math.max(hsl.s * 1.08, Math.min(safeHsl.s * 0.45, 34)), 18, 52);
+      outL = clamp(0.82 * hsl.l + 0.18 * safeHsl.l, 68, 93);
+    } else if (hsl.l >= 66 && hsl.s <= 55) {
+      outS = clamp(Math.max(hsl.s * 1.15, safeHsl.s * 0.42, 34), 28, 68);
+      outL = clamp(0.55 * hsl.l + 0.45 * safeHsl.l, 52, 90);
     } else {
-      // Solid marker / fineliner: mostly the destination color.
-      outS = clamp(Math.max(safeHsl.s, 72), 64, 96);
-      outL = clamp(0.3 * hsl.l + 0.7 * safeHsl.l, 22, 88);
+      // Solid marker / fineliner: CVD-safe chroma with destination lightness bias.
+      outS = clamp(Math.max(safeHsl.s, 68), 58, 94);
+      outL = clamp(0.35 * hsl.l + 0.65 * safeHsl.l, 22, 88);
     }
     const out = hslToRgb(safeHsl.h, outS, outL);
     data[i] = out.r;
@@ -1210,12 +1230,15 @@
       const fillRatio = c.area / Math.max(1, bw * bh);
       const meanSat = c.sumSat / c.area;
       // Line-like sketch strokes, rings, and long sparse geometry.
+      // Reject huge wash/desk blobs that slipped into the mask.
       const isStroke =
         c.area >= Math.max(24, minDim * 0.03) &&
+        c.area < Math.max(1200, n * 0.05) &&
         span >= Math.max(18, minDim * 0.055) &&
-        meanSat >= 14 &&
+        meanSat >= 16 &&
+        fillRatio <= 0.55 &&
         (elongation >= 1.45 ||
-          (fillRatio <= 0.4 && span >= minDim * 0.1) ||
+          (fillRatio <= 0.38 && span >= minDim * 0.1) ||
           (fillRatio <= 0.22 && span >= minDim * 0.16));
       if (!isStroke) return;
       const r = c.sumR / c.area;
@@ -1324,10 +1347,11 @@
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
-      // Safety: never remap near-paper neutrals that slipped into the mask.
+      // Safety: never remap near-paper neutrals / pale AA that slipped into the mask.
       if (
-        hsl.s < 12 ||
-        chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b) < 22
+        hsl.s < 14 ||
+        hsl.l >= 91 ||
+        chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b) < 28
       ) {
         continue;
       }
@@ -1342,12 +1366,12 @@
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
-      if (hsl.s < 10 || hsl.l < 8 || hsl.l > 96) continue;
+      if (hsl.s < 12 || hsl.l < 8 || hsl.l > 96) continue;
       // Pale highlighter: tiny nudge only — heavy boost makes washes dominate.
       const sat =
         hsl.l >= 74
-          ? Math.min(100, hsl.s * 1.06 + 2)
-          : Math.min(100, hsl.s * 1.2 + 5);
+          ? Math.min(100, hsl.s * 1.04 + 1)
+          : Math.min(100, hsl.s * 1.15 + 4);
       const boosted = hslToRgb(hsl.h, sat, hsl.l);
       data[i] = boosted.r;
       data[i + 1] = boosted.g;
@@ -1372,8 +1396,9 @@
       if (!mask[p]) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       if (
-        hsl.s < 12 ||
-        chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b) < 22
+        hsl.s < 14 ||
+        hsl.l >= 91 ||
+        chromaDist(data[i], data[i + 1], data[i + 2], paper.r, paper.g, paper.b) < 28
       ) {
         continue;
       }
