@@ -260,31 +260,50 @@
     };
   }
 
-  // CVD-sichere Zielpalette: Gelb und Grün bewusst weit auseinander
-  // (Orange vs. Blau), weil Okabe-Gelb und Blaugrün bei Rot-Grün oft gleich wirken.
   /**
-   * CVD-safe solids for remapped drawing strokes/fills.
-   * Paper, black ink and gray stay untouched (not in the remap targets).
+   * CVD-safe solids for remapped drawing strokes/fills (protanopia / deuteranopia).
+   * Hybrid of Okabe–Ito + IBM Design Language categorical colors, chosen so every
+   * chroma target stays distinct along luminance + blue–yellow (a* collapses).
+   * Paper, black ink and gray stay untouched (not remap destinations).
+   *
+   * Deliberately avoids Okabe yellow (#F0E442) and bluish-green (#009E73) as
+   * destinations — those two often collapse for red–green viewers.
    */
   const SAFE_PALETTE = [
     { r: 0, g: 0, b: 0 }, // Schwarz / Tinte (naming / detection only)
     { r: 255, g: 255, b: 255 }, // Weiß / Papier
     { r: 153, g: 153, b: 153 }, // Grau
-    { r: 0, g: 114, b: 178 }, // Blau (Ziele für Grün)
-    { r: 86, g: 180, b: 233 }, // Hellblau
-    { r: 0, g: 158, b: 115 }, // Blaugrün (nur Fallback; Grün→Blau bevorzugt)
-    { r: 240, g: 228, b: 66 }, // Gelb (nur Fallback; Gelb→Orange bevorzugt)
-    { r: 230, g: 159, b: 0 }, // Orange (Ziele für Gelb)
-    { r: 213, g: 94, b: 0 }, // Rostbraun
-    { r: 204, g: 121, b: 167 }, // Magenta
+    { r: 0, g: 114, b: 178 }, // Blau Okabe #0072B2 — dark cool (← Grün)
+    { r: 100, g: 143, b: 255 }, // IBM Blue #648FFF — mid cool (← helles Blau)
+    { r: 86, g: 180, b: 233 }, // Sky Okabe #56B4E9 — light cool (← Cyan/Türkis)
+    { r: 255, g: 176, b: 0 }, // Gold IBM #FFB000 — light warm (← Gelb)
+    { r: 254, g: 97, b: 0 }, // Orange IBM #FE6100 — mid warm (← Orange)
+    { r: 160, g: 50, b: 0 }, // Dunkles Vermillion — dark warm (← Rot; L tief vs. Orange)
+    { r: 204, g: 121, b: 167 }, // Magenta Okabe #CC79A7 (← Magenta/Rosa)
+    { r: 120, g: 94, b: 240 }, // Purple IBM #785EF0 (← Lila/Violett)
   ];
 
   const CHROMA_SAFE = SAFE_PALETTE.slice(3);
   const SAFE_BLUE = SAFE_PALETTE[3];
-  const SAFE_SKY = SAFE_PALETTE[4];
+  const SAFE_IBM_BLUE = SAFE_PALETTE[4];
+  const SAFE_SKY = SAFE_PALETTE[5];
+  const SAFE_GOLD = SAFE_PALETTE[6];
   const SAFE_ORANGE = SAFE_PALETTE[7];
   const SAFE_VERMILION = SAFE_PALETTE[8];
   const SAFE_MAGENTA = SAFE_PALETTE[9];
+  const SAFE_PURPLE = SAFE_PALETTE[10];
+
+  /** Human-readable remap guide (original family → destination). Labels stay original. */
+  const REMAP_GUIDE = [
+    { from: "Rot", to: "Vermillion", rgb: SAFE_VERMILION },
+    { from: "Orange", to: "Orange", rgb: SAFE_ORANGE },
+    { from: "Gelb", to: "Gold", rgb: SAFE_GOLD },
+    { from: "Grün", to: "Blau", rgb: SAFE_BLUE },
+    { from: "Cyan / Türkis", to: "Himmelblau", rgb: SAFE_SKY },
+    { from: "Blau", to: "IBM-Blau", rgb: SAFE_IBM_BLUE },
+    { from: "Lila / Violett", to: "Violett", rgb: SAFE_PURPLE },
+    { from: "Magenta / Rosa", to: "Magenta", rgb: SAFE_MAGENTA },
+  ];
 
   function luminance(r, g, b) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -1043,26 +1062,30 @@
   }
 
   /**
-   * Map source hue → CVD-safe chroma with forced yellow≠green split:
-   * yellows → orange (warm), greens → blue (cool). Nearest-hue alone
-   * collapses Okabe yellow and bluish-green for many red-green viewers.
+   * Map source hue → CVD-safe chroma with forced confusion-pair splits:
+   * Gelb → Gold (hell/warm), Grün → Blau (dunkel/kühl), Rot → Vermillion.
+   * Hard buckets beat nearest-hue so Okabe yellow/green never become targets.
    */
   function nearestChromaSafe(h) {
     const hue = ((h % 360) + 360) % 360;
-    // Yellow / gold / lime → strong orange (not a yellow-green)
-    if (hue >= 32 && hue < 88) return SAFE_ORANGE;
-    // Green / chartreuse-green / teal → blue (cool vs warm orange)
-    if (hue >= 88 && hue < 168) return SAFE_BLUE;
-    // Cyan → sky blue
-    if (hue >= 168 && hue < 200) return SAFE_SKY;
-    // Blue already near SAFE_BLUE / SAFE_SKY
-    if (hue >= 200 && hue < 255) return hue < 225 ? SAFE_BLUE : SAFE_SKY;
-    // Purple / magenta
-    if (hue >= 255 && hue < 330) return SAFE_MAGENTA;
-    // Red / vermillion
-    if (hue >= 330 || hue < 18) return SAFE_VERMILION;
-    // Orange-red already warm
-    if (hue >= 18 && hue < 32) return SAFE_ORANGE;
+    // Red → dark warm vermillion
+    if (hue >= 345 || hue < 15) return SAFE_VERMILION;
+    // Orange-red / orange → mid warm orange
+    if (hue >= 15 && hue < 38) return SAFE_ORANGE;
+    // Yellow / gold / cream → light warm gold (not greenish Okabe yellow)
+    if (hue >= 38 && hue < 78) return SAFE_GOLD;
+    // Chartreuse / yellow-green → sky (cross warm/cool boundary)
+    if (hue >= 78 && hue < 100) return SAFE_SKY;
+    // Green / olive → dark cool blue (max distance from gold/orange)
+    if (hue >= 100 && hue < 165) return SAFE_BLUE;
+    // Türkis / Cyan → light sky
+    if (hue >= 165 && hue < 200) return SAFE_SKY;
+    // Blue → IBM mid blue (distinct from green's dark Okabe blue)
+    if (hue >= 200 && hue < 255) return SAFE_IBM_BLUE;
+    // Lila / Violett → purple
+    if (hue >= 255 && hue < 295) return SAFE_PURPLE;
+    // Magenta / Rosa → IBM magenta
+    if (hue >= 295 && hue < 345) return SAFE_MAGENTA;
 
     let best = CHROMA_SAFE[0];
     let bestD = Infinity;
@@ -1081,22 +1104,22 @@
   function remapMaskedPixel(data, i, hsl) {
     const safe = nearestChromaSafe(hsl.h);
     const safeHsl = rgbToHsl(safe.r, safe.g, safe.b);
-    const warmOrange = safe === SAFE_ORANGE || safe === SAFE_VERMILION;
-    const coolBlue = safe === SAFE_BLUE || safe === SAFE_SKY;
     let outS;
     let outL;
-    // Highlighter / pale wash: keep readable, but push yellow→orange and
-    // green→blue far enough apart that they do not read as the same tint.
-    if (hsl.l >= 74 && hsl.s <= 58) {
-      outS = clamp(Math.max(hsl.s * 1.15, warmOrange || coolBlue ? 42 : 30), 28, 64);
-      outL = clamp(hsl.l, warmOrange ? 58 : 66, warmOrange ? 82 : 90);
-    } else if (hsl.l >= 62 && hsl.s < 40) {
-      outS = clamp(Math.max(hsl.s * 1.2, warmOrange || coolBlue ? 48 : 38), 34, 72);
-      outL = clamp(hsl.l, warmOrange ? 48 : 54, 86);
+    // Snap hard to the target hue/chroma. Pull lightness toward the destination
+    // so families stay separated by L + blue–yellow even after CVD collapse —
+    // soft "tint only" remaps made Gelb/Grün/Orange look the same again.
+    if (hsl.l >= 78 && hsl.s <= 50) {
+      // Very pale highlighter / wash: stay wash-like, but keep target identity.
+      outS = clamp(Math.max(hsl.s * 1.35, 36), 30, 68);
+      outL = clamp(0.5 * hsl.l + 0.5 * Math.max(safeHsl.l, 62), 60, 92);
+    } else if (hsl.l >= 68 && hsl.s <= 58) {
+      outS = clamp(Math.max(hsl.s * 1.3, safeHsl.s * 0.55, 42), 36, 78);
+      outL = clamp(0.4 * hsl.l + 0.6 * safeHsl.l, 48, 90);
     } else {
-      // Solid marker strokes: CVD-safe chroma, preserve relative lightness.
-      outS = Math.max(warmOrange || coolBlue ? 62 : 55, safeHsl.s);
-      outL = clamp(hsl.l, 18, 92);
+      // Solid marker / fineliner: mostly the destination color.
+      outS = clamp(Math.max(safeHsl.s, 72), 64, 96);
+      outL = clamp(0.3 * hsl.l + 0.7 * safeHsl.l, 22, 88);
     }
     const out = hslToRgb(safeHsl.h, outS, outL);
     data[i] = out.r;
@@ -1442,5 +1465,7 @@
     buildDrawingMask,
     collectSketchLabels,
     SAFE_PALETTE,
+    REMAP_GUIDE,
+    nearestChromaSafe,
   };
 })(window);
