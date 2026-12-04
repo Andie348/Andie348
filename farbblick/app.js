@@ -39,9 +39,9 @@
   const MAX_SCALE = 6;
   const SHEET_CHECK_MS = 700;
   const SHEET_CONFIRM = 2;
-  // Live remap cadence: keep thin fineliners visible without stalling the UI.
-  const LIVE_CVD_MS = 140;
-  const LIVE_CVD_MAX = 560;
+  // Live remap: keep sharp on phone screens (was ~560 → soft upscale).
+  const LIVE_CVD_MS = 170;
+  const LIVE_CVD_MAX = 1080;
 
   let stream = null;
   let currentName = "";
@@ -239,17 +239,21 @@
       const w = Math.max(1, Math.round(vw * scale));
       const h = Math.max(1, Math.round(vh * scale));
       const work = ensureLiveWork(w, h);
-      const wctx = work.getContext("2d", { willReadFrequently: true });
+      const wctx = work.getContext("2d", { willReadFrequently: true, alpha: false });
+      wctx.imageSmoothingEnabled = true;
+      if ("imageSmoothingQuality" in wctx) wctx.imageSmoothingQuality = "high";
       wctx.drawImage(video, 0, 0, w, h);
       const imageData = wctx.getImageData(0, 0, w, h);
-      // Same drawing-mask remap as Foto (light path for live fps).
-      FarbblickColor.remapForRedGreen(imageData);
+      const sheet = FarbblickColor.detectWorksheet(imageData);
+      // Same drawing-mask remap as Foto; label math-sketch strokes when worksheet-like.
+      FarbblickColor.remapForRedGreen(imageData, { labels: sheet.likely });
       wctx.putImageData(imageData, 0, 0);
 
       if (liveCvd.width !== w || liveCvd.height !== h) {
         liveCvd.width = w;
         liveCvd.height = h;
       }
+      liveCvdCtx.imageSmoothingEnabled = false;
       liveCvdCtx.drawImage(work, 0, 0);
       liveCvd.hidden = false;
       video.hidden = true;
@@ -298,8 +302,9 @@
 
     // Yield so the processing overlay can paint before heavy pixel work.
     requestAnimationFrame(() => {
-      const work = drawSourceToCanvas(el, w, h, useThorough ? 1400 : 1200);
+      const work = drawSourceToCanvas(el, w, h, useThorough ? 1800 : 1600);
       const wctx = work.getContext("2d", { willReadFrequently: true });
+      if ("imageSmoothingQuality" in wctx) wctx.imageSmoothingQuality = "high";
 
       if (!originalStillUrl) {
         originalStillUrl = work.toDataURL("image/jpeg", 0.92);
@@ -307,10 +312,12 @@
       originalStill.src = originalStillUrl;
 
       const imageData = wctx.getImageData(0, 0, work.width, work.height);
+      const sheet = FarbblickColor.detectWorksheet(imageData);
+      const labelOpts = { labels: useThorough || sheet.likely };
       if (useThorough) {
-        FarbblickColor.remapThorough(imageData);
+        FarbblickColor.remapThorough(imageData, labelOpts);
       } else {
-        FarbblickColor.remapForRedGreen(imageData);
+        FarbblickColor.remapForRedGreen(imageData, labelOpts);
       }
       wctx.putImageData(imageData, 0, 0);
 
