@@ -3,6 +3,8 @@
 
   const video = document.getElementById("video");
   const still = document.getElementById("still");
+  const liveCvd = document.getElementById("liveCvd");
+  const liveCvdCtx = liveCvd.getContext("2d", { alpha: false, willReadFrequently: true });
   const originalStill = document.getElementById("originalStill");
   const mediaLayer = document.getElementById("mediaLayer");
   const canvas = document.getElementById("sampleCanvas");
@@ -37,6 +39,8 @@
   const MAX_SCALE = 6;
   const SHEET_CHECK_MS = 700;
   const SHEET_CONFIRM = 2;
+  const LIVE_CVD_MS = 160;
+  const LIVE_CVD_MAX = 520;
 
   let stream = null;
   let currentName = "";
@@ -52,6 +56,9 @@
   let sheetHintVisible = false;
   let sheetTimer = 0;
   let pendingThorough = false;
+  let liveCvdTimer = 0;
+  let liveCvdBusy = false;
+  let liveWork = null;
 
   let viewScale = 1;
   let viewPanX = 0;
@@ -190,11 +197,79 @@
     cvdActive = active;
     cvdBtn.setAttribute("aria-pressed", active ? "true" : "false");
     cvdBtn.textContent = active ? "Original" : "Sehhilfe";
+    cvdBtn.setAttribute(
+      "aria-label",
+      active ? "Originalansicht ohne Sehhilfe" : "Sehhilfe ein- oder ausschalten"
+    );
     colorNoteEl.hidden = !active;
     colorNoteSep.hidden = !active;
   }
 
+  function ensureLiveWork(w, h) {
+    if (!liveWork || liveWork.width !== w || liveWork.height !== h) {
+      liveWork = document.createElement("canvas");
+      liveWork.width = w;
+      liveWork.height = h;
+    }
+    return liveWork;
+  }
+
+  function stopLiveCvd() {
+    if (liveCvdTimer) {
+      clearInterval(liveCvdTimer);
+      liveCvdTimer = 0;
+    }
+    liveCvdBusy = false;
+    liveCvd.hidden = true;
+    liveCvd.width = 0;
+    liveCvd.height = 0;
+    if (mode === "live" && stream) video.hidden = false;
+  }
+
+  function processLiveCvdFrame() {
+    if (liveCvdBusy || !cvdActive || mode !== "live" || !video.videoWidth || video.readyState < 2) {
+      return;
+    }
+    liveCvdBusy = true;
+    try {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const scale = Math.min(1, LIVE_CVD_MAX / Math.max(vw, vh));
+      const w = Math.max(1, Math.round(vw * scale));
+      const h = Math.max(1, Math.round(vh * scale));
+      const work = ensureLiveWork(w, h);
+      const wctx = work.getContext("2d", { willReadFrequently: true });
+      wctx.drawImage(video, 0, 0, w, h);
+      const imageData = wctx.getImageData(0, 0, w, h);
+      // Same drawing-mask remap as Foto (light path for live fps).
+      FarbblickColor.remapForRedGreen(imageData);
+      wctx.putImageData(imageData, 0, 0);
+
+      if (liveCvd.width !== w || liveCvd.height !== h) {
+        liveCvd.width = w;
+        liveCvd.height = h;
+      }
+      liveCvdCtx.drawImage(work, 0, 0);
+      liveCvd.hidden = false;
+      video.hidden = true;
+    } catch (_) {
+      /* drop frame on transient decode errors */
+    } finally {
+      liveCvdBusy = false;
+    }
+  }
+
+  function startLiveCvd() {
+    stopLiveCvd();
+    if (mode !== "live" || !video.videoWidth) return;
+    hideSheetHint();
+    setCvdUi(true);
+    processLiveCvdFrame();
+    liveCvdTimer = window.setInterval(processLiveCvdFrame, LIVE_CVD_MS);
+  }
+
   function resetCvdState() {
+    stopLiveCvd();
     if (originalStillUrl && originalStillUrl.startsWith("blob:") && originalStillUrl !== objectUrl) {
       URL.revokeObjectURL(originalStillUrl);
     }
@@ -249,6 +324,21 @@
   }
 
   function runCvdRemap() {
+    // Live: toggle continuous remapping without leaving camera mode.
+    if (mode === "live") {
+      if (cvdActive) {
+        stopLiveCvd();
+        setCvdUi(false);
+        return;
+      }
+      if (!video.videoWidth || !stream) {
+        showPermission("Kamera ist noch nicht bereit. Bitte warten oder erneut versuchen.");
+        return;
+      }
+      startLiveCvd();
+      return;
+    }
+
     if (cvdActive && originalStillUrl) {
       clearObjectUrl();
       still.src = originalStillUrl;
@@ -260,13 +350,6 @@
 
     if (mode === "photo" && still.naturalWidth) {
       applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight, true);
-      return;
-    }
-
-    if (mode === "live" && video.videoWidth) {
-      // Still-frame path: freeze first, then thorough remap of the whole image.
-      pendingThorough = true;
-      captureStill();
       return;
     }
 
@@ -293,6 +376,14 @@
         fit: "contain",
       };
     }
+    if (cvdActive && !liveCvd.hidden && liveCvd.width) {
+      return {
+        el: liveCvd,
+        naturalW: liveCvd.width,
+        naturalH: liveCvd.height,
+        fit: "cover",
+      };
+    }
     return {
       el: video,
       naturalW: video.videoWidth,
@@ -302,12 +393,21 @@
   }
 
   function namingSource() {
-    if (cvdActive && originalStill.naturalWidth) {
+    // Always name from the unremapped source so Originalfarbe stays truthful.
+    if (cvdActive && mode === "photo" && originalStill.naturalWidth) {
       return {
         el: originalStill,
         naturalW: originalStill.naturalWidth,
         naturalH: originalStill.naturalHeight,
         fit: "contain",
+      };
+    }
+    if (cvdActive && mode === "live" && video.videoWidth) {
+      return {
+        el: video,
+        naturalW: video.videoWidth,
+        naturalH: video.videoHeight,
+        fit: "cover",
       };
     }
     return activeDisplaySource();
@@ -414,6 +514,7 @@
     still.hidden = true;
     still.removeAttribute("src");
     clearObjectUrl();
+    liveCvd.hidden = true;
     video.hidden = false;
     loadingEl.hidden = false;
     permissionEl.hidden = true;
@@ -495,8 +596,10 @@
     placeCrosshair(0.5, 0.5);
     stopSampling();
     stopSheetWatch();
+    stopLiveCvd();
     stopCameraTracks();
     video.hidden = true;
+    liveCvd.hidden = true;
     still.hidden = false;
     hideOverlays();
 

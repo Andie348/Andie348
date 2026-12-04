@@ -18,6 +18,7 @@
     <div class="viewfinder" id="viewfinder">
       <div class="media-layer" id="mediaLayer">
         <video id="video" playsinline autoplay muted></video>
+        <canvas id="liveCvd" aria-hidden="true" hidden></canvas>
         <img id="still" alt="Ausgewähltes Foto" hidden />
       </div>
       <img id="originalStill" alt="" hidden aria-hidden="true" />
@@ -90,7 +91,14 @@
         </section>
 
         <section class="action-bar" aria-label="Sehhilfe">
-          <button type="button" class="btn glass-btn glass-btn-accent" id="cvdBtn" aria-pressed="false">
+          <button
+            type="button"
+            class="btn glass-btn glass-btn-accent"
+            id="cvdBtn"
+            aria-pressed="false"
+            aria-label="Sehhilfe ein- oder ausschalten"
+            title="Sehhilfe: Zeichenfarben umfärben (auch Live)"
+          >
             Sehhilfe
           </button>
         </section>
