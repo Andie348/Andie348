@@ -15,5 +15,6 @@ Dann im Browser öffnen: `http://127.0.0.1:8765`
 
 - **Live / Foto / Galerie:** Bildquelle wählen
 - Kreuz erst beim Ziehen bewegen; im Ring 2×-Zoom
-- **Sehhilfe / Original:** Umschalter in Live und Foto. Live remappt scharf (bis ~1080 px) den Kamerastream fortlaufend (inkl. dünner Fineliner); Foto/Galerie gründlich bis ~1800 px. Nur Zeichenfarben → CVD-Palette (**Gelb→Orange**, **Grün→Blau**). Auf Mathe-Skizzen/Arbeitsblättern setzt Sehhilfe deutsche Farbnamen an die Striche. Kreuz zeigt weiter die Originalfarbe. Keine Cloud-API.
+- **Optionen:** Farbnamen/Labels an Skizzenstrichen An/Aus (gespeichert in localStorage).
+- **Sehhilfe / Original:** Umschalter in Live und Foto. Live remappt mit **max. Auflösung** (bis ~2160 px, rAF/volle Framerate); Foto/Galerie bis ~4096 px. Nur Zeichenfarben → CVD-Palette (**Gelb→Orange**, **Grün→Blau**). Auf Mathe-Skizzen optional deutsche Farbnamen an den Strichen. Kreuz zeigt weiter die Originalfarbe. Keine Cloud-API.
 - **Arbeitsblatt erkannt:** Kamera schlägt Foto vor → gründliche Offline-Sehhilfe über das ganze Blatt
