@@ -1105,13 +1105,198 @@
   }
 
   /**
+   * Collect short German color labels for elongated drawing strokes (math sketches).
+   * Uses original RGB under the mask; one label per hue family, capped to limit overlaps.
+   */
+  function collectSketchLabels(imageData, mask) {
+    const { width: w, height: h, data } = imageData;
+    const n = w * h;
+    const buckets = new Int8Array(n);
+    const parent = new Int32Array(n);
+    for (let p = 0; p < n; p += 1) {
+      parent[p] = p;
+      buckets[p] = -1;
+      if (!mask[p]) continue;
+      const i = p * 4;
+      buckets[p] = hueBucket(rgbToHsl(data[i], data[i + 1], data[i + 2]).h);
+    }
+
+    // Connect only same/near hue so red/green/yellow strokes stay separate.
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = y * w + x;
+        if (!mask[p] || buckets[p] < 0) continue;
+        const b0 = buckets[p];
+        if (x + 1 < w && mask[p + 1] && bucketsClose(buckets[p + 1], b0)) {
+          union(parent, p, p + 1);
+        }
+        if (y + 1 < h && mask[p + w] && bucketsClose(buckets[p + w], b0)) {
+          union(parent, p, p + w);
+        }
+      }
+    }
+
+    const comps = new Map();
+    for (let p = 0; p < n; p += 1) {
+      if (!mask[p] || buckets[p] < 0) continue;
+      const root = find(parent, p);
+      let c = comps.get(root);
+      if (!c) {
+        c = {
+          area: 0,
+          minX: w,
+          minY: h,
+          maxX: 0,
+          maxY: 0,
+          sumX: 0,
+          sumY: 0,
+          sumR: 0,
+          sumG: 0,
+          sumB: 0,
+          sumBucket: 0,
+          sumSat: 0,
+        };
+        comps.set(root, c);
+      }
+      const x = p % w;
+      const y = (p / w) | 0;
+      const i = p * 4;
+      const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+      c.area += 1;
+      c.sumX += x;
+      c.sumY += y;
+      c.sumR += data[i];
+      c.sumG += data[i + 1];
+      c.sumB += data[i + 2];
+      c.sumBucket += buckets[p];
+      c.sumSat += hsl.s;
+      if (x < c.minX) c.minX = x;
+      if (y < c.minY) c.minY = y;
+      if (x > c.maxX) c.maxX = x;
+      if (y > c.maxY) c.maxY = y;
+    }
+
+    const minDim = Math.min(w, h);
+    const candidates = [];
+    comps.forEach((c) => {
+      const bw = c.maxX - c.minX + 1;
+      const bh = c.maxY - c.minY + 1;
+      const span = Math.max(bw, bh);
+      const shortSide = Math.min(bw, bh);
+      const elongation = span / Math.max(1, shortSide);
+      const fillRatio = c.area / Math.max(1, bw * bh);
+      const meanSat = c.sumSat / c.area;
+      // Line-like sketch strokes, rings, and long sparse geometry.
+      const isStroke =
+        c.area >= Math.max(24, minDim * 0.03) &&
+        span >= Math.max(18, minDim * 0.055) &&
+        meanSat >= 14 &&
+        (elongation >= 1.45 ||
+          (fillRatio <= 0.4 && span >= minDim * 0.1) ||
+          (fillRatio <= 0.22 && span >= minDim * 0.16));
+      if (!isStroke) return;
+      const r = c.sumR / c.area;
+      const g = c.sumG / c.area;
+      const b = c.sumB / c.area;
+      const named = nameColor(r, g, b);
+      if (named.category === "Neutral") return;
+      // Prefer a point on the stroke (centroid), not empty bbox middle for arcs.
+      candidates.push({
+        name: named.name,
+        bucket: Math.round(c.sumBucket / c.area),
+        area: c.area,
+        span,
+        lx: clamp(c.sumX / c.area, 8, w - 8),
+        ly: clamp(c.sumY / c.area, 12, h - 8),
+      });
+    });
+
+    candidates.sort((a, b) => b.area - a.area || b.span - a.span);
+
+    // One label per hue family; keep spatial separation.
+    const usedBuckets = new Set();
+    const placed = [];
+    const minDist = Math.max(32, minDim * 0.08);
+    for (let i = 0; i < candidates.length && placed.length < 8; i += 1) {
+      const c = candidates[i];
+      if (usedBuckets.has(c.bucket)) continue;
+      let ok = true;
+      for (let j = 0; j < placed.length; j += 1) {
+        const d = Math.hypot(c.lx - placed[j].lx, c.ly - placed[j].ly);
+        if (d < minDist) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      usedBuckets.add(c.bucket);
+      placed.push(c);
+    }
+    return placed;
+  }
+
+  function paintSketchLabels(imageData, labels) {
+    if (!labels || !labels.length) return imageData;
+    const { width: w, height: h } = imageData;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.putImageData(imageData, 0, 0);
+
+    const fontPx = clamp(Math.round(Math.min(w, h) * 0.028), 11, 22);
+    ctx.font = `700 ${fontPx}px "Atkinson Hyperlegible", "Segoe UI", sans-serif`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+
+    for (let i = 0; i < labels.length; i += 1) {
+      const lab = labels[i];
+      const text = lab.name;
+      const padX = Math.max(4, Math.round(fontPx * 0.35));
+      const padY = Math.max(3, Math.round(fontPx * 0.28));
+      const tw = ctx.measureText(text).width;
+      const boxW = tw + padX * 2;
+      const boxH = fontPx + padY * 2;
+      let x = lab.lx + Math.max(6, Math.round(fontPx * 0.45));
+      let y = lab.ly - boxH / 2;
+      x = clamp(x, 4, w - boxW - 4);
+      y = clamp(y, 4, h - boxH - 4);
+
+      // Soft dark pill so names stay readable on any remapped stroke.
+      ctx.fillStyle = "rgba(8, 12, 14, 0.72)";
+      const r = Math.min(8, boxH / 2);
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(x, y, boxW, boxH, r);
+      } else {
+        ctx.rect(x, y, boxW, boxH);
+      }
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = "#f2f7f5";
+      ctx.fillText(text, x + padX, y + boxH / 2 + 0.5);
+    }
+
+    const out = ctx.getImageData(0, 0, w, h);
+    imageData.data.set(out.data);
+    return imageData;
+  }
+
+  /**
    * Remap only special-colored drawing (lines, fills, markers, circles).
    * Paper, black/dark print, and text-like glyphs stay unchanged.
+   * @param {{ labels?: boolean }} [opts] when labels is true, annotate sketch strokes
+   *   with the German original color name (math worksheets / Skizzen).
    */
-  function remapForRedGreen(imageData) {
+  function remapForRedGreen(imageData, opts) {
     const data = imageData.data;
     const mask = buildDrawingMask(imageData);
     const paper = estimatePaper(imageData);
+    const wantLabels = !!(opts && opts.labels);
+    const labels = wantLabels ? collectSketchLabels(imageData, mask) : null;
 
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
@@ -1125,6 +1310,7 @@
       }
       remapMaskedPixel(data, i, hsl);
     }
+    if (labels && labels.length) paintSketchLabels(imageData, labels);
     return imageData;
   }
 
@@ -1150,9 +1336,12 @@
   /**
    * Thorough still-frame Sehhilfe: full-frame pass that remaps only
    * colored drawing on paper and leaves text/labels untouched.
+   * @param {{ labels?: boolean }} [opts]
    */
-  function remapThorough(imageData) {
+  function remapThorough(imageData, opts) {
     const mask = buildDrawingMask(imageData);
+    const wantLabels = opts ? opts.labels !== false : true;
+    const labels = wantLabels ? collectSketchLabels(imageData, mask) : null;
     boostMasked(imageData, mask);
     const data = imageData.data;
     const paper = estimatePaper(imageData);
@@ -1167,6 +1356,7 @@
       }
       remapMaskedPixel(data, i, hsl);
     }
+    if (labels && labels.length) paintSketchLabels(imageData, labels);
     return imageData;
   }
 
@@ -1250,6 +1440,7 @@
     detectWorksheet,
     estimatePaper,
     buildDrawingMask,
+    collectSketchLabels,
     SAFE_PALETTE,
   };
 })(window);
