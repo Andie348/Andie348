@@ -260,10 +260,10 @@
   }
 
   // Nur kräftiges Gelb / Rot / Blau als Remap-Ziele (kein Grün).
-  // Weiß/Grau/Schwarz bleiben Nicht-Ziele; Maske unverändert zu PR #16.
+  // Weiß/Grau/Schwarz und Papier-Tints bleiben Nicht-Ziele; Maske: nur Striche.
   /**
-   * CVD-safe solids for remapped drawing strokes/fills.
-   * Paper, black ink and gray stay untouched (not in the remap targets).
+   * CVD-safe solids for remapped chromatic strokes.
+   * Paper (incl. beige/bluish casts), black ink and gray stay untouched.
    */
   const SAFE_PALETTE = [
     { r: 0, g: 0, b: 0 }, // Schwarz / Tinte (naming / detection only)
@@ -349,28 +349,62 @@
   /**
    * Soft shadows / uneven lighting darken paper roughly evenly across RGB.
    * Highlighter washes shift one channel (often blue drops) much more.
+   * Also catches cool/warm ambient casts that raise one channel slightly.
    */
   function isNeutralPaperShadow(r, g, b, paper) {
-    const dr = paper.r - r;
-    const dg = paper.g - g;
-    const db = paper.b - b;
-    if (dr < 4 && dg < 4 && db < 4) return false;
-    // Brightening / specular is not a shadow tint we care about.
-    if (dr < -2 || dg < -2 || db < -2) return false;
-    const mean = (Math.max(0, dr) + Math.max(0, dg) + Math.max(0, db)) / 3;
+    const dr = r - paper.r;
+    const dg = g - paper.g;
+    const db = b - paper.b;
+    const absMean = (Math.abs(dr) + Math.abs(dg) + Math.abs(db)) / 3;
+    if (absMean >= 4 && absMean <= 48) {
+      const spread =
+        Math.abs(Math.abs(dr) - absMean) +
+        Math.abs(Math.abs(dg) - absMean) +
+        Math.abs(Math.abs(db) - absMean);
+      // Near-uniform channel shift → lighting / fold, not a colored wash.
+      if (spread <= 16) return true;
+    }
+    // Classic darkening shadow (all channels drop together).
+    const dropR = paper.r - r;
+    const dropG = paper.g - g;
+    const dropB = paper.b - b;
+    if (dropR < -2 || dropG < -2 || dropB < -2) return false;
+    const mean = (Math.max(0, dropR) + Math.max(0, dropG) + Math.max(0, dropB)) / 3;
     if (mean < 5 || mean > 55) return false;
-    const spread =
-      Math.abs(Math.max(0, dr) - mean) +
-      Math.abs(Math.max(0, dg) - mean) +
-      Math.abs(Math.max(0, db) - mean);
-    // Near-uniform channel drop → shadow / fold, not a colored wash.
-    return spread <= 14;
+    const dropSpread =
+      Math.abs(Math.max(0, dropR) - mean) +
+      Math.abs(Math.max(0, dropG) - mean) +
+      Math.abs(Math.max(0, dropB) - mean);
+    return dropSpread <= 14;
   }
 
   /**
-   * "Special colors on paper": marker lines, fills, circles, dots.
-   * Neutrals (paper / black print) and ink on dark bars are never special.
-   * Thresholds are relative to the estimated paper color.
+   * Pale worksheet paper (cream, beige, cool blue/gray cast) — never ink.
+   * HSL saturation is unreliable near white (cream can read S≈50–60%), so
+   * gate on lightness + absolute RGB channel spread instead.
+   */
+  function isPaperLikeTint(r, g, b, paper) {
+    const y = luminance(r, g, b);
+    const hsl = rgbToHsl(r, g, b);
+    const paperY = paper.y || 255;
+    const range = Math.max(r, g, b) - Math.min(r, g, b);
+    const paperDelta = chromaDist(r, g, b, paper.r, paper.g, paper.b);
+
+    // Near-white / cream / cool cast: bright + modest absolute RGB spread.
+    if (hsl.l >= 86 && range <= 52) return true;
+    if (y >= 205 && range <= 48 && hsl.l >= 80) return true;
+    // Mild tint vs estimated paper (warm↔cool variation across a page).
+    if (y >= paperY - 22 && range <= 46 && hsl.l >= 78) return true;
+    if (paperDelta < 55 && range <= 48 && hsl.l >= 82 && y >= Math.min(198, paperY - 20)) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * True chromatic drawing ink (colored strokes/lines) — never paper/gray.
+   * Neutrals, desk, soft lighting and pale paper washes are rejected so only
+   * clear Buntstift / Marker / Diagramm strokes enter the mask.
    */
   function isSpecialColor(r, g, b, paper, onDark) {
     if (onDark) return false;
@@ -380,35 +414,61 @@
     const paperY = paper.y || 255;
     const range = Math.max(r, g, b) - Math.min(r, g, b);
 
-    // Close to paper → background (use RGB range; cream paper has high HSL S)
-    if (paperDelta < 22 && range <= 28) return false;
-    if (y >= paperY - 8 && range <= 30) return false;
-    // Near-white / cream paper grain brighter than the estimate
-    if (y >= paperY - 2 && range < 55 && hsl.l >= 86) return false;
-    // Soft warm/cool lighting on blank paper must not become a "fill".
-    if (isNeutralPaperShadow(r, g, b, paper) && range < 36) return false;
+    // Paper tints (beige / cream / bluish) — never remap, even vs a different cast.
+    if (isPaperLikeTint(r, g, b, paper)) return false;
+    // White / near-white / cream — never remap
+    if (hsl.l >= 88 && range < 55) return false;
+    if (y >= paperY - 6 && range <= 36) return false;
+    // Gray / black print / low absolute chroma — never remap
+    // (Do not key off HSL S alone: cream paper has high S near white.)
+    if (range < 34) return false;
+    if (hsl.s < 18 && range < 48) return false;
+    if (y <= 52 && hsl.s < 45) return false;
+    // Close to paper → background
+    if (paperDelta < 28 && range <= 40) return false;
+    // Soft warm/cool lighting on blank paper
+    if (isNeutralPaperShadow(r, g, b, paper) && range < 52) return false;
+    // Desk / table around a worksheet
+    if (y < paperY - 55 && hsl.s < 50 && range < 75) return false;
+    // Muted dark logo glyphs
+    if (y <= 115 && hsl.s < 45 && hsl.l < 48) return false;
 
-    // Gray / black print (labels printed in black stay untouched)
-    if (hsl.s < 12 && range < 28) return false;
-    if (y <= 48 && hsl.s < 40) return false;
-    // Muted dark-teal / navy logo glyphs on otherwise bright pages
-    if (y <= 115 && hsl.s < 42 && hsl.l < 48) return false;
-
-    // Saturated drawing ink (markers, pens) — needs clear channel separation
-    if (hsl.s >= 22 && hsl.l >= 12 && hsl.l <= 92 && paperDelta >= 28 && range >= 32) {
+    // Saturated marker / colored pencil — clear channel separation, darker than paper.
+    if (
+      range >= 42 &&
+      paperDelta >= 40 &&
+      hsl.l >= 14 &&
+      hsl.l <= 78 &&
+      (hsl.s >= 28 || range >= 60) &&
+      y <= paperY - 12
+    ) {
       return true;
     }
-    // Pale highlighter / tinted wash: clear tint vs paper, not a soft shadow.
+    // Bright but strongly chromatic highlighter stroke (not a paper wash).
     if (
-      range >= 36 &&
-      hsl.l >= 62 &&
-      hsl.l <= 94 &&
-      paperDelta >= 30 &&
-      y <= paperY - 4 &&
+      range >= 70 &&
+      paperDelta >= 50 &&
+      hsl.l >= 50 &&
+      hsl.l <= 88 &&
+      y <= paperY - 6 &&
       !isNeutralPaperShadow(r, g, b, paper)
     ) {
       return true;
     }
+    // Fineliner / thin diagram stroke AA: still clearly chromatic, not gray.
+    if (
+      range >= 36 &&
+      (hsl.s >= 26 || range >= 48) &&
+      hsl.l >= 16 &&
+      hsl.l <= 80 &&
+      paperDelta >= 36 &&
+      y <= paperY - 10 &&
+      y >= paperY - 100 &&
+      !isNeutralPaperShadow(r, g, b, paper)
+    ) {
+      return true;
+    }
+    // No pale wash / tinted-paper path — strokes/lines only.
     return false;
   }
 
@@ -621,64 +681,70 @@
         c.maxY
       );
 
+      // Long / thin chromatic strokes only (fineliner / marker lines).
       const isLongStroke =
-        span >= minDim * 0.18 || (elongation >= 2.8 && span >= 24 && strokeW <= 4.2);
-      // Diffuse lighting / shadow clouds: large, pale, close to paper — not drawing.
+        meanSat >= 22 &&
+        (span >= minDim * 0.12 ||
+          (elongation >= 2.2 && span >= 16 && strokeW <= 4.5) ||
+          (strokeW <= 1.8 && elongation >= 1.8 && span >= 12 && fillRatio <= 0.55));
+      // Diffuse lighting / desk / cool cast clouds: large, modest chroma — not drawing.
       const isWashyShadowBlob =
-        c.area >= Math.max(400, minDim * 1.2) &&
-        meanSat < 22 &&
-        meanPaperDelta < 36 &&
-        fillRatio >= 0.2;
-      // Large fills need real coverage and clearer chroma than a lighting blob.
-      const isLargeFill =
-        !isWashyShadowBlob &&
-        c.area >= Math.max(320, minDim * 1.15) &&
-        fillRatio >= 0.32 &&
-        strokeW >= 2.4 &&
-        meanSat >= 18 &&
-        meanPaperDelta >= 28;
+        c.area >= Math.max(280, minDim * 0.9) &&
+        meanSat < 34 &&
+        meanPaperDelta < 52 &&
+        fillRatio >= 0.16;
+      // Huge connected regions (desk, wall, paper wash) must never count as drawing.
+      const tooBigForFill = c.area >= Math.max(900, n * 0.06);
+      const touchesBorder =
+        c.minX <= 1 || c.minY <= 1 || c.maxX >= w - 2 || c.maxY >= h - 2;
+      const borderBackground = touchesBorder && c.area >= Math.max(600, n * 0.035) && fillRatio >= 0.2;
+      // Colored ring / closed diagram stroke (not a paper wash).
+      // Large filled blobs are not remapped — lines only.
       const isMarkerDot =
-        c.area >= 6 &&
+        meanSat >= 24 &&
+        c.area >= 4 &&
         c.area <= 140 &&
         span <= 18 &&
-        fillRatio >= 0.4 &&
-        elongation <= 2.3 &&
-        strokeW >= 1.2;
+        fillRatio >= 0.35 &&
+        elongation <= 2.4 &&
+        strokeW >= 0.9;
       const isRingy =
-        c.area >= 160 &&
-        span >= minDim * 0.22 &&
-        fillRatio <= 0.58 &&
+        meanSat >= 24 &&
+        c.area >= 120 &&
+        span >= minDim * 0.18 &&
+        fillRatio <= 0.5 &&
         elongation <= 3.2 &&
-        periRatio >= 0.18;
+        periRatio >= 0.16;
       // Broken circle/arc fragments from AA gaps
       const isArcFragment =
-        c.area >= 80 &&
-        span >= Math.max(36, minDim * 0.08) &&
-        fillRatio <= 0.28 &&
-        periRatio >= 0.22 &&
-        strokeW <= 3.8;
+        meanSat >= 22 &&
+        c.area >= 50 &&
+        span >= Math.max(28, minDim * 0.06) &&
+        fillRatio <= 0.32 &&
+        periRatio >= 0.2 &&
+        strokeW <= 4.2;
       // Right-angle ticks / geometry annotations (L-shaped, sparse fill)
       const isGeomTick =
-        c.area >= 40 &&
+        c.area >= 28 &&
         c.area <= 900 &&
-        span >= 12 &&
+        span >= 10 &&
         span <= Math.max(70, minDim * 0.16) &&
-        elongation <= 2.6 &&
-        fillRatio >= 0.1 &&
-        fillRatio <= 0.34 &&
-        periRatio >= 0.22;
+        elongation <= 2.8 &&
+        fillRatio >= 0.08 &&
+        fillRatio <= 0.36 &&
+        periRatio >= 0.2;
 
-      // Compact letter-like: denser than sparse ticks, thin stroke, modest span
+      // Compact letter-like: denser than sparse ticks, thin stroke, modest span.
+      // Do not mark elongated fineliners as glyphs.
       const isGlyphLike =
         c.area >= 18 &&
         c.area <= 420 &&
         span <= Math.max(44, minDim * 0.1) &&
-        elongation <= 2.4 &&
-        fillRatio >= 0.36 &&
+        elongation <= 2.2 &&
+        fillRatio >= 0.38 &&
         fillRatio <= 0.8 &&
         strokeW <= 2.4 &&
         !isLongStroke &&
-        !isLargeFill &&
         !isRingy &&
         !isArcFragment;
 
@@ -696,10 +762,14 @@
       c.periRatio = periRatio;
       c.isGlyphLike = isGlyphLike;
       c.isWashyShadowBlob = isWashyShadowBlob;
+      c.isBackgroundBlob = tooBigForFill || borderBackground;
+      // Colored lines / rings / ticks only — no large wash fills.
       c.isDrawing =
         !isGlyphLike &&
         !isWashyShadowBlob &&
-        (isLongStroke || isLargeFill || isMarkerDot || isRingy || isArcFragment);
+        !c.isBackgroundBlob &&
+        meanSat >= 22 &&
+        (isLongStroke || isMarkerDot || isRingy || isArcFragment);
       // Geometry ticks are drawing only if we later confirm neighborhood,
       // unless they already look like marker dots.
       c.isGeomTick = isGeomTick && !isGlyphLike;
@@ -874,6 +944,19 @@
           const q = yy * w + xx;
           if (mask[q] || !special[q] || glyphBlock[q]) continue;
           if (!bucketsClose(buckets[q], b0)) continue;
+          // Near-paper / low-chroma fringe must not expand into a spray wash,
+          // but thin-stroke AA (slightly softer) still needs to stick to the line.
+          if (!seed[q]) {
+            const qi = q * 4;
+            const qr = data[qi];
+            const qg = data[qi + 1];
+            const qb = data[qi + 2];
+            if (isPaperLikeTint(qr, qg, qb, paper)) continue;
+            const qDelta = chromaDist(qr, qg, qb, paper.r, paper.g, paper.b);
+            const qHsl = rgbToHsl(qr, qg, qb);
+            const qRange = Math.max(qr, qg, qb) - Math.min(qr, qg, qb);
+            if (qDelta < 30 || qRange < 28 || qHsl.l >= 90) continue;
+          }
           mask[q] = 1;
           // Keep dilating through seed cores; fringe AA is covered once.
           if (seed[q]) queue[qt++] = q;
@@ -935,13 +1018,34 @@
       const fillRatio = c.area / Math.max(1, bw * bh);
       const elongation = span / Math.max(1, shortSide);
       const meanSat = c.sumSat / Math.max(1, c.area);
+      // Recover 1–2px fineliners / broken diagram edges wiped by 4-erode.
       const isThinStroke =
-        span >= minDim * 0.16 || (elongation >= 3 && span >= 22 && fillRatio <= 0.45);
+        meanSat >= 18 &&
+        (span >= minDim * 0.08 ||
+          (elongation >= 2.2 && span >= 12 && fillRatio <= 0.5) ||
+          (elongation >= 3.5 && span >= 8 && fillRatio <= 0.55));
       const isThinArc =
-        c.area >= 60 && span >= Math.max(32, minDim * 0.08) && fillRatio <= 0.3;
-      // Skip washy lighting blobs recovered as "fills".
-      const isThinFill = c.area >= 280 && fillRatio >= 0.3 && meanSat >= 18;
-      if (isThinStroke || isThinArc || isThinFill) thinDrawing.add(root);
+        meanSat >= 16 &&
+        c.area >= 36 &&
+        span >= Math.max(22, minDim * 0.05) &&
+        fillRatio <= 0.34;
+      // Tiny same-hue scraps next to already-masked drawing of that hue.
+      let nearMasked = false;
+      if (!isThinStroke && !isThinArc && c.area >= 8 && c.area <= 120 && meanSat >= 18) {
+        const pad = 6;
+        outer: for (let yy = Math.max(0, c.minY - pad); yy <= Math.min(h - 1, c.maxY + pad); yy += 1) {
+          for (let xx = Math.max(0, c.minX - pad); xx <= Math.min(w - 1, c.maxX + pad); xx += 1) {
+            const q = yy * w + xx;
+            if (!mask[q]) continue;
+            if (bucketsClose(buckets[q], Math.round(c.sumBucket / Math.max(1, c.area)))) {
+              nearMasked = true;
+              break outer;
+            }
+          }
+        }
+      }
+      // No thin-fill recovery — large pale paper regions stay untouched.
+      if (isThinStroke || isThinArc || nearMasked) thinDrawing.add(root);
     });
 
     for (let p = 0; p < n; p += 1) {
@@ -949,9 +1053,13 @@
       if (thinDrawing.has(find(parent2, p))) mask[p] = 1;
     }
 
-    // Final safety: never remap blocked glyph cores / their AA fringe
+    // Final safety: never remap blocked glyph cores / their AA fringe,
+    // and never remap paper-like tints that slipped into the mask.
     for (let p = 0; p < n; p += 1) {
       if (glyphBlock[p]) mask[p] = 0;
+      if (!mask[p]) continue;
+      const i = p * 4;
+      if (isPaperLikeTint(data[i], data[i + 1], data[i + 2], paper)) mask[p] = 0;
     }
 
     return mask;
@@ -1193,19 +1301,31 @@
     return imageData;
   }
 
+  function shouldSkipRemapPixel(r, g, b, paper) {
+    const hsl = rgbToHsl(r, g, b);
+    const range = Math.max(r, g, b) - Math.min(r, g, b);
+    if (isPaperLikeTint(r, g, b, paper)) return true;
+    if (range < 34 || hsl.l >= 90) return true;
+    if (hsl.s < 18 && range < 48) return true;
+    if (chromaDist(r, g, b, paper.r, paper.g, paper.b) < 30 && range < 55) return true;
+    return false;
+  }
+
   /**
-   * Remap only special-colored drawing (lines, fills, markers, circles).
-   * Paper, black/dark print, and text-like glyphs stay unchanged.
+   * Remap only chromatic drawing strokes/lines.
+   * Paper (incl. beige/bluish casts), black/dark print, and text stay unchanged.
    * @param {{ labels?: boolean }} [opts]
    */
   function remapForRedGreen(imageData, opts) {
     const data = imageData.data;
     const mask = buildDrawingMask(imageData);
+    const paper = estimatePaper(imageData);
     const wantLabels = !!(opts && opts.labels);
     const labels = wantLabels ? collectSketchLabels(imageData, mask) : null;
 
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
+      if (shouldSkipRemapPixel(data[i], data[i + 1], data[i + 2], paper)) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       remapMaskedPixel(data, i, hsl);
     }
@@ -1213,17 +1333,20 @@
     return imageData;
   }
 
-  function boostMasked(imageData, mask) {
+  function boostMasked(imageData, mask, paper) {
     const data = imageData.data;
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
+      if (paper && shouldSkipRemapPixel(data[i], data[i + 1], data[i + 2], paper)) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
-      if (hsl.s < 10 || hsl.l < 8 || hsl.l > 96) continue;
+      if (hsl.l < 8 || hsl.l > 90) continue;
+      const range = Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
+      if (range < 34) continue;
       // Pale highlighter: tiny nudge only — heavy boost makes washes dominate.
       const sat =
         hsl.l >= 74
-          ? Math.min(100, hsl.s * 1.06 + 2)
-          : Math.min(100, hsl.s * 1.2 + 5);
+          ? Math.min(100, hsl.s * 1.04 + 1)
+          : Math.min(100, hsl.s * 1.15 + 4);
       const boosted = hslToRgb(hsl.h, sat, hsl.l);
       data[i] = boosted.r;
       data[i + 1] = boosted.g;
@@ -1234,17 +1357,19 @@
 
   /**
    * Thorough still-frame Sehhilfe: full-frame pass that remaps only
-   * colored drawing on paper and leaves text/labels untouched.
+   * colored strokes on paper and leaves paper/text/labels untouched.
    * @param {{ labels?: boolean }} [opts]
    */
   function remapThorough(imageData, opts) {
     const mask = buildDrawingMask(imageData);
+    const paper = estimatePaper(imageData);
     const wantLabels = opts ? opts.labels !== false : true;
     const labels = wantLabels ? collectSketchLabels(imageData, mask) : null;
-    boostMasked(imageData, mask);
+    boostMasked(imageData, mask, paper);
     const data = imageData.data;
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
       if (!mask[p]) continue;
+      if (shouldSkipRemapPixel(data[i], data[i + 1], data[i + 2], paper)) continue;
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       remapMaskedPixel(data, i, hsl);
     }
