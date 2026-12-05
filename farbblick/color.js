@@ -259,7 +259,7 @@
     };
   }
 
-  // Okabe–Ito–ähnlich, aber kräftiger/satter (gleiche Hue-Familien, mehr Punch).
+  // Nur kräftiges Gelb / Rot / Blau als Remap-Ziele (kein Grün).
   // Weiß/Grau/Schwarz bleiben Nicht-Ziele; Maske unverändert zu PR #16.
   /**
    * CVD-safe solids for remapped drawing strokes/fills.
@@ -269,16 +269,15 @@
     { r: 0, g: 0, b: 0 }, // Schwarz / Tinte (naming / detection only)
     { r: 255, g: 255, b: 255 }, // Weiß / Papier
     { r: 153, g: 153, b: 153 }, // Grau
-    { r: 0, g: 95, b: 210 }, // Blau (kräftiger)
-    { r: 30, g: 170, b: 255 }, // Hellblau (kräftiger)
-    { r: 0, g: 175, b: 125 }, // Blaugrün (kräftiger)
-    { r: 255, g: 215, b: 0 }, // Gelb (kräftiger)
-    { r: 255, g: 140, b: 0 }, // Orange (kräftiger)
-    { r: 235, g: 70, b: 0 }, // Rostbraun / Rot-Orange (kräftiger)
-    { r: 230, g: 70, b: 165 }, // Magenta (kräftiger)
+    { r: 0, g: 95, b: 210 }, // Blau (kräftig)
+    { r: 255, g: 215, b: 0 }, // Gelb (kräftig)
+    { r: 230, g: 30, b: 40 }, // Rot (kräftig)
   ];
 
   const CHROMA_SAFE = SAFE_PALETTE.slice(3);
+  const SAFE_BLUE = SAFE_PALETTE[3];
+  const SAFE_YELLOW = SAFE_PALETTE[4];
+  const SAFE_RED = SAFE_PALETTE[5];
 
   function luminance(r, g, b) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -963,14 +962,29 @@
     return d > 180 ? 360 - d : d;
   }
 
-  /** Map a source hue to the nearest CVD-safe chroma (keeps orange≠blue≠green). */
+  /**
+   * Map source hue → only vivid Gelb / Rot / Blau.
+   * Greens (and teal) intentionally snap to Blau — never a green target.
+   */
   function nearestChromaSafe(h) {
+    const hue = ((h % 360) + 360) % 360;
+    // Yellow / gold / orange-yellow → Gelb
+    if (hue >= 32 && hue < 85) return SAFE_YELLOW;
+    // Green / chartreuse / teal → Blau (kein Grün-Ziel)
+    if (hue >= 85 && hue < 175) return SAFE_BLUE;
+    // Cyan / blue → Blau
+    if (hue >= 175 && hue < 255) return SAFE_BLUE;
+    // Purple / magenta → Rot
+    if (hue >= 255 && hue < 330) return SAFE_RED;
+    // Red / vermillion / warm orange-red → Rot
+    if (hue >= 330 || hue < 32) return SAFE_RED;
+
     let best = CHROMA_SAFE[0];
     let bestD = Infinity;
     for (let i = 0; i < CHROMA_SAFE.length; i += 1) {
       const c = CHROMA_SAFE[i];
       const ch = rgbToHsl(c.r, c.g, c.b).h;
-      const d = hueDist(h, ch);
+      const d = hueDist(hue, ch);
       if (d < bestD) {
         bestD = d;
         best = c;
