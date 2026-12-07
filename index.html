@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="himmels-build" content="gift-btn-v7">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -251,6 +252,7 @@ button:disabled:active{transform:none}
       <label class="opt"><input type="checkbox" id="oInvert"> Höhenruder umkehren <small>(wie im echten Flugzeug)</small></label>
       <label class="opt"><input type="checkbox" id="oSound" checked> Ton</label>
       <button class="optb" id="bSave">Spielstand</button>
+      <button class="optb" id="bGift">Code einlösen</button>
     </div>
     <div class="foot">Flugzeug: <span id="mPlane">Spatz</span> · Rekord: <span id="mBest">0</span> Punkte<span class="keyOnly"> · Auf dem Handy erscheinen automatisch Touch-Steuerungen.</span></div>
   </div>
@@ -293,10 +295,19 @@ button:disabled:active{transform:none}
     <div class="btns"><button class="primary" id="svCopy">Kopieren</button></div>
     <div class="lbl aplbl">Spielstand laden</div>
     <textarea id="svIn" rows="2" placeholder="Spielstand-Code einfügen" spellcheck="false" autocapitalize="characters" autocomplete="off"></textarea>
-    <div class="lbl aplbl">Geschenk-Code</div>
-    <input id="gfIn" type="text" maxlength="10" placeholder="Code eingeben" spellcheck="false" autocapitalize="characters" autocomplete="off" style="width:100%;box-sizing:border-box;margin:0 0 8px;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.35);color:#f3f4f6;font:inherit;letter-spacing:.08em;text-transform:uppercase">
     <p id="svMsg" class="note hidden"></p>
-    <div class="btns"><button id="svLoad">Laden</button><button id="gfGo" class="primary">Code einlösen</button><button id="svClose">Schließen</button></div>
+    <div class="btns"><button id="svLoad">Laden</button><button id="svClose">Schließen</button></div>
+  </div>
+</div>
+
+<div id="gift" class="overlay hidden">
+  <div class="card io" style="width:min(420px,100%)">
+    <h2>Code einlösen</h2>
+    <p>Gib deinen Geschenk-Code ein (höchstens zehn Zeichen). Ein gültiger Code schreibt einmalig 1.000.000 € gut.</p>
+    <div class="lbl aplbl">Geschenk-Code</div>
+    <input id="gfIn" class="codeIn" type="text" maxlength="10" placeholder="Code eingeben" spellcheck="false" autocapitalize="characters" autocomplete="off">
+    <p id="gfMsg" class="note hidden"></p>
+    <div class="btns"><button class="primary" id="gfGo">Einlösen</button><button id="gfClose">Schließen</button></div>
   </div>
 </div>
 
@@ -2526,7 +2537,7 @@ $('bSave').onclick=()=>{
   sfx('click');
   $('svInfo').textContent=store.ok?'Dein Fortschritt wird in diesem Browser automatisch gespeichert. Mit dem Code nimmst du ihn auf ein anderes Gerät oder in eine neue Version des Spiels mit.':
     'Achtung: Dieser Browser speichert hier nichts dauerhaft. Kopiere den Code und lade ihn beim nächsten Mal wieder.';
-  $('svOut').value=savePack();$('svIn').value='';$('gfIn').value='';$('svCopy').textContent='Kopieren';show('svMsg',false);show('save',true);
+  $('svOut').value=savePack();$('svIn').value='';$('svCopy').textContent='Kopieren';show('svMsg',false);show('save',true);
 };
 $('svOut').onclick=()=>$('svOut').select();
 $('svCopy').onclick=()=>{sfx('click');copyText($('svOut').value,$('svCopy'));};
@@ -2535,13 +2546,19 @@ $('svLoad').onclick=()=>{
   m.textContent=ok?'Spielstand geladen.':'Dieser Code ist nicht gültig. Bitte kopiere ihn vollständig.';m.className='note'+(ok?'':' err');
   if(ok){$('svOut').value=savePack();$('svIn').value='';sfx('buy');}else sfx('miss');
 };
+$('svClose').onclick=()=>{sfx('click');show('save',false);};
+function openGift(){
+  sfx('click');$('gfIn').value='';show('gfMsg',false);show('gift',true);
+  setTimeout(()=>{try{$('gfIn').focus();}catch(e){}},50);
+}
+$('bGift').onclick=openGift;
 $('gfGo').onclick=()=>{
-  const r=giftRedeem($('gfIn').value),m=$('svMsg');
-  m.textContent=r.msg;m.className='note'+(r.ok?'':' err');show('svMsg',true);
-  if(r.ok){$('gfIn').value='';$('svOut').value=savePack();sfx('buy');}else sfx('miss');
+  const r=giftRedeem($('gfIn').value),m=$('gfMsg');
+  m.textContent=r.msg;m.className='note'+(r.ok?'':' err');show('gfMsg',true);
+  if(r.ok){$('gfIn').value='';sfx('buy');}else sfx('miss');
 };
 $('gfIn').onkeydown=e=>{if(e.key==='Enter'){$('gfGo').click();e.preventDefault();}};
-$('svClose').onclick=()=>{sfx('click');show('save',false);};
+$('gfClose').onclick=()=>{sfx('click');show('gift',false);};
 $('bGround').onclick=()=>startGame('ground');
 $('bAir').onclick=()=>startGame('air');
 $('bResume').onclick=()=>setPause(false);
