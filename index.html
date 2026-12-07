@@ -293,8 +293,10 @@ button:disabled:active{transform:none}
     <div class="btns"><button class="primary" id="svCopy">Kopieren</button></div>
     <div class="lbl aplbl">Spielstand laden</div>
     <textarea id="svIn" rows="2" placeholder="Spielstand-Code einfügen" spellcheck="false" autocapitalize="characters" autocomplete="off"></textarea>
+    <div class="lbl aplbl">Geschenk-Code</div>
+    <input id="gfIn" type="text" maxlength="10" placeholder="Code eingeben" spellcheck="false" autocapitalize="characters" autocomplete="off" style="width:100%;box-sizing:border-box;margin:0 0 8px;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.35);color:#f3f4f6;font:inherit;letter-spacing:.08em;text-transform:uppercase">
     <p id="svMsg" class="note hidden"></p>
-    <div class="btns"><button id="svLoad">Laden</button><button id="svClose">Schließen</button></div>
+    <div class="btns"><button id="svLoad">Laden</button><button id="gfGo" class="primary">Code einlösen</button><button id="svClose">Schließen</button></div>
   </div>
 </div>
 
@@ -2494,11 +2496,37 @@ function saveLoad(code){
   viewPlane=curPlane;reset('ground',null,viewPlane);buildMenu();
   return true;
 }
+/* Geschenk-Code: Klartext steht nicht in der Datei, nur ein gemischter Fingerabdruck. */
+function giftNorm(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10);}
+function giftFP(s){
+  const t=giftNorm(s);let a=2166136261>>>0,b=0x811c9dc5>>>0;
+  for(let i=0;i<t.length;i++){
+    const c=t.charCodeAt(i);
+    a=Math.imul(a^c,16777619)>>>0;
+    b=(Math.imul(b,33)+c)>>>0;
+    b=(b^(Math.imul(c,0x9e3779b9)>>>0))>>>0;
+  }
+  const c=(a^((b<<16|b>>>16)>>>0))>>>0,d=(b+Math.imul(a,2654435761))>>>0;
+  return [a>>>0,b>>>0,c>>>0,d>>>0];
+}
+function giftOk(s){
+  const x=0xA5C3F19D>>>0,want=[1055691748,986512308,885329131,2208276815].map(v=>(v^x)>>>0),got=giftFP(s);
+  return want.length===got.length&&want.every((v,i)=>v===got[i]);
+}
+function giftRedeem(raw){
+  const t=giftNorm(raw);
+  if(!t)return {ok:false,msg:'Bitte einen Code eingeben.'};
+  if(t.length>10)return {ok:false,msg:'Der Code darf höchstens zehn Zeichen haben.'};
+  if(!giftOk(t))return {ok:false,msg:'Dieser Code ist nicht gültig.'};
+  if(store.get('gift','')==='1')return {ok:false,msg:'Dieser Code wurde hier schon eingelöst.'};
+  money+=1000000;store.set('gift','1');saveEco();buildMenu();
+  return {ok:true,msg:'1.000.000 € gutgeschrieben. Neuer Stand: '+eur(money)};
+}
 $('bSave').onclick=()=>{
   sfx('click');
   $('svInfo').textContent=store.ok?'Dein Fortschritt wird in diesem Browser automatisch gespeichert. Mit dem Code nimmst du ihn auf ein anderes Gerät oder in eine neue Version des Spiels mit.':
     'Achtung: Dieser Browser speichert hier nichts dauerhaft. Kopiere den Code und lade ihn beim nächsten Mal wieder.';
-  $('svOut').value=savePack();$('svIn').value='';$('svCopy').textContent='Kopieren';show('svMsg',false);show('save',true);
+  $('svOut').value=savePack();$('svIn').value='';$('gfIn').value='';$('svCopy').textContent='Kopieren';show('svMsg',false);show('save',true);
 };
 $('svOut').onclick=()=>$('svOut').select();
 $('svCopy').onclick=()=>{sfx('click');copyText($('svOut').value,$('svCopy'));};
@@ -2507,6 +2535,12 @@ $('svLoad').onclick=()=>{
   m.textContent=ok?'Spielstand geladen.':'Dieser Code ist nicht gültig. Bitte kopiere ihn vollständig.';m.className='note'+(ok?'':' err');
   if(ok){$('svOut').value=savePack();$('svIn').value='';sfx('buy');}else sfx('miss');
 };
+$('gfGo').onclick=()=>{
+  const r=giftRedeem($('gfIn').value),m=$('svMsg');
+  m.textContent=r.msg;m.className='note'+(r.ok?'':' err');show('svMsg',true);
+  if(r.ok){$('gfIn').value='';$('svOut').value=savePack();sfx('buy');}else sfx('miss');
+};
+$('gfIn').onkeydown=e=>{if(e.key==='Enter'){$('gfGo').click();e.preventDefault();}};
 $('svClose').onclick=()=>{sfx('click');show('save',false);};
 $('bGround').onclick=()=>startGame('ground');
 $('bAir').onclick=()=>startGame('air');
@@ -2549,7 +2583,7 @@ window.__game={get plane(){return plane;},get state(){return state;},get rings()
   get targets(){return targets;},get PD(){return PD;},get money(){return money;},get VK(){return VK;},
   set assist(v){assist=v;},set state(v){state=v;},act,inp,joy,cam,groundH,terrainH,hitB,step:physStep,tick:gameTick,start:startGame,
   goal:goalPt,audio:audioLevel,sfx,MISSIONS,PLANES,AIRPORTS,apL,apW,rwAt,get DEST(){return DEST;},get AP(){return AP;},get aud(){return aud;},get AC(){return AC;},
-  get MP(){return MP;},NET,RP,netHost,netJoin,netAnswer,mpGo,sdpPack,sdpUnpack,netHostR,netJoinAny,savePack,saveLoad,store};
+  get MP(){return MP;},NET,RP,netHost,netJoin,netAnswer,mpGo,sdpPack,sdpUnpack,netHostR,netJoinAny,savePack,saveLoad,giftRedeem,giftOk,store};
 requestAnimationFrame(frame);
 </script>
 </body>
