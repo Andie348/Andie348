@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="cockpit-cam-v11">
+<meta name="himmels-build" content="combat-v12">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -920,7 +920,43 @@ function updateChunks(px,pz,budget){
 }
 
 /* ---------- Szene-Objekte ---------- */
-const meshPlanes={spatz:buildPlane(),libelle:buildBiplane(),falke:buildRacer(),sturm:buildWarbird(),blitz:buildJet()};
+
+function buildInterceptor(){
+  /* Habicht – schlanker Abfangjäger mit Deltaflügeln */
+  const b=new MB(),G=[.42,.48,.55],B=[.12,.35,.62],O=[.95,.45,.12],N=[.12,.13,.15];
+  b.loft([[-6.4,-.02,.05,.05,N],[-5.2,0,.28,.26,B],[-3.6,.06,.52,.46,G],[-1.6,.1,.7,.55,G],[.6,.08,.78,.52,G],[2.8,.06,.62,.42,G],[4.4,.08,.38,.3,B],[5.1,.1,.14,.16,N]],12);
+  b.loft([[-4.2,.38,.04,.04,C_GLASS],[-3.6,.58,.28,.24,C_GLASS],[-2.6,.7,.34,.32,C_GLASS],[-1.5,.62,.28,.24,C_GLASS],[-.7,.46,.06,.06,C_GLASS]],10);
+  for(const s of [-1,1]){
+    b.wing(s*.5,.02,-3.6,-.4,.12, s*4.8,-.08,1.2,2.4,.06,G);
+    b.wing(s*4.8,-.08,1.2,2.4,.06, s*5.2,-.06,2.0,2.5,.04,O);
+    b.box([s*.95,-.05,-1.4],[.55,.5,1.6],B);
+    b.wing(s*.55,.05,3.4,4.9,.09, s*2.4,.02,4.6,5.2,.05,G);
+    fin(b,.35,2.2,4.6,2.1,4.0,5.0,B,s*.55,s*.4);
+    b.box([s*.38,.08,4.85],[.5,.48,.55],N);
+    gearLeg(b,s*1.15,.2,-.15);
+  }
+  gearLeg(b,0,-3.8,-.4,.24);
+  return b.mesh();
+}
+function buildStrikeJet(){
+  /* Meteor – schwerer Angriffsjet mit Canards und Waffengondeln */
+  const b=new MB(),A=[.28,.36,.32],D=[.18,.22,.2],N=[.1,.11,.12],Y=[.9,.7,.15],R=[.7,.18,.14];
+  b.loft([[-7.6,-.04,.05,.05,N],[-6.2,0,.32,.3,D],[-4.5,.1,.62,.52,A],[-2.2,.14,.9,.62,A],[.4,.12,1.05,.58,A],[3.0,.1,.9,.5,A],[5.0,.12,.7,.42,D],[5.8,.12,.4,.3,N]],12);
+  b.loft([[-5.3,.48,.05,.05,C_GLASS],[-4.6,.7,.32,.28,C_GLASS],[-3.5,.82,.4,.36,C_GLASS],[-2.2,.72,.34,.28,C_GLASS],[-1.2,.52,.08,.08,C_GLASS]],10);
+  for(const s of [-1,1]){
+    b.wing(s*.7,.02,-4.6,-1.2,.12, s*1.4,0,-2.2,-1.2,.08,A); /* Canard */
+    b.wing(s*.9,.02,-2.0,2.6,.24, s*5.2,-.08,1.6,3.2,.08,A);
+    b.box([s*5.3,-.06,2.2],[.14,.14,2.6],Y);
+    b.box([s*2.4,-.35,-.8],[.22,.18,1.8],R); /* Waffengondel */
+    b.wing(s*.9,.08,4.2,5.8,.12, s*2.9,.04,5.4,6.2,.05,D);
+    fin(b,.5,2.8,5.4,2.6,4.8,5.9,D,s*.8,s*.6);
+    b.box([s*.5,.14,5.55],[.7,.6,.75],N);
+    gearLeg(b,s*1.45,.5,-.1);
+  }
+  gearLeg(b,0,-4.6,-.35,.28);
+  return b.mesh();
+}
+const meshPlanes={spatz:buildPlane(),libelle:buildBiplane(),falke:buildRacer(),sturm:buildWarbird(),blitz:buildJet(),habicht:buildInterceptor(),meteor:buildStrikeJet()};
 const meshProp=buildProp(),meshDisc=buildDisc(),meshTorus=buildTorus(0.055),meshSphere=buildSphere();
 const meshClouds=[11,23,37,41,59].map(buildCloud),city=buildCity();
 AIRPORTS.forEach(buildAirport);
@@ -946,7 +982,13 @@ const PLANES=[
    props:[[0,0,-4.55,1.25]],gp:10,gun:1,gx:2.2,snd:'prop',eng:{c:12,b:2,f:150,r:.3,i:10,m:50},ring:1.6,rk:1.15,rt:.85},
   {id:'blitz',name:'Blitz',kind:'Kampfjet',price:6000,desc:'Über 800 km/h, Nachbrenner und Bordkanone. Braucht viel Platz zum Kurven.',st:[5,4,5],
    mass:9000,sw:26,cd0:.02,ki:.11,tstat:58000,pwr:4600000,roll:4,bank:76,gA:5,gP:8,span:4.8,nose:7.2,cam:1.5,eye:[.95,3.6],
-   props:[],burn:[[-.42,.12,5.6],[.42,.12,5.6]],gun:1,gx:.9,ceil:15000,snd:'jet',ring:2.4,rk:1.5,rt:.7}
+   props:[],burn:[[-.42,.12,5.6],[.42,.12,5.6]],gun:1,gx:.9,ceil:15000,snd:'jet',ring:2.4,rk:1.5,rt:.7},
+  {id:'habicht',name:'Habicht',kind:'Abfangjäger',price:4500,desc:'Wendiger Delta-Jäger mit Bordkanone und Raketen – ideal für Luftkämpfe.',st:[4,5,4],
+   mass:7200,sw:22,cd0:.019,ki:.09,tstat:48000,pwr:3800000,roll:4.4,bank:78,gA:5.2,gP:8.5,span:5.0,nose:6.4,cam:1.35,eye:[.95,3.2],
+   props:[],burn:[[-.38,.1,4.9],[.38,.1,4.9]],gun:1,gx:1.1,ceil:14000,snd:'jet',ring:2.0,rk:1.35,rt:.78},
+  {id:'meteor',name:'Meteor',kind:'Angriffsjet',price:7500,desc:'Schwerer Angriffsjet mit Canards – stark bewaffnet für Basen und Bodenziele.',st:[5,3,5],
+   mass:11000,sw:30,cd0:.022,ki:.12,tstat:72000,pwr:5200000,roll:3.6,bank:74,gA:4.8,gP:7.5,span:5.4,nose:7.8,cam:1.6,eye:[1,3.8],
+   props:[],burn:[[-.48,.14,5.7],[.48,.14,5.7]],gun:1,gx:1.4,ceil:13000,snd:'jet',ring:2.6,rk:1.55,rt:.68}
 ];
 /* pts: [x, Höhe über Platz, z, Radius, exakte Höhe] · first: erster Ring · d: Schwierigkeit 0-1 · k: Abstandsfaktor · from/to: Start- und Zielflugplatz */
 const MISSIONS=[
@@ -973,8 +1015,16 @@ const MISSIONS=[
    area:[-2500,2500,-5500,-1200],hint:'gun'},
   {id:'sprint',name:'Tempojagd',desc:'8 weit entfernte Ringe in 2:20 Minuten – das schafft nur der Jet.',pay:2200,need:'blitz',start:'air',type:'rings',n:8,time:140,seed:21,
    d:.15,k:3.4,R:60,turn:.6,first:[0,300,-1500]},
-  {id:'intercept',name:'Abfangjagd',desc:'Hole 4 Zieldrohnen ein und schieße sie ab.',pay:2500,need:'blitz',start:'air',type:'targets',n:4,move:1,time:360,seed:14,
-   area:[-3500,3500,-7500,-2500],hint:'gun'}
+  {id:'intercept',name:'Abfangjagd',desc:'Hole 4 Zieldrohnen ein und schieße sie ab.',pay:2500,need:'blitz',start:'air',type:'targets',n:4,move:1,kind:'drone',time:360,seed:14,
+   area:[-3500,3500,-7500,-2500],hint:'gun'},
+  {id:'dogfight',name:'Luftkampf',desc:'Schieße 5 gegnerische Jäger ab – sie schießen zurück!',pay:3200,need:'gun',start:'air',type:'targets',n:5,kind:'fighter',hp:4,time:420,seed:31,
+   area:[-4200,4200,-8200,-1800],hint:'gun',armor:100},
+  {id:'bases',name:'Basenangriff',desc:'Zerstöre 4 feindliche Basen mit Kanone und Raketen.',pay:3500,need:'gun',start:'air',type:'targets',n:4,kind:'base',hp:8,time:480,seed:44,
+   area:[-5000,5000,-9000,-2000],hint:'base'},
+  {id:'sweep',name:'Luftraum säubern',desc:'Eliminiere 6 feindliche Kampfflugzeuge über dem Ostmeer.',pay:4000,need:'gun',start:'high',type:'targets',n:6,kind:'fighter',hp:5,time:480,seed:52,
+   area:[-6000,6000,-11000,-3500],hint:'gun',armor:110},
+  {id:'strike',name:'Tiefflug-Angriff',desc:'Bombardiere 5 Radarstationen im Tiefflug – Raketen empfohlen.',pay:3800,need:'gun',start:'air',type:'targets',n:5,kind:'base',hp:6,time:420,seed:63,
+   area:[-3800,3800,-7000,-1500],hint:'base'}
 ];
 
 /* ---------- Spielzustand ---------- */
@@ -1062,12 +1112,22 @@ const ffOpt=()=>MP?{k:1.25,rk:1.15,turn:1,rnd:MP.rnd,d:MP.mode==='rennen'?.3:und
 const gunOn=()=>!!PD.gun||!!(MP&&MP.mode==='kampf');
 function makeTargets(D){
   const rnd=mulberry(D.seed||5),a=D.area||[-1400,1400,-3400,-700],cols=[[.9,.2,.2],[.95,.62,.1],[.2,.6,.95],[.9,.3,.8]];
+  const kind=D.kind||(D.move?'drone':'balloon');
   for(let i=0;i<D.n;i++){
     const x=lerp(a[0],a[1],rnd()),z=lerp(a[2],a[3],rnd());
-    const t={p:[x,0,z],r:D.move?16:11,hp:D.move?2:1,c:cols[i%4],dead:false,agl:D.move?350+rnd()*220:110+rnd()*130,
-             cx:x,cz:z,cr:1000+rnd()*1200,a:rnd()*TAU,w:rnd()<.5?-1:1};
-    if(D.move){t.p[0]=t.cx+Math.cos(t.a)*t.cr;t.p[2]=t.cz+Math.sin(t.a)*t.cr;}
-    t.p[1]=Math.max(obstH(t.p[0],t.p[2]),0)+t.agl;targets.push(t);
+    const t={kind,p:[x,0,z],dead:false,cx:x,cz:z,cr:900+rnd()*1400,a:rnd()*TAU,w:rnd()<.5?-1:1,fire:0.6+rnd()*1.4,spd:48+rnd()*36,c:cols[i%4],pl:'blitz'};
+    if(kind==='balloon'){t.r=11;t.hp=1;t.agl=110+rnd()*130;}
+    else if(kind==='drone'||kind==='fighter'){
+      t.r=kind==='fighter'?15:16;t.hp=D.hp||(kind==='fighter'?4:2);
+      t.agl=(kind==='fighter'?260:350)+rnd()*(kind==='fighter'?340:220);
+      t.pl=kind==='fighter'?(rnd()<.5?'habicht':'meteor'):'blitz';
+      t.c=kind==='fighter'?[.72,.18,.16]:[.95,.45,.28];
+      t.p[0]=t.cx+Math.cos(t.a)*t.cr;t.p[2]=t.cz+Math.sin(t.a)*t.cr;
+    }else if(kind==='base'){
+      t.r=32;t.hp=D.hp||7;t.agl=0;t.c=[.55,.22,.16];t.pl=null;
+    }
+    t.p[1]=Math.max(obstH(t.p[0],t.p[2]),0)+(kind==='base'?10:t.agl);
+    targets.push(t);
   }
 }
 /* Setzt das Flugzeug an den Start. Im Mehrspieler-Spiel stehen beide nebeneinander, im Luftkampf fliegen sie aufeinander zu. */
@@ -1106,7 +1166,7 @@ function reset(mode,md,pid){
   spawn(mode);
   const P=plane;
   rings=[];ringN=0;score=0;banked=0;ringCount=0;streak=0;flightT=0;landings=0;particles=[];bestStart=best;targets=[];bullets=[];rockets=[];flares=[];
-  mis=md?{def:md,t:0,prog:0,miss:0,total:0,phase:md.type,done:0,endT:0,ok:false,why:'',bonus:0,td:0,off:0,lq:null,loop:0,lp:0,lt:0,roll:0,rp:0,rs:0,rt:0}:null;
+  mis=md?{def:md,t:0,prog:0,miss:0,total:0,phase:md.type,done:0,endT:0,ok:false,why:'',bonus:0,td:0,off:0,lq:null,loop:0,lp:0,lt:0,roll:0,rp:0,rs:0,rt:0,armor:md.armor|0,hp:md.armor|0}:null;
   let prev={x:P.p[0],y:P.p[1],z:P.p[2]};
   if(MP){const c=apW(A,0,mode==='ground'?GEAR_H:210,mode==='ground'?A.len/2-45:900);prev={x:c[0],y:c[1],z:c[2]};}
   if(!md){
@@ -1244,12 +1304,22 @@ function ringsLeft(){
   if(rings.length)return;
   if(mis.def.land){mis.phase='land';hintMsg='land';hintT=14;toast('Alle Ringe – jetzt landen!');}else misDone();
 }
-function hitTarget(t,ram){
-  if(t.dead)return;t.hp-=ram?9:1;
-  if(t.hp>0){sfx('hit');return;}
-  t.dead=true;mis.prog++;puff(t.p,14,t.c);
-  sfx(mis.def.move?'boom':'pop');toast((mis.def.move?'Drohne ':'Ballon ')+mis.prog+' / '+mis.def.n);
+function targetLabel(t){
+  return t.kind==='fighter'?'Jäger':t.kind==='drone'?'Drohne':t.kind==='base'?'Base':'Ballon';
+}
+function hitTarget(t,dmg){
+  if(t.dead||!mis)return;t.hp-=dmg==null?1:dmg;
+  if(t.hp>0){sfx('hit');toast(targetLabel(t)+' beschädigt ('+Math.max(1,t.hp|0)+')');return;}
+  t.dead=true;mis.prog++;puff(t.p,t.kind==='base'?22:16,t.c||[1,.5,.2]);
+  if(t.kind==='base')puff([t.p[0],t.p[1]+8,t.p[2]],12,[1,.35,.1]);
+  sfx(t.kind==='balloon'?'pop':'boom');toast(targetLabel(t)+' zerstört · '+mis.prog+' / '+mis.def.n);
   if(mis.prog>=mis.def.n)misDone();
+}
+function misArmorHit(d){
+  if(!mis||mis.done||!mis.armor)return;
+  mis.hp=Math.max(0,(mis.hp|0)-d);sfx('hit');puff(plane.p,4,[1,.7,.3]);
+  toast('Treffer! Rumpf '+Math.round(mis.hp)+' %');
+  if(mis.hp<=0)crash('shot');
 }
 function misTick(dt){
   const M=mis,D=M.def,P=plane;
@@ -1259,12 +1329,32 @@ function misTick(dt){
   if(M.phase==='targets'){
     for(const t of targets){
       if(t.dead)continue;
-      if(D.move){
-        t.a+=t.w*95/t.cr*dt;t.p[0]=t.cx+Math.cos(t.a)*t.cr;t.p[2]=t.cz+Math.sin(t.a)*t.cr;
-        t.p[1]+=(Math.max(groundH(t.p[0],t.p[2]),0)+t.agl-t.p[1])*Math.min(1,dt*.6);
+      if(t.kind==='drone'||t.kind==='fighter'||D.move){
+        if(t.kind==='fighter'){
+          /* Jäger: Kreisen und leicht Richtung Spieler ziehen */
+          const to=sub(P.p,t.p),dist=len(to)||1,want=scale(to,1/dist);
+          t.a+=t.w*(70+t.spd*.35)/t.cr*dt;
+          const ox=t.cx+Math.cos(t.a)*t.cr,oz=t.cz+Math.sin(t.a)*t.cr;
+          t.p[0]=lerp(t.p[0],ox+want[0]*Math.min(420,dist*.25),Math.min(1,dt*.55));
+          t.p[2]=lerp(t.p[2],oz+want[2]*Math.min(420,dist*.25),Math.min(1,dt*.55));
+          const tgtY=Math.max(groundH(t.p[0],t.p[2]),0)+t.agl+Math.sin(simT*.7+t.a)*40;
+          t.p[1]+=(tgtY-t.p[1])*Math.min(1,dt*.7);
+          t.fire-=dt;
+          if(t.fire<=0&&dist>120&&dist<1600){
+            const fwd=norm([want[0],clamp(want[1],-.35,.35),want[2]]);
+            if(dot(fwd,norm(sub(P.p,t.p)))>.55){
+              t.fire=.55+Math.random()*.9;
+              const o=add(t.p,scale(fwd,t.r+4)),v=add(scale(fwd,520),scale(P.v,.15));
+              bullets.push({p:o,v,life:0,own:-1,r:1,aid:-3});sfx('gunE');
+            }else t.fire=.2;
+          }
+        }else{
+          t.a+=t.w*95/t.cr*dt;t.p[0]=t.cx+Math.cos(t.a)*t.cr;t.p[2]=t.cz+Math.sin(t.a)*t.cr;
+          t.p[1]+=(Math.max(groundH(t.p[0],t.p[2]),0)+t.agl-t.p[1])*Math.min(1,dt*.6);
+        }
       }
-      if(len(sub(P.p,t.p))<t.r+PD.span)hitTarget(t,1);
-      if(M.done)return;
+      if(len(sub(P.p,t.p))<t.r+PD.span)hitTarget(t,t.kind==='base'?2:9);
+      if(M.done||P.dead)return;
     }
   }else if(M.phase==='alt'){
     M.prog=Math.max(0,Math.round(P.p[1]-GEAR_H));if(M.prog>=D.alt)misDone();
@@ -1314,7 +1404,7 @@ function aimCandidates(live){
     const dist=len(sub(R.p,plane.p)), lead=clamp(dist/620,.05,.45);
     pts.push({p:add(R.p,scale(R.v,lead)), id, soft:1});
   }
-  for(const t of targets){if(!t.dead)pts.push({p:t.p.slice(), id:-1, soft:.85});}
+  for(const t of targets){if(t.dead)continue;const lead=(t.kind==='fighter'||t.kind==='drone')?add(t.p,scale([-Math.sin(t.a)*t.w,0,Math.cos(t.a)*t.w],(t.spd||40)*.2)):t.p.slice();pts.push({p:lead,id:-1,soft:t.kind==='base'?.9:.85});}
   return pts;
 }
 function aimSoft(origin, forward, pts, maxDist, minDot){
@@ -1360,7 +1450,7 @@ function gunTick(dt){
     let v=add(P.v,scale(f,AMMO.rSpeed));
     if(tid>=0){const R=remotes[tid],want=norm(sub(add(R.p,scale(R.v,.25)),P.p)),spd=len(v);v=scale(norm([v[0]/spd*.82+want[0]*.18,v[1]/spd*.82+want[1]*.18,v[2]/spd*.82+want[2]*.18]),spd);}
     rockets.push({p:add(P.p,scale(f,PD.nose+2)),v,life:0,own:NET.seat|0,tid,smoke:0});
-    netSend({k:'rkt',tid});sfx('boom');toast(tid>=0?'Rakete unterwegs':'Rakete abgefeuert');
+    netSend({k:'rkt',tid});sfx('rkt');toast(tid>=0?'Rakete unterwegs':'Rakete abgefeuert');
   }
   if(gunOn()&&act.flr&&P.ammoF>=1&&P.cdF<=0){
     act.flr=false;P.ammoF--;P.cdF=AMMO.fCd;
@@ -1370,7 +1460,7 @@ function gunTick(dt){
       const vv=add(scale(P.v,.55),add(scale(f,-18),scale(r,s*12)));vv[1]+=10;
       flares.push({p:o,v:vv,life:0});
     }
-    netSend({k:'flr'});sfx('pop');
+    netSend({k:'flr'});sfx('flr');
   }
   if(bullets.length>160)bullets.splice(0,bullets.length-160);
   for(const b of bullets){
@@ -1384,7 +1474,10 @@ function gunTick(dt){
       }
     }
     const a=b.p.slice();addS(b.p,b.v,dt);b.life+=dt;
-    if(b.r)continue;
+    if(b.r){
+      if(!plane.dead&&hitSeg(a,b.p,plane.p,11)){b.life=9;misArmorHit(AMMO.gDmg);puff(plane.p,5,[1,.55,.2]);}
+      continue;
+    }
     let hit=false;
     for(const [id,R] of live){
       if(hitSeg(a,b.p,R.p,9)){b.life=9;netSend({k:'h',d:AMMO.gDmg,t:id});sfx('hit');puff(R.p,3,[1,.8,.3]);hit=true;break;}
@@ -1392,7 +1485,7 @@ function gunTick(dt){
     if(hit)continue;
     for(const t of targets){
       if(t.dead)continue;
-      if(hitSeg(a,b.p,t.p,t.r+3)){b.life=9;hitTarget(t);break;}
+      if(hitSeg(a,b.p,t.p,t.r+3)){b.life=9;hitTarget(t,t.kind==='base'?1:1);break;}
     }
   }
   bullets=bullets.filter(b=>b.life<1.5);
@@ -1413,7 +1506,7 @@ function gunTick(dt){
       if(rk.own===id)continue;
       if(len(sub(rk.p,R.p))<14){rk.life=99;netSend({k:'h',d:AMMO.rDmg,t:id});sfx('boom');puff(R.p,18,[1,.55,.2]);break;}
     }
-    for(const t of targets){if(!t.dead&&len(sub(rk.p,t.p))<t.r+6){rk.life=99;hitTarget(t);puff(t.p,12,[1,.6,.2]);break;}}
+    for(const t of targets){if(!t.dead&&len(sub(rk.p,t.p))<t.r+8){rk.life=99;hitTarget(t,t.kind==='base'?5:3);puff(t.p,14,[1,.55,.2]);break;}}
     if(rk.p[1]<groundH(rk.p[0],rk.p[2])+2){rk.life=99;puff(rk.p,10,[1,.5,.2]);}
   }
   rockets=rockets.filter(r=>r.life<AMMO.rLife);
@@ -1632,12 +1725,19 @@ function render(time){
     for(const m of rProp){setObj(m,[1,1,1],0,1);drawMesh(meshProp);}
     remoteDraw.push({D:RD,Mx:RMx,pm:rProp,th:R.thr,p:R.p,mesh:meshPlanes[RD.id]});
   }
-  /* Ballons und Zieldrohnen */
+  /* Ballons, Drohnen, Jäger und Basen */
   if(state!=='menu')for(const t of targets){
     if(t.dead)continue;
-    if(mis&&mis.def.move){
-      const f=[-Math.sin(t.a)*t.w,0,Math.cos(t.a)*t.w];
-      setObj(mBasis(cross(f,[0,1,0]),[0,1,0],scale(f,-1),t.p,1.5),[1,.4,.32],.15,1);drawMesh(meshPlanes.blitz);
+    if(t.kind==='drone'||t.kind==='fighter'){
+      const f=norm([-Math.sin(t.a)*t.w,.05,Math.cos(t.a)*t.w]);
+      const rt=cross(f,[0,1,0]),rr=len(rt)>1e-4?norm(rt):[1,0,0],up=norm(cross(rr,f));
+      const pl=meshPlanes[t.pl]||meshPlanes.blitz,sc=t.kind==='fighter'?1.35:1.5;
+      setObj(mBasis(rr,up,scale(f,-1),t.p,sc),t.c,.12,1);drawMesh(pl);
+    }else if(t.kind==='base'){
+      const gy=Math.max(groundH(t.p[0],t.p[2]),0);
+      setObj(mScale(t.r*1.1,6,t.r*1.1,[t.p[0],gy+3,t.p[2]]),[.35,.36,.38],.05,1);drawMesh(meshSphere);
+      setObj(mScale(t.r*.55,t.r*.9,t.r*.55,[t.p[0],gy+t.r*.55,t.p[2]]),t.c,.1,1);drawMesh(meshSphere);
+      setObj(mScale(4,t.r*1.4,4,[t.p[0],gy+t.r*1.1,t.p[2]]),[.7,.2,.15],.05,1);drawMesh(meshSphere);
     }else{
       setObj(mScale(t.r,t.r*1.15,t.r,t.p),t.c,.3,1);drawMesh(meshSphere);
       setObj(mScale(2,2.4,2,[t.p[0],t.p[1]-t.r*1.15-4,t.p[2]]),[.35,.25,.15],0,1);drawMesh(meshSphere);
@@ -1733,13 +1833,14 @@ function hintText(){
   if(hintMsg==='land')return 'Schub zurücknehmen, flach anfliegen, sanft aufsetzen – dann bremsen bis zum Stillstand';
   if(hintMsg==='toAp')return 'Folge dem Pfeil nach '+DEST.name+' und lande dort auf der Piste';
   if(hintMsg==='gun')return (isTouch?'Kanone / Rakete / Flares':'Linksklick Kanone · Rechtsklick Rakete · Z Flares')+' – leichte Zielhilfe aktiv, Munition am Flugplatz nachladen';
+  if(hintMsg==='base')return (isTouch?'Raketen auf Basen':'Rechtsklick / V Rakete · Kanone für Nachschub')+' – Basen brauchen mehrere Treffer';
   return hintMsg;
 }
 function misProg(){
   const M=mis,D=M.def;
   if(M.phase==='land')return DEST===AIRPORTS[0]?'Auf der Piste landen':'Ziel: '+DEST.name;
   if(D.type==='rings')return 'Ringe '+M.prog+' / '+M.total;
-  if(D.type==='targets')return 'Ziele '+M.prog+' / '+D.n;
+  if(D.type==='targets')return 'Ziele '+M.prog+' / '+D.n+(M.armor?' · Rumpf '+Math.round(M.hp)+' %':'');
   if(D.type==='alt')return M.prog+' / '+D.alt+' m';
   return 'Looping '+(M.loop?'geschafft':'offen')+' · Rolle '+(M.roll?'geschafft':'offen');
 }
@@ -2212,8 +2313,21 @@ function sfx(k,v){
   else if(k==='boom'){burst(t,.07,6000,2000,.55,'highpass',R);burst(t,1.3,1800,70,.8,'lowpass',R,B);tone(110,t,.7,'sine',.4,36,R);}
   else if(k==='hit'){tone(2100,t,.07,'square',.06,1300,R);burst(t,.04,6000,2500,.3,'highpass',R);}
   else if(k==='gun'){
-    burst(t,.028,9000,2200,.55,'highpass',R);burst(t,.07,3800,700,.55,'lowpass',R);burst(t,.12,900,120,.35,'lowpass',R,B);
-    tone(170,t,.05,'sine',.38,48,R);tone(980,t,.018,'square',.05,420);
+    const jet=PD&&PD.snd==='jet';
+    if(jet){
+      burst(t,.018,12000,3200,.62*v,'highpass',R);burst(t,.045,5200,900,.5*v,'bandpass',R,0,4);
+      burst(t,.09,1400,180,.32*v,'lowpass',R,B);tone(240,t,.03,'sawtooth',.22*v,80,R);tone(1900,t,.012,'square',.04*v,900);
+    }else{
+      burst(t,.032,8500,1800,.6*v,'highpass',R);burst(t,.09,2800,420,.65*v,'lowpass',R);burst(t,.16,700,90,.42*v,'lowpass',R,B);
+      tone(95,t,.07,'sine',.45*v,36,R);tone(420,t,.04,'triangle',.18*v,60,R);tone(1100,t,.015,'square',.05*v,500);
+    }
+  }else if(k==='gunE'){
+    burst(t,.02,7000,1800,.28,'highpass',R);burst(t,.05,2400,500,.22,'lowpass',R);tone(160,t,.03,'sine',.12,50,R);
+  }else if(k==='rkt'){
+    burst(t,.06,5000,900,.45,'highpass',R);burst(t,.55,900,120,.55,'lowpass',R,B);tone(140,t,.35,'sawtooth',.22,40,R);
+    tone(70,t,.5,'sine',.3,28,R);burst(t+.05,.4,1600,200,.25,'bandpass',R);
+  }else if(k==='flr'){
+    burst(t,.04,9000,2500,.4,'highpass',R);tone(880,t,.08,'triangle',.18);burst(t,.25,2000,400,.2,'bandpass',R);
   }
   else if(k==='win'){[523,659,784,1047].forEach((f,i)=>tone(f,t+i*.13,i===3?.7:.2,tr,.28));tone(1568,t+.52,.6,tr,.14);}
   else if(k==='fail'){[330,247,196].forEach((f,i)=>tone(f,t+i*.2,.35,'sawtooth',.13));}
@@ -2836,7 +2950,7 @@ function buildMenu(){
   MISSIONS.forEach((m,i)=>{
     const ok=canFly(m),dn=doneM.includes(m.id),b=mk('button','mcard');b.disabled=!ok;
     b.append(mk('b','',(i+1)+'. '+m.name),mk('span','',m.desc),mk('em',dn?'done':'',
-      !ok?(m.need==='gun'?'Benötigt ein Flugzeug mit Bordkanone':'Benötigt den Kampfjet Blitz'):dn?'Erledigt · erneut '+eur(m.pay*.3):'Prämie '+eur(m.pay)));
+      !ok?(m.need==='gun'?'Benötigt ein bewaffnetes Kampfflugzeug':('Benötigt '+((planeDef(m.need)||{}).name||m.need))):dn?'Erledigt · erneut '+eur(m.pay*.3):'Prämie '+eur(m.pay)));
     b.onclick=()=>startGame(m.start,m);L.append(b);
   });
   const AL=$('apList');AL.textContent='';
@@ -2904,7 +3018,7 @@ function toMenu(){
 function gameOver(){
   state='over';
   const P=plane,M=mis,st=[],isNew=!M&&score>bestStart&&score>0;
-  const crashT=P.cause==='water'?'Platsch – im Wasser gelandet!':P.cause==='building'?'Ins Gebäude gekracht!':'Abgestürzt!';
+  const crashT=P.cause==='water'?'Platsch – im Wasser gelandet!':P.cause==='building'?'Ins Gebäude gekracht!':P.cause==='shot'?'Abgeschossen!':'Abgestürzt!';
   let earn=0,title=crashT,text,tag='Flug beendet';nextMis=null;
   if(M){
     const D=M.def;tag='Mission · '+D.name;
