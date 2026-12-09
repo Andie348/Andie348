@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="dogfight-aim-v14">
+<meta name="himmels-build" content="orbit-bots-v15">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1337,32 +1337,34 @@ function misTick(dt){
       if(t.dead)continue;
       if(t.kind==='drone'||t.kind==='fighter'||D.move){
         if(t.kind==='fighter'){
-          /* Jäger: Kreisen, Nase zeigt Flugrichtung – schießen nur geradeaus wie im echten Dogfight */
+          /* Jäger manövrieren Richtung Spieler, schießen aber nur geradeaus aus der Nase */
           const to=sub(P.p,t.p),dist=len(to)||1,want=scale(to,1/dist);
-          t.a+=t.w*(70+t.spd*.35)/t.cr*dt;
-          const ox=t.cx+Math.cos(t.a)*t.cr,oz=t.cz+Math.sin(t.a)*t.cr;
-          t.p[0]=lerp(t.p[0],ox+want[0]*Math.min(420,dist*.25),Math.min(1,dt*.55));
-          t.p[2]=lerp(t.p[2],oz+want[2]*Math.min(420,dist*.25),Math.min(1,dt*.55));
-          const tgtY=Math.max(groundH(t.p[0],t.p[2]),0)+t.agl+Math.sin(simT*.7+t.a)*40;
-          t.p[1]+=(tgtY-t.p[1])*Math.min(1,dt*.7);
-          /* Nase = Bahntangente (geradeaus), nicht auf den Spieler zielen */
-          const nose=norm([-Math.sin(t.a)*t.w, clamp((tgtY-t.p[1])*.015,-.22,.22), Math.cos(t.a)*t.w]);
+          if(t.hdg==null)t.hdg=Math.atan2(-Math.sin(t.a)*t.w,Math.cos(t.a)*t.w);
+          const aimH=Math.atan2(want[0],want[2]);
+          let dH=((aimH-t.hdg+Math.PI*3)%(Math.PI*2))-Math.PI;
+          const turn=(dist<1800?1.55:0.7)*dt; /* aktiv einsteuern zum Gegenkurs */
+          t.hdg+=clamp(dH,-turn,turn);
+          const sp=(t.spd||55)*dt;
+          t.p[0]+=Math.sin(t.hdg)*sp;t.p[2]+=Math.cos(t.hdg)*sp;
+          const tgtY=Math.max(groundH(t.p[0],t.p[2]),0)+t.agl+Math.sin(simT*.7+t.a)*35;
+          t.p[1]+=(tgtY-t.p[1])*Math.min(1,dt*.85);
+          t.a+=t.w*dt*.4;
+          const pitch=clamp(want[1]*0.45+(tgtY-t.p[1])*.01,-.28,.28);
+          const nose=norm([Math.sin(t.hdg),pitch,Math.cos(t.hdg)]);
           t.nose=nose;
           t.fire-=dt;
-          if(t.fire<=0&&dist>160&&dist<1400){
-            const align=dot(nose,want); /* Spieler muss vor der Nase liegen */
-            if(align>.91){
-              t.fire=.7+Math.random()*1.1;
-              /* oft bewusst daneben: Spread + gelegentlich gar nicht schießen */
-              if(Math.random()<.28){/* Feuerpause / verfehlt die Gelegenheit */}
-              else{
-                const spr=.045+(1-align)*0.35+Math.random()*.04;
-                const rx=(Math.random()-.5)*spr,ry=(Math.random()-.5)*spr*.7,rz=(Math.random()-.5)*spr;
+          if(t.fire<=0&&dist>140&&dist<1700){
+            const align=dot(nose,want);
+            if(align>.78){
+              t.fire=.22+Math.random()*.35; /* kurze Salven */
+              if(Math.random()>.18){
+                const spr=.055+(1-align)*0.4+Math.random()*.05;
+                const rx=(Math.random()-.5)*spr,ry=(Math.random()-.5)*spr*.8,rz=(Math.random()-.5)*spr;
                 const dir=norm([nose[0]+rx,nose[1]+ry,nose[2]+rz]);
-                const o=add(t.p,scale(dir,t.r+4)),v=scale(dir,480+Math.random()*40);
+                const o=add(t.p,scale(dir,t.r+4)),v=scale(dir,500+Math.random()*50);
                 bullets.push({p:o,v,life:0,own:-1,r:1,aid:-3});sfx('gunE');
               }
-            }else t.fire=.15+Math.random()*.25;
+            }else t.fire=.12+Math.random()*.2;
           }
         }else{
           t.a+=t.w*95/t.cr*dt;t.p[0]=t.cx+Math.cos(t.a)*t.cr;t.p[2]=t.cz+Math.sin(t.a)*t.cr;
@@ -1632,14 +1634,12 @@ function updateCam(dt,time){
     cam.eye=add(add(P.p,scale(up,PD.eye[0])),scale(fwd,PD.eye[1]));cam.tgt=add(cam.eye,scale(fwd,100));cam.up=up;
     cam.fov=(68+6*clamp(P.spd/(90*VK),0,1))*DEG;
   }else if(camMode===3){
-    /* Rundum-Sicht: freie Orbit-Kamera um das Flugzeug (Maus ziehen / Shift+Bewegen) */
+    /* Rundum-Sicht: Welt-Orbit (nicht flugzeugfest) – Ziehen fühlt sich natürlich an */
     const cy=Math.cos(orbit.pit),sy=Math.sin(orbit.pit),ch=Math.cos(orbit.yaw),sh=Math.sin(orbit.yaw);
-    const local=[sh*cy,sy,-ch*cy];
-    const world=norm(add(add(scale(right,local[0]),scale(up,local[1])),scale(fwd,local[2])));
     const dist=orbit.dist*cs;
-    cam.eye=add(P.p,scale(world,dist));
-    cam.tgt=add(P.p,scale(up,1.2));
-    cam.up=norm(mix3(up,[0,1,0],.35));
+    cam.eye=[P.p[0]+sh*cy*dist,P.p[1]+sy*dist+1.2,P.p[2]+ch*cy*dist];
+    cam.tgt=[P.p[0],P.p[1]+1.2,P.p[2]];
+    cam.up=[0,1,0];
     cam.dir=norm(sub(cam.tgt,cam.eye));
     cam.fov=(58+6*clamp(P.spd/(90*VK),0,1))*DEG;
   }else{
@@ -2471,7 +2471,8 @@ function cycleCam(){
 function orbitLook(dx,dy){
   if(camMode!==3||state!=='play'||plane.dead)return;
   const sens=isTouch?0.009:0.0075;
-  orbit.yaw+=dx*sens;orbit.pit=clamp(orbit.pit-dy*sens*0.85,-1.25,1.35);
+  /* Vorzeichen korrigiert: Ziehen nach rechts/oben bewegt die Ansicht erwartungsgemäß */
+  orbit.yaw-=dx*sens;orbit.pit=clamp(orbit.pit+dy*sens*0.85,-1.2,1.35);
 }
 function syncLookPad(){
   const look=$('tLook');if(!look)return;
