@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="orbit-bots-v15">
+<meta name="himmels-build" content="gun-sfx-v16">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1049,7 +1049,7 @@ const fmtT=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%
 let plane,rings=[],ringN=0,score=0,ringCount=0,streak=0,flightT=0,landings=0,camMode=0,simT=0,startMode='ground';
 const orbit={yaw:Math.PI,pit:.32,dist:22};let lookDrag=false,lookLX=0,lookLY=0;
 let particles=[],hintT=0,hintMsg='',bestStart=0,mis=null,targets=[],bullets=[],rockets=[],flares=[],asst=true,banked=0;
-const MAXP=8, AMMO={g:240,r:6,f:8, gRate:.09,gCd:.55,rCd:2.6,fCd:.85, gDmg:8,rDmg:42, rSpeed:280,rLife:7};
+const MAXP=8, AMMO={g:240,r:6,f:8, gRate:.11,gCd:.55,rCd:2.6,fCd:.85, gDmg:8,rDmg:42, rSpeed:280,rLife:7};
 const remotes={};
 function remGet(id){
   return remotes[id]||(remotes[id]={on:false,seen:false,p:[0,0,0],q:[0,0,0,1],v:[0,0,0],tp:[0,0,0],tq:[0,0,0,1],thr:0,fl:0,aux:0,prop:0,last:-9,ft:0,gs:1,name:'Pilot',pl:'spatz'});
@@ -2308,9 +2308,28 @@ function tone(f,t0,dur,type,vol,f2,bus){
 }
 function burst(t0,dur,f0,f1,vol,type,bus,buf,q){
   const s=AC.createBufferSource();s.buffer=buf||aud.wn;const f=AC.createBiquadFilter();f.type=type||'lowpass';if(q)f.Q.value=q;
-  f.frequency.setValueAtTime(f0,t0);f.frequency.exponentialRampToValueAtTime(f1,t0+dur);
-  const g=AC.createGain();g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.001,t0+dur);
+  f.frequency.setValueAtTime(f0,t0);f.frequency.exponentialRampToValueAtTime(Math.max(40,f1),t0+dur);
+  const g=AC.createGain();g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(vol,t0+.002);
+  g.gain.exponentialRampToValueAtTime(.001,t0+dur);
   s.connect(f);f.connect(g);g.connect(bus||aud.fx);s.start(t0,Math.random()*2);s.stop(t0+dur+.05);
+}
+/* Bordkanone: dumpfer Mündungsknall + Riss + kurzer Nachhall – kein Popcorn-Klick */
+function gunShot(t0,v,kind){
+  const R=aud.fxR,B=aud.bn,rn=Math.random,j=kind==='jet',e=kind==='enemy';
+  const loud=v*(e?.42:1), jit=(rn()-.5);
+  /* 1) Mündungsknall / Druckwelle (Bass) */
+  burst(t0,j?.11:.16,420+jit*40,55,.55*loud,'lowpass',R,B);
+  tone(j?70:48,t0,j?.09:.14,'sine',.55*loud,28,R);
+  /* 2) scharfer Riss (kein Ultrahoch-Click) */
+  burst(t0,.028,3200+jit*400,900,.48*loud,'bandpass',R,0,1.2);
+  burst(t0,.055,1800+jit*200,380,.38*loud,'bandpass',R,0,0.9);
+  /* 3) mechanischer Körper / Hülsenklang */
+  if(!e){
+    burst(t0+.01,j?.08:.12,900,180,.22*loud,'lowpass',R);
+    tone(j?180:110,t0+.004,.05,'triangle',.12*loud,55,R);
+  }
+  /* 4) kurzer Hall-Schweif */
+  burst(t0+.02,j?.14:.22,700,120,.14*loud,'lowpass',R,B);
 }
 function sfx(k,v){
   if(!aud)return;const t=AC.currentTime,tr='triangle',R=aud.fxR,B=aud.bn,rn=Math.random;v=v||1;
@@ -2328,19 +2347,10 @@ function sfx(k,v){
   }else if(k==='splash'){burst(t,.12,5000,1500,.6,'highpass',R);burst(t,1.7,2800,350,.8,'bandpass',R);burst(t,1,500,60,1,'lowpass',R,B);}
   else if(k==='pop'){burst(t,.035,7000,2500,.6,'highpass',R);tone(320,t,.09,'sine',.35,90,R);burst(t+.02,.25,1800,500,.18,'bandpass',R);}
   else if(k==='boom'){burst(t,.07,6000,2000,.55,'highpass',R);burst(t,1.3,1800,70,.8,'lowpass',R,B);tone(110,t,.7,'sine',.4,36,R);}
-  else if(k==='hit'){tone(2100,t,.07,'square',.06,1300,R);burst(t,.04,6000,2500,.3,'highpass',R);}
-  else if(k==='gun'){
-    const jet=PD&&PD.snd==='jet';
-    if(jet){
-      burst(t,.018,12000,3200,.62*v,'highpass',R);burst(t,.045,5200,900,.5*v,'bandpass',R,0,4);
-      burst(t,.09,1400,180,.32*v,'lowpass',R,B);tone(240,t,.03,'sawtooth',.22*v,80,R);tone(1900,t,.012,'square',.04*v,900);
-    }else{
-      burst(t,.032,8500,1800,.6*v,'highpass',R);burst(t,.09,2800,420,.65*v,'lowpass',R);burst(t,.16,700,90,.42*v,'lowpass',R,B);
-      tone(95,t,.07,'sine',.45*v,36,R);tone(420,t,.04,'triangle',.18*v,60,R);tone(1100,t,.015,'square',.05*v,500);
-    }
-  }else if(k==='gunE'){
-    burst(t,.02,7000,1800,.28,'highpass',R);burst(t,.05,2400,500,.22,'lowpass',R);tone(160,t,.03,'sine',.12,50,R);
-  }else if(k==='rkt'){
+  else if(k==='hit'){burst(t,.05,2400,400,.28*v,'bandpass',R,0,1.4);burst(t,.08,900,120,.22*v,'lowpass',R,B);tone(140,t,.06,'sine',.1*v,60,R);}
+  else if(k==='gun'){gunShot(t,v,PD&&PD.snd==='jet'?'jet':'prop');}
+  else if(k==='gunE'){gunShot(t,v,'enemy');}
+  else if(k==='rkt'){
     burst(t,.06,5000,900,.45,'highpass',R);burst(t,.55,900,120,.55,'lowpass',R,B);tone(140,t,.35,'sawtooth',.22,40,R);
     tone(70,t,.5,'sine',.3,28,R);burst(t+.05,.4,1600,200,.25,'bandpass',R);
   }else if(k==='flr'){
