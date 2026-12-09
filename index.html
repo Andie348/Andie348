@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="mp8-weapons-v9">
+<meta name="himmels-build" content="aimassist-v10">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1289,30 +1289,59 @@ function hitSeg(a,b,c,rad){
   const d=sub(b,a),m=sub(c,a),s=clamp(dot(m,d)/(dot(d,d)||1),0,1),x=[m[0]-d[0]*s,m[1]-d[1]*s,m[2]-d[2]*s];
   return dot(x,x)<rad*rad;
 }
+/* Leichte Zielhilfe: nur im engen Sichtkegel, mit Vorhalt – kein starkes Auto-Aim */
+function aimCandidates(live){
+  const pts=[];
+  for(const [id,R] of live){
+    const dist=len(sub(R.p,plane.p)), lead=clamp(dist/620,.05,.45);
+    pts.push({p:add(R.p,scale(R.v,lead)), id, soft:1});
+  }
+  for(const t of targets){if(!t.dead)pts.push({p:t.p.slice(), id:-1, soft:.85});}
+  return pts;
+}
+function aimSoft(origin, forward, pts, maxDist, minDot){
+  let best=null,score=minDot;
+  for(const c of pts){
+    const d=len(sub(c.p,origin));if(d<12||d>maxDist)continue;
+    const to=norm(sub(c.p,origin)), dp=dot(forward,to)*(c.soft||1);
+    if(dp>score){score=dp;best={p:c.p,id:c.id,dot:dp,d};}
+  }
+  return best;
+}
 function gunTick(dt){
   const P=plane;if(!P||P.dead)return;
   weapRearm(dt);
   P.cdG=Math.max(0,P.cdG-dt);P.cdR=Math.max(0,P.cdR-dt);P.cdF=Math.max(0,P.cdF-dt);
   P.heat=Math.max(0,P.heat-dt*18);
-  const live=foesLive(), canGun=gunOn()&&P.ammoG>0&&P.cdG<=0&&P.heat<100;
+  const live=foesLive(), canGun=gunOn()&&P.ammoG>0&&P.cdG<=0&&P.heat<100, cands=aimCandidates(live);
   if(canGun&&act.fire){
     P.fireT-=dt;
     while(P.fireT<=0&&P.ammoG>0&&P.heat<100){
       P.fireT+=AMMO.gRate;P.gs=-P.gs;P.ammoG--;P.heat+=3.2;
       if(P.heat>=100){P.cdG=AMMO.gCd;P.heat=100;toast('Kanone überhitzt');}
       const f=qRot(P.q,[0,0,-1]),r=qRot(P.q,[1,0,0]),u=qRot(P.q,[0,1,0]);
-      const o=add(add(P.p,scale(f,PD.nose*.6)),scale(r,P.gs*(PD.gx||1.3))),v=add(P.v,scale(f,620));
+      const o=add(add(P.p,scale(f,PD.nose*.6)),scale(r,P.gs*(PD.gx||1.3)));
+      let v=add(P.v,scale(f,620));
       addS(v,r,(Math.random()-.5)*5);addS(v,u,(Math.random()-.5)*5);
-      bullets.push({p:o,v,life:0,own:NET.seat|0});sfx('gun');
+      const soft=aimSoft(P.p,f,cands,1700,.86);
+      if(soft){
+        const pull=clamp((soft.dot-.86)/.14,0,1), want=norm(sub(soft.p,o)), spd=len(v);
+        const blend=.06+.1*pull; /* leicht: max ~16 % Richtungsmischung */
+        v=scale(norm([v[0]/spd*(1-blend)+want[0]*blend,v[1]/spd*(1-blend)+want[1]*blend,v[2]/spd*(1-blend)+want[2]*blend]),spd);
+      }
+      bullets.push({p:o,v,life:0,own:NET.seat|0,aid:soft?soft.id:-2});sfx('gun');
     }
   }else P.fireT=Math.max(0,P.fireT-dt);
   if(gunOn()&&act.rkt&&P.ammoR>=1&&P.cdR<=0){
     act.rkt=false;P.ammoR--;P.cdR=AMMO.rCd;
-    const f=qRot(P.q,[0,0,-1]);let tid=-1,best=-.2;
+    const f=qRot(P.q,[0,0,-1]);let tid=-1,best=.28;
     for(const [id,R] of live){
-      const to=norm(sub(R.p,P.p)),d=dot(f,to);if(d>best&&d>.35&&len(sub(R.p,P.p))<3200){best=d;tid=id;}
+      const to=norm(sub(R.p,P.p)),d=dot(f,to);if(d>best&&len(sub(R.p,P.p))<3400){best=d;tid=id;}
     }
-    rockets.push({p:add(P.p,scale(f,PD.nose+2)),v:add(P.v,scale(f,AMMO.rSpeed)),life:0,own:NET.seat|0,tid,smoke:0});
+    /* Leichte Starthilfe der Rakete Richtung Ziel */
+    let v=add(P.v,scale(f,AMMO.rSpeed));
+    if(tid>=0){const R=remotes[tid],want=norm(sub(add(R.p,scale(R.v,.25)),P.p)),spd=len(v);v=scale(norm([v[0]/spd*.82+want[0]*.18,v[1]/spd*.82+want[1]*.18,v[2]/spd*.82+want[2]*.18]),spd);}
+    rockets.push({p:add(P.p,scale(f,PD.nose+2)),v,life:0,own:NET.seat|0,tid,smoke:0});
     netSend({k:'rkt',tid});sfx('boom');toast(tid>=0?'Rakete unterwegs':'Rakete abgefeuert');
   }
   if(gunOn()&&act.flr&&P.ammoF>=1&&P.cdF<=0){
@@ -1327,6 +1356,15 @@ function gunTick(dt){
   }
   if(bullets.length>160)bullets.splice(0,bullets.length-160);
   for(const b of bullets){
+    if(!b.r&&b.life<.7&&(b.own|0)===(NET.seat|0)){
+      let aim=null;
+      if(b.aid>=0){const R=remotes[b.aid];if(R&&R.on&&!(R.fl&9))aim=add(R.p,scale(R.v,.12));}
+      if(!aim){const soft=aimSoft(b.p,norm(b.v),cands,900,.92);if(soft)aim=soft.p;}
+      if(aim){
+        const cur=norm(b.v),want=norm(sub(aim,b.p)),spd=len(b.v),k=.55*dt;
+        if(dot(cur,want)>.78)b.v=scale(norm([cur[0]+want[0]*k,cur[1]+want[1]*k,cur[2]+want[2]*k]),spd);
+      }
+    }
     const a=b.p.slice();addS(b.p,b.v,dt);b.life+=dt;
     if(b.r)continue;
     let hit=false;
@@ -1666,7 +1704,7 @@ function hintText(){
   if(hintMsg==='landed')return 'Stark! Gib wieder Schub, um weiterzufliegen';
   if(hintMsg==='land')return 'Schub zurücknehmen, flach anfliegen, sanft aufsetzen – dann bremsen bis zum Stillstand';
   if(hintMsg==='toAp')return 'Folge dem Pfeil nach '+DEST.name+' und lande dort auf der Piste';
-  if(hintMsg==='gun')return (isTouch?'Kanone / Rakete / Flares':'Linksklick Kanone · Rechtsklick Rakete · Z Flares')+' – Munition am Flugplatz nachladen';
+  if(hintMsg==='gun')return (isTouch?'Kanone / Rakete / Flares':'Linksklick Kanone · Rechtsklick Rakete · Z Flares')+' – leichte Zielhilfe aktiv, Munition am Flugplatz nachladen';
   return hintMsg;
 }
 function misProg(){
