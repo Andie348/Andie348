@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="combat-v12">
+<meta name="himmels-build" content="quiet-orbit-v13">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -115,6 +115,11 @@ button.optb{padding:9px 14px;font-size:12px;border-radius:12px}
 #tBrake{right:100px;bottom:22px;border-color:rgba(251,191,36,.55)}
 #tCam{right:100px;bottom:74px;border-color:rgba(56,189,248,.55)}
 #tPause{right:14px;top:14px;min-width:48px;border-radius:12px}
+#tLook{right:18%;top:18%;width:42%;height:42%;border-radius:24px;border:1px dashed rgba(56,189,248,.35);
+  background:rgba(8,12,22,.12);display:flex;align-items:flex-start;justify-content:flex-end;padding:10px 12px;
+  box-shadow:inset 0 0 40px rgba(56,189,248,.06)}
+#tLook span{font:800 10px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;color:rgba(56,189,248,.7);pointer-events:none}
+body:not(.touch) #tLook{display:none!important}
 #joy{border:2px solid rgba(56,189,248,.35);box-shadow:inset 0 0 24px rgba(56,189,248,.12),0 8px 24px rgba(0,0,0,.35)}
 #tthr{border:2px solid rgba(251,191,36,.35);box-shadow:inset 0 0 18px rgba(251,191,36,.1)}
 body.touch #pInst{left:auto;right:70px;top:14px;bottom:auto;padding:8px 10px;gap:4px 12px}
@@ -227,6 +232,7 @@ body.touch #ammoHud{left:14px;top:100px;font-size:10px}
   <div id="touch" class="hidden">
     <div id="joy"><i></i></div>
     <div id="tthr"><i></i><span>SCHUB</span></div>
+    <div id="tLook" class="hidden"><span>LOOK</span></div>
     <button id="tBrake">Bremse</button>
     <button id="tCam">Kamera</button>
     <button id="tFire" class="hidden">Kanone</button>
@@ -2038,7 +2044,7 @@ function drawHud(){
   hctx.fillStyle='#22d3ee';hctx.beginPath();hctx.moveTo(cx,cy+ch+1);hctx.lineTo(cx-6,cy+ch+9);hctx.lineTo(cx+6,cy+ch+9);hctx.closePath();hctx.fill();
   hctx.fillStyle='#f8fafc';hctx.font='700 12px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
   hctx.fillText(String(Math.round(P.hdg)%360).padStart(3,'0')+'°',cx,cy+ch+10);
-  if(camMode===3){hctx.fillStyle='#38bdf8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.fillText('RUNDUM · ziehen zum Schauen · Rad zum Zoomen',cx,cy+ch+24);}
+  if(camMode===3){hctx.fillStyle='#38bdf8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.fillText(isTouch?'RUNDUM · LOOK-Feld ziehen':'RUNDUM · mit Maus ziehen · Rad zoomen',cx,cy+ch+24);}
 
   /* Markierungen der übrigen Ziele */
   hctx.strokeStyle='rgba(251,191,36,.75)';hctx.lineWidth=1.5;
@@ -2261,18 +2267,19 @@ function audioUpdate(){
     T(aud.prG.gain,lv*(.18+.42*Math.pow(k,2.2))*(.25+.75*N),.08);
     T(aud.hsG.gain,lv*(.02+.05*k*k)*N,.1);
   }else{T(aud.exG.gain,0);T(aud.prG.gain,0);T(aud.hsG.gain,0);}
-  const J=jet?lv:0,ab=smooth(.72,1,N),n2=N*N,wf=1650+4200*N+P.spd*1.2;
+  /* Jet-Motor deutlich leiser als bisher (vor allem Kern/Fan/Nachbrenner) */
+  const J=jet?lv*.34:0,ab=smooth(.72,1,N),n2=N*N,wf=1650+4200*N+P.spd*1.2;
   if(aud.jc){
     const jr=.55+.9*N+.15*clamp(P.spd/(220*VK),0,.4);
     T(aud.jc.playbackRate,jr,.1);T(aud.jcLP.frequency,(500+2800*N)*(ck?.55:1),.1);
-    T(aud.jcG.gain,J*(.08+.32*N+.2*n2)*(ck?1.15:1),.12);
+    T(aud.jcG.gain,J*(.04+.14*N+.08*n2)*(ck?1.1:1),.12);
   }else T(aud.jcG.gain,0,.1);
-  T(aud.jLP.frequency,(700+4800*N)*(ck?.55:1),.1);T(aud.jG.gain,J*(.04+.55*n2+.25*ab),.12);T(aud.jM.gain,J*(.12+.35*n2),.12);
-  T(aud.fanBP.frequency,1800+4200*N,.1);T(aud.fanG.gain,J*(.03+.14*N+.1*clamp(P.spd/(180*VK),0,1)),.12);
-  T(aud.rG.gain,J*(.12+.35*N+.55*ab),.12);T(aud.cM.gain,J*(.15*N+.95*ab),.1);
-  T(aud.abG.gain,J*ab*(.35+.55*N),.1);
+  T(aud.jLP.frequency,(700+4800*N)*(ck?.55:1),.1);T(aud.jG.gain,J*(.02+.22*n2+.1*ab),.12);T(aud.jM.gain,J*(.05+.14*n2),.12);
+  T(aud.fanBP.frequency,1800+4200*N,.1);T(aud.fanG.gain,J*(.015+.06*N+.04*clamp(P.spd/(180*VK),0,1)),.12);
+  T(aud.rG.gain,J*(.05+.14*N+.22*ab),.12);T(aud.cM.gain,J*(.06*N+.35*ab),.1);
+  T(aud.abG.gain,J*ab*(.14+.22*N),.1);
   T(aud.wh1.frequency,wf,.06);T(aud.wh2.frequency,wf*1.32,.06);T(aud.wh3.frequency,wf*1.95,.06);
-  T(aud.whB.frequency,wf,.06);T(aud.whG.gain,J*(.008+.028*N+.02*n2)*(ck?1.4:1),.12);
+  T(aud.whB.frequency,wf,.06);T(aud.whG.gain,J*(.004+.012*N+.008*n2)*(ck?1.2:1),.12);
   const q=play?clamp(P.spd/(55+75*VK),0,1.3):0,wv=q*q*(ck?.3:.22);
   T(aud.wG.gain,wv,.15);T(aud.wM.gain,wv*.6,.15);T(aud.wBP.frequency,320+P.spd*5,.2);
   T(aud.bfG.gain,q*q*.25+(play&&inp.brake&&!P.onGround?q*.8:0),.12);
@@ -2362,7 +2369,11 @@ function actOf(e){
 const codeAct={};
 const firePtr=new Set();
 const typing=e=>e.target&&(e.target.tagName==='TEXTAREA'||e.target.type==='text');
-const fireBlock=el=>el&&el.closest&&el.closest('button,input,textarea,select,a,label,#menu,#pause,#over,#save,#gift,#touch,.tabs,.card');
+const fireBlock=el=>{
+  if(!el||!el.closest)return false;
+  if(el.closest('#tLook'))return false; /* LOOK-Feld darf die Rundum-Kamera bedienen */
+  return !!el.closest('button,input,textarea,select,a,label,#menu,#pause,#over,#save,#gift,#joy,#tthr,#touch button,.tabs,.card');
+};
 addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||typing(e))return;
   const a=actOf(e);
@@ -2377,29 +2388,48 @@ addEventListener('keyup',e=>{
   const a=codeAct[e.code];if(!a)return;delete codeAct[e.code];
   if(a==='fire'&&firePtr.size)return;act[a]=false;
 });
-/* Kanone: Linksklick · Rakete: Rechtsklick · Rundum: Mittelklick/Shift+Ziehen */
+/* Kanone: Linksklick · Rakete: Rechtsklick · Rundum: Ziehen (Maus/Touch/LOOK-Feld) */
+let lookPtr=-1;
+function beginLook(e){
+  if(camMode!==3||state!=='play'||plane.dead)return false;
+  lookDrag=true;lookPtr=e.pointerId;lookLX=e.clientX;lookLY=e.clientY;
+  try{e.currentTarget&&e.currentTarget.setPointerCapture&&e.currentTarget.setPointerCapture(e.pointerId);}catch(_){}
+  try{e.target&&e.target.setPointerCapture&&e.target.setPointerCapture(e.pointerId);}catch(_){}
+  return true;
+}
 addEventListener('pointerdown',e=>{
   if(state!=='play'||plane.dead||fireBlock(e.target))return;
+  const lookEl=e.target&&e.target.closest&&e.target.closest('#tLook');
+  if(lookEl){beginLook(e);e.preventDefault();return;}
   if(e.pointerType!=='touch'){
     if(e.button===0&&!e.shiftKey&&camMode!==3){firePtr.add(e.pointerId);act.fire=true;if(gunOn())e.preventDefault();}
-    else if(e.button===0&&(e.shiftKey||camMode===3)){lookDrag=true;lookLX=e.clientX;lookLY=e.clientY;e.preventDefault();}
-    else if(e.button===1||(e.button===0&&camMode===3&&e.altKey)){lookDrag=true;lookLX=e.clientX;lookLY=e.clientY;e.preventDefault();}
-    else if(e.button===2){act.rkt=true;if(gunOn())e.preventDefault();}
-  }else if(camMode===3&&!e.target.closest('#touch>*')){lookDrag=true;lookLX=e.clientX;lookLY=e.clientY;}
+    else if(e.button===0&&(e.shiftKey||camMode===3)){beginLook(e);e.preventDefault();}
+    else if(e.button===1){beginLook(e);e.preventDefault();}
+    else if(e.button===2){
+      if(camMode===3){beginLook(e);e.preventDefault();}
+      else{act.rkt=true;if(gunOn())e.preventDefault();}
+    }
+  }else if(camMode===3){
+    /* Touch: leere Fläche oder LOOK-Pad – nicht Joystick/Schub/Knöpfe */
+    const ui=e.target.closest&&e.target.closest('#joy,#tthr,#tBrake,#tCam,#tFire,#tRkt,#tFlr,#tPause,button');
+    if(!ui){beginLook(e);e.preventDefault();}
+  }
 });
 addEventListener('pointermove',e=>{
-  if(!lookDrag)return;
-  orbitLook(e.clientX-lookLX,e.clientY-lookLY);lookLX=e.clientX;lookLY=e.clientY;
+  if(!lookDrag||e.pointerId!==lookPtr)return;
+  const dx=e.clientX-lookLX,dy=e.clientY-lookLY;
+  if(dx||dy)orbitLook(dx,dy);
+  lookLX=e.clientX;lookLY=e.clientY;
 });
 const fireUp=e=>{
   if(e.button===2)act.rkt=false;
-  lookDrag=false;
+  if(e.pointerId===lookPtr){lookDrag=false;lookPtr=-1;}
   if(firePtr.delete(e.pointerId)&&!firePtr.size&&!codeAct.KeyX&&!codeAct.KeyJ)act.fire=false;
 };
 addEventListener('pointerup',fireUp);addEventListener('pointercancel',fireUp);
 addEventListener('wheel',e=>{
   if(camMode!==3||state!=='play')return;
-  orbit.dist=clamp(orbit.dist+Math.sign(e.deltaY)*1.6,10,48);e.preventDefault();
+  orbit.dist=clamp(orbit.dist+Math.sign(e.deltaY)*2.2,8,55);e.preventDefault();
 },{passive:false});
 addEventListener('blur',()=>{for(const k in act)act[k]=false;firePtr.clear();if(state==='play'&&!plane.dead)setPause(true);});
 document.addEventListener('visibilitychange',()=>{
@@ -2425,11 +2455,17 @@ function readInput(dt){
 function cycleCam(){
   camMode=(camMode+1)%4;
   if(camMode===3){orbit.yaw=Math.PI;orbit.pit=.32;orbit.dist=22;}
+  syncLookPad();
   toast(['Verfolgerkamera','Weite Kamera','Cockpit','Rundum-Sicht'][camMode]);sfx('click');
 }
 function orbitLook(dx,dy){
   if(camMode!==3||state!=='play'||plane.dead)return;
-  orbit.yaw+=dx*0.0055;orbit.pit=clamp(orbit.pit-dy*0.0045,-1.15,1.25);
+  const sens=isTouch?0.009:0.0075;
+  orbit.yaw+=dx*sens;orbit.pit=clamp(orbit.pit-dy*sens*0.85,-1.25,1.35);
+}
+function syncLookPad(){
+  const look=$('tLook');if(!look)return;
+  look.classList.toggle('hidden',!(isTouch&&camMode===3&&state==='play'&&!plane.dead));
 }
 function syncSound(){$('oSound').checked=!muted;$('bSound').textContent='Ton: '+(muted?'aus':'an');if(sil&&muted)sil.pause();}
 function toggleMute(){muted=!muted;store.set('muted',muted?'1':'0');syncSound();audioInit();if(state==='play')toast(muted?'Ton aus':'Ton an');}
@@ -2452,6 +2488,16 @@ function setupTouch(){
   const hold=(id,a)=>{const b=$(id);
     b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);act[a]=true;});
     b.addEventListener('pointerup',()=>act[a]=false);b.addEventListener('pointercancel',()=>act[a]=false);};
+  const look=$('tLook');
+  if(look){
+    look.addEventListener('pointerdown',e=>{if(beginLook(e))e.preventDefault();});
+    look.addEventListener('pointermove',e=>{
+      if(!lookDrag||e.pointerId!==lookPtr)return;
+      orbitLook(e.clientX-lookLX,e.clientY-lookLY);lookLX=e.clientX;lookLY=e.clientY;
+    });
+    look.addEventListener('pointerup',e=>{if(e.pointerId===lookPtr){lookDrag=false;lookPtr=-1;}});
+    look.addEventListener('pointercancel',e=>{if(e.pointerId===lookPtr){lookDrag=false;lookPtr=-1;}});
+  }
   hold('tBrake','brake');hold('tFire','fire');
   const tap=(id,a)=>{$(id).addEventListener('pointerdown',e=>{e.preventDefault();act[a]=true;setTimeout(()=>act[a]=false,80);});};
   tap('tRkt','rkt');tap('tFlr','flr');
@@ -2994,7 +3040,8 @@ function startGame(mode,md,keep){
   for(const k in act)act[k]=false;
   show('menu',false);show('over',false);show('pause',false);show('save',false);show('gift',false);show('ui',true);
   const armed=gunOn();show('tFire',armed);show('tRkt',armed);show('tFlr',armed);show('ammoHud',armed);
-  $('keys').textContent='C Kamera (Rundum) · P Pause · M Ton'+(armed?' · X Kanone · V Rakete · Z Flares':'')+( ' · Rundum: Ziehen/Shift');
+  $('keys').textContent='C Kamera (Rundum) · ziehen/LOOK schauen · P Pause · M Ton'+(armed?' · X Kanone · V Rakete · Z Flares':'');
+syncLookPad();
   $('pTxt').textContent=MP?'Achtung: Im Mehrspieler-Spiel fliegt dein Flugzeug währenddessen weiter!':'Durchatmen. Das Flugzeug wartet auf dich.';
   $('bMenu').textContent=MP?'Runde beenden':'Hauptmenü';
   sfx('start');
@@ -3005,6 +3052,7 @@ function setPause(on){
   if(MP){if(state==='play')show('pause',on);}
   else if(on&&state==='play'){state='pause';show('pause',true);}
   else if(!on&&state==='pause'){state='play';show('pause',false);lastT=0;}
+  syncLookPad();
 }
 function toMenu(){
   bank();
@@ -3013,10 +3061,10 @@ function toMenu(){
     MP=null;menuTab='mp';
   }
   state='menu';viewPlane=curPlane;reset('ground',null,viewPlane);
-  show('pause',false);show('over',false);show('ui',false);show('ammoHud',false);show('menu',true);buildMenu();setTab(menuTab);
+  show('pause',false);show('over',false);show('ui',false);show('ammoHud',false);show('menu',true);buildMenu();setTab(menuTab);syncLookPad();
 }
 function gameOver(){
-  state='over';
+  state='over';syncLookPad();
   const P=plane,M=mis,st=[],isNew=!M&&score>bestStart&&score>0;
   const crashT=P.cause==='water'?'Platsch – im Wasser gelandet!':P.cause==='building'?'Ins Gebäude gekracht!':P.cause==='shot'?'Abgeschossen!':'Abgestürzt!';
   let earn=0,title=crashT,text,tag='Flug beendet';nextMis=null;
@@ -3165,7 +3213,7 @@ const qLock=qs.has('q');if(qLock)setQuality(+qs.get('q')||0);
 if(qs.get('m'))startGame(MISSIONS.find(m=>m.id===qs.get('m')).start,MISSIONS.find(m=>m.id===qs.get('m')));
 else if(qs.get('auto'))startGame(qs.get('auto')==='air'?'air':'ground');
 window.__game={get plane(){return plane;},get state(){return state;},get rings(){return rings;},get score(){return score;},get mis(){return mis;},
-  get targets(){return targets;},get PD(){return PD;},get money(){return money;},get VK(){return VK;},
+  get targets(){return targets;},get PD(){return PD;},get orbit(){return orbit;},get camMode(){return camMode;},get money(){return money;},get VK(){return VK;},
   set assist(v){assist=v;},set state(v){state=v;},act,inp,joy,cam,groundH,terrainH,hitB,step:physStep,tick:gameTick,start:startGame,
   goal:goalPt,audio:audioLevel,sfx,MISSIONS,PLANES,AIRPORTS,apL,apW,rwAt,get DEST(){return DEST;},get AP(){return AP;},get aud(){return aud;},get AC(){return AC;},
   get MP(){return MP;},NET,RP,remotes,rockets,flares,netHost,netJoin,netAnswer,mpGo,sdpPack,sdpUnpack,netHostR,netJoinAny,savePack,saveLoad,giftRedeem,giftOk,store};
