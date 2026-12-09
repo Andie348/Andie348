@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="audio-fire-v8">
+<meta name="himmels-build" content="mp8-weapons-v9">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -151,6 +151,12 @@ button:disabled:active{transform:none}
 #sTime{color:var(--gold);font-weight:700}
 #sTime.low{color:var(--red)}
 #tFire{right:100px;bottom:126px;border-color:rgba(248,113,113,.6)}
+#tRkt{right:100px;bottom:178px;border-color:rgba(251,191,36,.65)}
+#tFlr{right:100px;bottom:230px;border-color:rgba(167,243,208,.65)}
+#ammoHud{position:fixed;left:14px;bottom:14px;font:700 12px/1.35 system-ui,sans-serif;color:var(--t1);
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;pointer-events:none;z-index:5}
+#ammoHud b{color:var(--gold);font-variant-numeric:tabular-nums}
+body.touch #ammoHud{left:14px;bottom:180px;font-size:11px}
 @media (max-width:560px){.grid{grid-template-columns:1fr}}
 @media (max-width:900px),(max-height:560px){
   #menu.han{align-items:flex-end;padding:8px;background:linear-gradient(180deg,rgba(6,10,20,0) 0%,rgba(6,10,20,.15) 40%,rgba(6,10,20,.8) 70%)}
@@ -208,9 +214,12 @@ button:disabled:active{transform:none}
     <div id="tthr"><i></i><span>SCHUB</span></div>
     <button id="tBrake">Bremse</button>
     <button id="tCam">Kamera</button>
-    <button id="tFire" class="hidden">Feuer</button>
+    <button id="tFire" class="hidden">Kanone</button>
+    <button id="tRkt" class="hidden">Rakete</button>
+    <button id="tFlr" class="hidden">Flares</button>
     <button id="tPause">II</button>
   </div>
+  <div id="ammoHud" class="hidden"></div>
 </div>
 
 <div id="menu" class="overlay">
@@ -236,6 +245,8 @@ button:disabled:active{transform:none}
         <div><span>Seitenruder</span><span><kbd>Q</kbd><kbd>E</kbd></span></div>
         <div><span>Bremse</span><span><kbd>Leertaste</kbd></span></div>
         <div><span>Bordkanone</span><span><kbd>Linksklick</kbd> oder <kbd>X</kbd></span></div>
+        <div><span>Rakete</span><span><kbd>Rechtsklick</kbd> oder <kbd>V</kbd></span></div>
+        <div><span>Flares</span><span><kbd>Z</kbd></span></div>
         <div><span>Kamera / Pause / Ton</span><span><kbd>C</kbd><kbd>P</kbd><kbd>M</kbd></span></div>
       </div>
       <p class="touchOnly" style="color:var(--t2)">Linker Steuerknüppel: Nase hoch/runter und rollen · Regler rechts: Schub · Am besten im Querformat spielen.</p>
@@ -963,7 +974,32 @@ function saveEco(){store.set('money',String(money));store.set('owned',owned.join
 const eur=n=>Math.round(n).toLocaleString('de-DE')+' €';
 const fmtT=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 let plane,rings=[],ringN=0,score=0,ringCount=0,streak=0,flightT=0,landings=0,camMode=0,simT=0,startMode='ground';
-let particles=[],hintT=0,hintMsg='',bestStart=0,mis=null,targets=[],bullets=[],asst=true,banked=0;
+let particles=[],hintT=0,hintMsg='',bestStart=0,mis=null,targets=[],bullets=[],rockets=[],flares=[],asst=true,banked=0;
+const MAXP=8, AMMO={g:240,r:6,f:8, gRate:.09,gCd:.55,rCd:2.6,fCd:.85, gDmg:8,rDmg:42, rSpeed:280,rLife:7};
+const remotes={};
+function remGet(id){
+  return remotes[id]||(remotes[id]={on:false,seen:false,p:[0,0,0],q:[0,0,0,1],v:[0,0,0],tp:[0,0,0],tq:[0,0,0,1],thr:0,fl:0,aux:0,prop:0,last:-9,ft:0,gs:1,name:'Pilot',pl:'spatz'});
+}
+function remClear(){for(const k of Object.keys(remotes))delete remotes[k];}
+function weapReset(P){P.ammoG=AMMO.g;P.ammoR=AMMO.r;P.ammoF=AMMO.f;P.cdG=0;P.cdR=0;P.cdF=0;P.heat=0;P.fireT=0;P.gs=1;}
+function weapArmed(){return gunOn()||(PD.gun&&!MP)||!!(MP&&MP.mode==='kampf');}
+function atAirport(){const P=plane;return !!(P&&P.onGround&&rwAt(P.p[0],P.p[2]));}
+function weapRearm(dt){
+  const P=plane;if(!P||P.dead||!atAirport())return;
+  const step=(n,m)=>n+Math.min(m-n,dt*40);
+  const og=P.ammoG,or_=P.ammoR,of=P.ammoF;
+  P.ammoG=Math.min(AMMO.g, step(P.ammoG,AMMO.g));
+  P.ammoR=Math.min(AMMO.r, P.ammoR+(dt*.8));
+  P.ammoF=Math.min(AMMO.f, P.ammoF+(dt*1.2));
+  if((P.ammoG|0)>(og|0)||(P.ammoR|0)>(or_|0)||(P.ammoF|0)>(of|0)){P.heat=Math.max(0,P.heat-dt*30);}
+}
+function updateAmmoHud(){
+  const h=$('ammoHud');if(!h)return;
+  const on=state==='play'&&weapArmed()&&!plane.dead;
+  show('ammoHud',on);if(!on)return;
+  const P=plane,re=atAirport()?' · Nachladen':'';
+  h.innerHTML='Kanone <b>'+(P.ammoG|0)+'</b>/'+AMMO.g+(P.cdG>0||P.heat>70?' · CD':'')+'<br>Raketen <b>'+(P.ammoR|0)+'</b>/'+AMMO.r+' · Flares <b>'+(P.ammoF|0)+'</b>/'+AMMO.f+re;
+}
 /* Geld für Freiflug-Punkte wird sofort gutgeschrieben und gespeichert – es geht nichts verloren, wenn das Spiel einfach geschlossen wird */
 function bank(){if(mis)return;const e=Math.floor(score/10)-banked;if(e>0){banked+=e;money+=e;saveEco();}}
 const inp={pitch:0,roll:0,yaw:0,thr:0,brake:false};
@@ -1020,15 +1056,27 @@ function makeTargets(D){
 function spawn(mode){
   const A=AP,ya=-A.hd*DEG/2,qy=[0,Math.sin(ya),0,Math.cos(ya)],sd=MP?MP.me?1:-1:0,duel=MP&&MP.mode==='kampf';
   let f=[A.s,0,-A.c];
-  const P=plane={p:apW(A,sd*A.w*.21,GEAR_H,A.len/2-45),v:[0,0,0],q:qy,w:[0,0,0],thr:0,onGround:true,dead:false,deadT:0,
+  const nSeat=MP?((MP.n|1)):1, ang=MP&&MP.mode==='kampf'?(MP.me/(nSeat))*TAU:0;
+  const lat=MP?(MP.mode==='kampf'?Math.sin(ang)*900:(MP.me-(nSeat-1)/2)*42):sd*A.w*.21;
+  const lon=MP&&MP.mode==='kampf'?Math.cos(ang)*900:A.len/2-45;
+  const P=plane={p:apW(A,MP&&MP.mode==='kampf'?0:lat,GEAR_H,MP&&MP.mode==='kampf'?0:lon),v:[0,0,0],q:qy,w:[0,0,0],thr:0,onGround:true,dead:false,deadT:0,
          air:0,landQ:null,prop:0,alpha:0,pitch:0,bank:0,hdg:0,spd:0,warn:'',prev:[0,0,0],everAir:false,cause:'',fireT:0,gs:1};
-  if(mode==='ground'){if(PD.gp){const a=PD.gp*DEG/2;P.q=qMul(qy,[Math.sin(a),0,0,Math.cos(a)]);}}
-  else{
+  weapReset(P);
+  if(MP&&MP.mode==='kampf'){
+    const face=Math.atan2(-Math.sin(ang),-Math.cos(ang));
+    f=[Math.sin(face),0,-Math.cos(face)];
+    P.q=[0,Math.sin(face/2),0,Math.cos(face/2)];
+    P.p=apW(A,Math.sin(ang)*1100,280,Math.cos(ang)*1100);
+    P.p[1]=Math.max(P.p[1],obstH(P.p[0],P.p[2])+250);P.onGround=false;P.everAir=true;P.air=20;
+    P.v=scale(f,62*VK);P.thr=.7;
+  }else if(mode==='ground'){
+    if(PD.gp){const a=PD.gp*DEG/2;P.q=qMul(qy,[Math.sin(a),0,0,Math.cos(a)]);}
+    if(MP){P.p=apW(A,lat,GEAR_H,A.len/2-45);}
+  }else{
     /* Höhe über Platz, Abstand vor der Schwelle, Tempo, Schub */
-    const o=duel?[450,-sd*1200,62,.7]:mode==='high'?[750,900,72,.8]:mode==='approach'?[140,A.len/2+1500,39,.3]:[210,900,62,.55];
+    const o=mode==='high'?[750,900,72,.8]:mode==='approach'?[140,A.len/2+1500,39,.3]:[210,900,62,.55];
     P.onGround=false;P.everAir=true;P.air=20;
-    P.p=apW(A,sd*(duel?60:35),o[0],o[1]);P.p[1]=Math.max(P.p[1],obstH(P.p[0],P.p[2])+(duel?250:110));
-    if(duel&&sd>0){f=scale(f,-1);P.q=qMul(qy,[0,1,0,0]);}
+    P.p=apW(A,MP?lat:sd*35,o[0],o[1]);P.p[1]=Math.max(P.p[1],obstH(P.p[0],P.p[2])+110);
     P.v=scale(f,o[2]*VK);P.thr=o[3];
   }
   P.prev=P.p.slice();cam.dir=f;cam.up=[0,1,0];inp.pitch=inp.roll=inp.yaw=0;
@@ -1039,7 +1087,7 @@ function reset(mode,md,pid){
   const A=AP=mode==='approach'?DEST:AIRPORTS[MP?NET.ap:md?md.from||0:curAp];
   spawn(mode);
   const P=plane;
-  rings=[];ringN=0;score=0;banked=0;ringCount=0;streak=0;flightT=0;landings=0;particles=[];bestStart=best;targets=[];bullets=[];
+  rings=[];ringN=0;score=0;banked=0;ringCount=0;streak=0;flightT=0;landings=0;particles=[];bestStart=best;targets=[];bullets=[];rockets=[];flares=[];
   mis=md?{def:md,t:0,prog:0,miss:0,total:0,phase:md.type,done:0,endT:0,ok:false,why:'',bonus:0,td:0,off:0,lq:null,loop:0,lp:0,lt:0,roll:0,rp:0,rs:0,rt:0}:null;
   let prev={x:P.p[0],y:P.p[1],z:P.p[2]};
   if(MP){const c=apW(A,0,mode==='ground'?GEAR_H:210,mode==='ground'?A.len/2-45:900);prev={x:c[0],y:c[1],z:c[2]};}
@@ -1228,35 +1276,96 @@ function misTick(dt){
     if(M.loop&&M.roll)misDone();
   }
 }
-/* Bordkanone */
+/* Waffen: Kanone mit Munition/Cooldown, Raketen und Flares; Nachladen am Flugplatz */
+function foesLive(){
+  const out=[];
+  if(!(MP&&MP.mode==='kampf'&&!MP.rt&&!MP.end))return out;
+  for(const id of Object.keys(remotes)){
+    const R=remotes[id];if(R.on&&!(R.fl&9))out.push([+id,R]);
+  }
+  return out;
+}
+function hitSeg(a,b,c,rad){
+  const d=sub(b,a),m=sub(c,a),s=clamp(dot(m,d)/(dot(d,d)||1),0,1),x=[m[0]-d[0]*s,m[1]-d[1]*s,m[2]-d[2]*s];
+  return dot(x,x)<rad*rad;
+}
 function gunTick(dt){
-  const P=plane,foe=MP&&MP.mode==='kampf'&&RP.on&&!(RP.fl&9)&&!MP.rt&&!MP.end;
-  if(gunOn()&&act.fire){
+  const P=plane;if(!P||P.dead)return;
+  weapRearm(dt);
+  P.cdG=Math.max(0,P.cdG-dt);P.cdR=Math.max(0,P.cdR-dt);P.cdF=Math.max(0,P.cdF-dt);
+  P.heat=Math.max(0,P.heat-dt*18);
+  const live=foesLive(), canGun=gunOn()&&P.ammoG>0&&P.cdG<=0&&P.heat<100;
+  if(canGun&&act.fire){
     P.fireT-=dt;
-    while(P.fireT<=0){
-      P.fireT+=.085;P.gs=-P.gs;
+    while(P.fireT<=0&&P.ammoG>0&&P.heat<100){
+      P.fireT+=AMMO.gRate;P.gs=-P.gs;P.ammoG--;P.heat+=3.2;
+      if(P.heat>=100){P.cdG=AMMO.gCd;P.heat=100;toast('Kanone überhitzt');}
       const f=qRot(P.q,[0,0,-1]),r=qRot(P.q,[1,0,0]),u=qRot(P.q,[0,1,0]);
       const o=add(add(P.p,scale(f,PD.nose*.6)),scale(r,P.gs*(PD.gx||1.3))),v=add(P.v,scale(f,620));
       addS(v,r,(Math.random()-.5)*5);addS(v,u,(Math.random()-.5)*5);
-      bullets.push({p:o,v,life:0});sfx('gun');
+      bullets.push({p:o,v,life:0,own:NET.seat|0});sfx('gun');
     }
   }else P.fireT=Math.max(0,P.fireT-dt);
-  if(bullets.length>120)bullets.splice(0,bullets.length-120);
+  if(gunOn()&&act.rkt&&P.ammoR>=1&&P.cdR<=0){
+    act.rkt=false;P.ammoR--;P.cdR=AMMO.rCd;
+    const f=qRot(P.q,[0,0,-1]);let tid=-1,best=-.2;
+    for(const [id,R] of live){
+      const to=norm(sub(R.p,P.p)),d=dot(f,to);if(d>best&&d>.35&&len(sub(R.p,P.p))<3200){best=d;tid=id;}
+    }
+    rockets.push({p:add(P.p,scale(f,PD.nose+2)),v:add(P.v,scale(f,AMMO.rSpeed)),life:0,own:NET.seat|0,tid,smoke:0});
+    netSend({k:'rkt',tid});sfx('boom');toast(tid>=0?'Rakete unterwegs':'Rakete abgefeuert');
+  }
+  if(gunOn()&&act.flr&&P.ammoF>=1&&P.cdF<=0){
+    act.flr=false;P.ammoF--;P.cdF=AMMO.fCd;
+    const f=qRot(P.q,[0,0,-1]),r=qRot(P.q,[1,0,0]);
+    for(const s of [-1,1]){
+      const o=add(P.p,scale(r,s*3));
+      const vv=add(scale(P.v,.55),add(scale(f,-18),scale(r,s*12)));vv[1]+=10;
+      flares.push({p:o,v:vv,life:0});
+    }
+    netSend({k:'flr'});sfx('pop');
+  }
+  if(bullets.length>160)bullets.splice(0,bullets.length-160);
   for(const b of bullets){
     const a=b.p.slice();addS(b.p,b.v,dt);b.life+=dt;
     if(b.r)continue;
-    if(foe){
-      /* Treffer zählt, wer schießt: Geschossbahn gegen das Flugzeug des Gegners */
-      const d=sub(b.p,a),m=sub(RP.p,a),s=clamp(dot(m,d)/(dot(d,d)||1),0,1),c=[m[0]-d[0]*s,m[1]-d[1]*s,m[2]-d[2]*s];
-      if(dot(c,c)<81){b.life=9;netSend({k:'h',d:9});sfx('hit');puff(RP.p,3,[1,.8,.3]);continue;}
+    let hit=false;
+    for(const [id,R] of live){
+      if(hitSeg(a,b.p,R.p,9)){b.life=9;netSend({k:'h',d:AMMO.gDmg,t:id});sfx('hit');puff(R.p,3,[1,.8,.3]);hit=true;break;}
     }
+    if(hit)continue;
     for(const t of targets){
       if(t.dead)continue;
-      const d=sub(b.p,a),m=sub(t.p,a),s=clamp(dot(m,d)/(dot(d,d)||1),0,1),c=[m[0]-d[0]*s,m[1]-d[1]*s,m[2]-d[2]*s];
-      if(dot(c,c)<(t.r+3)*(t.r+3)){b.life=9;hitTarget(t);break;}
+      if(hitSeg(a,b.p,t.p,t.r+3)){b.life=9;hitTarget(t);break;}
     }
   }
   bullets=bullets.filter(b=>b.life<1.5);
+  for(const rk of rockets){
+    rk.life+=dt;rk.smoke+=dt;
+    let aim=null;
+    if(rk.tid>=0){const R=remotes[rk.tid];if(R&&R.on&&!(R.fl&9))aim=R.p;}
+    /* Flares ziehen die Rakete ab, wenn sie näher sind als das Ziel */
+    let fl=null,flD=1e9;for(const F of flares){const d=len(sub(F.p,rk.p));if(d<flD&&d<420){flD=d;fl=F.p;}}
+    if(fl&&(!aim||flD+80<len(sub(aim,rk.p))))aim=fl;
+    if(aim){
+      const want=norm(sub(aim,rk.p)),cur=norm(rk.v),mix=norm([cur[0]+want[0]*2.4*dt,cur[1]+want[1]*2.4*dt,cur[2]+want[2]*2.4*dt]);
+      const sp=len(rk.v)+40*dt;rk.v=scale(mix,Math.min(sp,AMMO.rSpeed*1.35));
+    }else addS(rk.v,norm(rk.v),20*dt);
+    addS(rk.p,rk.v,dt);
+    if(rk.smoke>.05){rk.smoke=0;particles.push({p:rk.p.slice(),v:[0,.5,0],s:1.2,life:0,max:.45,c:[.75,.75,.8],g:2});}
+    for(const [id,R] of live){
+      if(rk.own===id)continue;
+      if(len(sub(rk.p,R.p))<14){rk.life=99;netSend({k:'h',d:AMMO.rDmg,t:id});sfx('boom');puff(R.p,18,[1,.55,.2]);break;}
+    }
+    for(const t of targets){if(!t.dead&&len(sub(rk.p,t.p))<t.r+6){rk.life=99;hitTarget(t);puff(t.p,12,[1,.6,.2]);break;}}
+    if(rk.p[1]<groundH(rk.p[0],rk.p[2])+2){rk.life=99;puff(rk.p,10,[1,.5,.2]);}
+  }
+  rockets=rockets.filter(r=>r.life<AMMO.rLife);
+  for(const F of flares){F.life+=dt;addS(F.p,F.v,dt);F.v[1]-=6*dt;F.v[0]*=.98;F.v[2]*=.98;
+    if(F.life<.05||(F.life*12|0)%2===0)particles.push({p:F.p.slice(),v:[0,2,0],s:.8+Math.random(),life:0,max:.5,c:[1,.7,.25],g:3});
+  }
+  flares=flares.filter(F=>F.life<4.5);
+  updateAmmoHud();
 }
 function puff(p,n,c){
   for(let i=0;i<n;i++){
@@ -1446,13 +1555,16 @@ function render(time){
     setObj(PMx,[1,1,1],0,1);drawMesh(meshP);
     for(const m of propM){setObj(m,[1,1,1],0,1);drawMesh(meshProp);}
   }
-  /* Flugzeug des Mitspielers */
-  const rOn=RP.on&&state!=='menu'&&!(RP.fl&1),RD=planeDef(NET.pp),rq=RP.q,rc=Math.cos(RP.prop),rs=Math.sin(RP.prop);
-  const RMx=mBasis(qRot(rq,[1,0,0]),qRot(rq,[0,1,0]),qRot(rq,[0,0,1]),RP.p);
-  const rProp=RD.props.map(e=>mMul(RMx,new Float32Array([rc*e[3],rs*e[3],0,0,-rs*e[3],rc*e[3],0,0,0,0,e[3],0,e[0],e[1],e[2],1])));
-  if(rOn){
+  /* Mitspieler */
+  const remoteDraw=[];
+  if(state!=='menu')for(const id of Object.keys(remotes)){
+    const R=remotes[id];if(!(R.on&&!(R.fl&1)))continue;
+    const RD=planeDef(R.pl||'spatz'),rq=R.q,rc=Math.cos(R.prop),rs=Math.sin(R.prop);
+    const RMx=mBasis(qRot(rq,[1,0,0]),qRot(rq,[0,1,0]),qRot(rq,[0,0,1]),R.p);
+    const rProp=RD.props.map(e=>mMul(RMx,new Float32Array([rc*e[3],rs*e[3],0,0,-rs*e[3],rc*e[3],0,0,0,0,e[3],0,e[0],e[1],e[2],1])));
     setObj(RMx,[1,1,1],0,1);drawMesh(meshPlanes[RD.id]);
     for(const m of rProp){setObj(m,[1,1,1],0,1);drawMesh(meshProp);}
+    remoteDraw.push({D:RD,Mx:RMx,pm:rProp,th:R.thr,p:R.p,mesh:meshPlanes[RD.id]});
   }
   /* Ballons und Zieldrohnen */
   if(state!=='menu')for(const t of targets){
@@ -1482,7 +1594,8 @@ function render(time){
   gl.useProgram(PM.p);
 
   /* Flugzeugschatten (auf die Geländeebene projiziert) */
-  for(const [p,Mx,ms] of [[P.p,PMx,!P.dead&&meshP],[RP.p,RMx,rOn&&meshPlanes[RD.id]]]){
+  const shadowList=[[P.p,PMx,!P.dead&&meshP]].concat(remoteDraw.map(r=>[r.p,r.Mx,r.mesh]));
+  for(const [p,Mx,ms] of shadowList){
     if(!ms)continue;
     let sx=p[0],sz=p[2],gy=0;
     for(let i=0;i<3;i++){gy=Math.max(groundH(sx,sz),0);const t=(p[1]-gy)/SUN[1];sx=p[0]-SUN[0]*t;sz=p[2]-SUN[2]*t;}
@@ -1518,7 +1631,13 @@ function render(time){
     setObj(new Float32Array([x[0]*.22,x[1]*.22,x[2]*.22,0,y[0]*.22,y[1]*.22,y[2]*.22,0,z[0]*8,z[1]*8,z[2]*8,0,b.p[0],b.p[1],b.p[2],1]),[1,.85,.35],1,.95);
     drawMesh(meshSphere);
   }
-  for(const [D,Mx,pm,th,on] of [[PD,PMx,propM,P.thr,showPlane],[RD,RMx,rProp,RP.thr,rOn]]){
+  for(const rk of rockets){
+    const z=norm(rk.v),x=norm(cross([0,1,0],z)),y=cross(z,x);
+    setObj(new Float32Array([x[0]*.35,x[1]*.35,x[2]*.35,0,y[0]*.35,y[1]*.35,y[2]*.35,0,z[0]*4.5,z[1]*4.5,z[2]*4.5,0,rk.p[0],rk.p[1],rk.p[2],1]),[1,.35,.15],1,.98);
+    drawMesh(meshSphere);
+  }
+  const fxList=[[PD,PMx,propM,P.thr,showPlane]].concat(remoteDraw.map(r=>[r.D,r.Mx,r.pm,r.th,true]));
+  for(const [D,Mx,pm,th,on] of fxList){
     if(!on)continue;
     if(D.burn&&th>.15)for(const f of D.burn){
       const L=(1+4*th)*(.9+.1*Math.sin(time*50));
@@ -1547,7 +1666,7 @@ function hintText(){
   if(hintMsg==='landed')return 'Stark! Gib wieder Schub, um weiterzufliegen';
   if(hintMsg==='land')return 'Schub zurücknehmen, flach anfliegen, sanft aufsetzen – dann bremsen bis zum Stillstand';
   if(hintMsg==='toAp')return 'Folge dem Pfeil nach '+DEST.name+' und lande dort auf der Piste';
-  if(hintMsg==='gun')return (isTouch?'Feuer-Knopf':'Taste X')+' halten, um zu schießen – der rote Kreis zeigt, wohin du triffst';
+  if(hintMsg==='gun')return (isTouch?'Kanone / Rakete / Flares':'Linksklick Kanone · Rechtsklick Rakete · Z Flares')+' – Munition am Flugplatz nachladen';
   return hintMsg;
 }
 function misProg(){
@@ -1589,10 +1708,11 @@ function drawHud(){
       setTxt('lbl','Mission');setTxt('score',D.name);setTxt('prog',misProg());
       setTxt('time',D.time?'Zeit '+fmtT(Math.ceil(left)):fmtT(M.t));
     }else if(X.mode==='rennen'){
-      setTxt('lbl','Rennen');setTxt('score','Ring '+X.prog+' / '+X.total);setTxt('prog',NET.peer+': '+(RP.aux|0)+' / '+X.total);
+      setTxt('lbl','Rennen');setTxt('score','Ring '+X.prog+' / '+X.total);setTxt('prog',X.n+' Piloten');
       setTxt('time',fmtT(X.fin||X.t+X.pen*5));
     }else{
-      setTxt('lbl','Luftkampf · bis '+X.win);setTxt('score',X.sc[X.me]+' : '+X.sc[1-X.me]);setTxt('prog','Rumpf '+Math.max(0,X.hp)+' %');setTxt('time','');
+      const my=X.sc[X.me]|0,lead=Math.max(0,...Object.values(X.sc));
+      setTxt('lbl','Luftkampf · bis '+X.win);setTxt('score',my+' Kills');setTxt('prog','Rumpf '+Math.max(0,X.hp|0)+' % · Lead '+lead);setTxt('time','');
     }
     if(hudLast.low!==low){hudLast.low=low;el.time.classList.toggle('low',low);}
   }else{
@@ -1665,10 +1785,11 @@ function drawHud(){
       hctx.fillStyle='#fbbf24';hctx.fillText(dist+' m',ax-dx*34,ay-dy*34);
     }
   }
-  /* Mitspieler: Name und Abstand am Flugzeug, sonst ein Pfeil am Bildrand */
-  if(MP&&RP.on&&!(RP.fl&1)){
-    const col=MP.mode==='kampf'?'#f87171':'#38bdf8',s=prj(RP.p),dist=Math.round(len(sub(RP.p,P.p)));
-    const lab=NET.peer+(MP.mode==='frei'?' · '+(RP.aux|0)+' P':MP.mode==='kampf'?' · '+Math.max(0,RP.aux|0)+' %':'');
+  /* Mitspieler-Markierungen */
+  if(MP)for(const id of Object.keys(remotes)){
+    const R=remotes[id];if(!(R.on&&!(R.fl&1)))continue;
+    const col=MP.mode==='kampf'?'#f87171':'#38bdf8',s=prj(R.p),dist=Math.round(len(sub(R.p,P.p)));
+    const lab=(R.name||('Pilot '+id))+(MP.mode==='frei'?' · '+(R.aux|0)+' P':MP.mode==='kampf'?' · '+Math.max(0,R.aux|0)+' %':'');
     let tx,ty;
     hctx.strokeStyle=col;hctx.fillStyle=col;hctx.lineWidth=2;
     if(s[2]>0&&Math.abs(s[0]/s[2])<.92&&Math.abs(s[1]/s[2])<.84){
@@ -1946,6 +2067,8 @@ function actOf(e){
   if(c==='KeyF'||k==='-')return 'thrD';
   if(c==='Space'||c==='KeyB')return 'brake';
   if(c==='KeyX'||c==='KeyJ')return 'fire';
+  if(c==='KeyV')return 'rkt';
+  if(c==='KeyZ')return 'flr';
   return null;
 }
 const codeAct={};
@@ -1966,12 +2089,16 @@ addEventListener('keyup',e=>{
   const a=codeAct[e.code];if(!a)return;delete codeAct[e.code];
   if(a==='fire'&&firePtr.size)return;act[a]=false;
 });
-/* Bordkanone: Linksklick (Maus/Stift) – Touch behält den Feuer-Knopf */
+/* Kanone: Linksklick · Rakete: Rechtsklick – Touch behält die Knöpfe */
 addEventListener('pointerdown',e=>{
-  if(e.button!==0||e.pointerType==='touch'||state!=='play'||plane.dead||fireBlock(e.target))return;
-  firePtr.add(e.pointerId);act.fire=true;if(gunOn())e.preventDefault();
+  if(e.pointerType==='touch'||state!=='play'||plane.dead||fireBlock(e.target))return;
+  if(e.button===0){firePtr.add(e.pointerId);act.fire=true;if(gunOn())e.preventDefault();}
+  else if(e.button===2){act.rkt=true;if(gunOn())e.preventDefault();}
 });
-const fireUp=e=>{if(firePtr.delete(e.pointerId)&&!firePtr.size&&!codeAct.KeyX&&!codeAct.KeyJ)act.fire=false;};
+const fireUp=e=>{
+  if(e.button===2)act.rkt=false;
+  if(firePtr.delete(e.pointerId)&&!firePtr.size&&!codeAct.KeyX&&!codeAct.KeyJ)act.fire=false;
+};
 addEventListener('pointerup',fireUp);addEventListener('pointercancel',fireUp);
 addEventListener('blur',()=>{for(const k in act)act[k]=false;firePtr.clear();if(state==='play'&&!plane.dead)setPause(true);});
 document.addEventListener('visibilitychange',()=>{
@@ -2017,6 +2144,8 @@ function setupTouch(){
     b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);act[a]=true;});
     b.addEventListener('pointerup',()=>act[a]=false);b.addEventListener('pointercancel',()=>act[a]=false);};
   hold('tBrake','brake');hold('tFire','fire');
+  const tap=(id,a)=>{$(id).addEventListener('pointerdown',e=>{e.preventDefault();act[a]=true;setTimeout(()=>act[a]=false,80);});};
+  tap('tRkt','rkt');tap('tFlr','flr');
   $('tCam').addEventListener('click',cycleCam);
   $('tPause').addEventListener('click',()=>setPause(true));
   setInterval(()=>{fill.style.height=(plane.thr*100)+'%';},60);
@@ -2030,14 +2159,16 @@ function mk(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=
    Zwei Geräte verbinden sich direkt miteinander (WebRTC-Datenkanal), ganz ohne Spielserver. Die Verbindungsdaten tauschen sie
    über einen kurzen Spiel-Code aus (siehe unten), notfalls von Hand als lange Codes. Jeder berechnet sein eigenes Flugzeug
    und sendet 20-mal je Sekunde dessen Lage. */
-const NET={pc:null,r:null,u:null,host:false,up:false,old:false,step:'',code:'',err:'',name:store.get('name',''),peer:'Mitspieler',pp:'spatz',sp:'',
-  ping:0,mode:'frei',ap:curAp,st:0,pt:0,idle:0,es:null,rgo:null,room:'',gid:'',rok:0,rf:0,last:''};
-const RP={on:false,seen:false,p:[0,0,0],q:[0,0,0,1],v:[0,0,0],tp:[0,0,0],tq:[0,0,0,1],thr:0,fl:0,aux:0,prop:0,last:-9,ft:0,gs:1};
+const NET={host:false,up:false,old:false,step:'',code:'',err:'',name:store.get('name',''),peer:'Mitspieler',pp:'spatz',sp:'',
+  ping:0,mode:'frei',ap:curAp,st:0,pt:0,idle:0,es:null,rgo:null,room:'',gid:'',rok:0,rf:0,last:'',seat:0,peers:{},nextId:1,
+  /* Legacy-Felder für 1:1 / Gast: einzelner Link zum Host */
+  pc:null,r:null,u:null};
+let RP=remGet(1); /* Anzeige-Hilfszeiger: erster Gegner / Kompat */
 let MP=null;
-const MODES=[['frei','Gemeinsam fliegen','Ihr startet nebeneinander auf der Piste und fliegt durch dieselben Ringe. Wer abstürzt, ist gleich wieder dabei.'],
+const MODES=[['frei','Gemeinsam fliegen','Bis zu 8 Piloten starten nebeneinander und fliegen durch dieselben Ringe. Wer abstürzt, ist gleich wieder dabei.'],
   ['rennen','Rennen','10 Ringe um die Wette: Wer zuerst durch alle geflogen ist, gewinnt. Ein verfehlter Ring kostet 5 Sekunden.'],
-  ['kampf','Luftkampf','Ihr fliegt aufeinander zu, jedes Flugzeug hat eine Bordkanone. Wer zuerst 3 Punkte hat, gewinnt.']];
-const NOCON='Die Verbindung hat nicht geklappt. Am sichersten funktioniert es, wenn beide Geräte im selben WLAN sind.';
+  ['kampf','Luftkampf','Jeder gegen jeden: Kanone, Raketen und Flares. Munition am Flugplatz nachladen. Wer zuerst 5 Abschüsse hat, gewinnt.']];
+const NOCON='Die Verbindung hat nicht geklappt. Am sichersten funktioniert es, wenn alle Geräte im selben WLAN sind.';
 
 /* Der Code enthält nur das Nötigste der Verbindungsbeschreibung (Schlüssel, Prüfsumme des Zertifikats, Adressen) –
    gepackt in Buchstaben und Ziffern, damit er sich unbeschadet per Messenger verschicken lässt. */
@@ -2088,29 +2219,80 @@ function sdpUnpack(code){
     'a=fingerprint:sha-256 '+fp+'\r\na=setup:'+(ans?a[0]&2?'passive':'active':'actpass')+'\r\na=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n'};
 }
 
-const netSend=o=>{if(NET.r&&NET.r.readyState==='open')try{NET.r.send(JSON.stringify(o));}catch(e){}};
-const netHi=()=>{NET.sp=curPlane;netSend({k:'hi',v:1,n:NET.name||'Pilot',pl:curPlane});};
-function pcDrop(){const pc=NET.pc;NET.pc=NET.r=NET.u=null;NET.up=false;if(pc)try{pc.close();}catch(e){}}
+const peerList=()=>Object.values(NET.peers);
+const rosterList=()=>{
+  const r=[{id:0,name:NET.host?(NET.name||'Host'):'Host',pl:NET.host?curPlane:(NET.roster&&NET.roster[0]&&NET.roster[0].pl)||'spatz'}];
+  for(const p of peerList())if(p.id>0)r.push({id:p.id,name:p.name||('Pilot '+p.id),pl:p.pl||'spatz'});
+  if(!NET.host&&NET.roster&&NET.roster.length)return NET.roster.slice();
+  return r.sort((a,b)=>a.id-b.id);
+};
+const netSendTo=(peer,o)=>{if(peer&&peer.r&&peer.r.readyState==='open')try{peer.r.send(JSON.stringify(o));}catch(e){}};
+const netSend=o=>{
+  if(NET.host){for(const p of peerList())netSendTo(p,o);return;}
+  if(NET.r&&NET.r.readyState==='open')try{NET.r.send(JSON.stringify(o));}catch(e){}
+};
+const netHi=()=>{NET.sp=curPlane;netSend({k:'hi',v:2,n:NET.name||'Pilot',pl:curPlane,seat:NET.seat|0});};
+function peerDrop(peer){
+  if(!peer)return;
+  try{if(peer.pc)peer.pc.close();}catch(e){}
+  if(peer.gid&&NET.peers[peer.gid]===peer)delete NET.peers[peer.gid];
+  if(peer.id)delete remotes[peer.id];
+}
+function pcDrop(){
+  for(const p of peerList())peerDrop(p);
+  NET.peers={};NET.pc=NET.r=NET.u=null;NET.up=false;NET.seat=0;NET.nextId=1;NET.roster=[];remClear();RP=remGet(1);
+}
 function netClose(msg){
-  pcDrop();relayClose();NET.step='';NET.code='';NET.room='';NET.gid='';NET.err=msg||'';
+  const keepRoom=NET.host&&NET.step==='r1';
+  pcDrop();if(!keepRoom)relayClose();
+  if(!keepRoom){NET.step='';NET.code='';NET.room='';NET.gid='';}
+  NET.err=msg||'';
   if(MP&&state==='play'){MP.q=1;toMenu();}else{if(MP)show('bAgain',false);buildMp();}
+}
+function wirePeer(peer,hostSide){
+  const pc=peer.pc,live=()=>NET.peers[peer.gid]===peer||(!hostSide&&NET.pc===pc);
+  peer.r.onopen=()=>{if(!live())return;if(hostSide)hostPeerUp(peer);else netUpGuest();};
+  peer.r.onclose=()=>{if(!live())return;if(hostSide){peerDrop(peer);hostBroadcastRoster();if(!peerList().length){NET.up=false;}buildMp();if(MP&&state==='play')toast('Ein Pilot hat die Verbindung verloren');}else netClose('Die Verbindung wurde getrennt.');};
+  peer.r.onmessage=e=>{if(!live())return;NET.idle=0;try{netMsg(JSON.parse(e.data),peer);}catch(x){console.warn(x);}};
+  peer.u.onmessage=e=>{if(!live())return;NET.idle=0;rpRecv(new Float32Array(e.data),peer);};
+  return peer;
+}
+function peerMake(hostSide,gid){
+  let pc,r,u;
+  try{
+    pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});
+    r=pc.createDataChannel('r',{negotiated:true,id:0});
+    u=pc.createDataChannel('u',{negotiated:true,id:1,ordered:false,maxRetransmits:0});
+  }catch(e){return null;}
+  u.binaryType='arraybuffer';
+  const peer={pc,r,u,gid:gid||'host',id:0,name:'Pilot',pl:'spatz',ping:0,idle:0};
+  if(hostSide)NET.peers[peer.gid]=peer;else{NET.pc=pc;NET.r=r;NET.u=u;NET.peers.host=peer;}
+  return wirePeer(peer,hostSide);
 }
 function netNew(host){
   pcDrop();NET.host=host;
-  let pc;
-  try{
-    pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});
-    NET.r=pc.createDataChannel('r',{negotiated:true,id:0});
-    NET.u=pc.createDataChannel('u',{negotiated:true,id:1,ordered:false,maxRetransmits:0});
-  }catch(e){netClose('Dieser Browser erlaubt hier leider keine Direktverbindung.');return null;}
-  NET.pc=pc;NET.u.binaryType='arraybuffer';
-  const live=()=>pc===NET.pc;
-  NET.r.onopen=()=>{if(live())netUp();};
-  NET.r.onclose=()=>{if(live())netClose('Die Verbindung wurde getrennt.');};
-  NET.r.onmessage=e=>{if(live()){NET.idle=0;try{netMsg(JSON.parse(e.data));}catch(x){console.warn(x);}}};
-  NET.u.onmessage=e=>{if(live()){NET.idle=0;rpRecv(new Float32Array(e.data));}};
-  return pc;
+  const peer=peerMake(host,host?'solo':'host');
+  if(!peer){netClose('Dieser Browser erlaubt hier leider keine Direktverbindung.');return null;}
+  return peer.pc;
 }
+function hostPeerUp(peer){
+  if(!peer.id){peer.id=NET.nextId++;}
+  NET.up=true;NET.step='up';NET.err='';NET.idle=0;
+  netSendTo(peer,{k:'seat',id:peer.id,hostName:NET.name||'Host',hostPl:curPlane,m:NET.mode,a:NET.ap});
+  hostBroadcastRoster();
+  buildMp();sfx('perfect');
+}
+function hostBroadcastRoster(){
+  const roster=[{id:0,name:NET.name||'Host',pl:curPlane}].concat(peerList().filter(p=>p.id).map(p=>({id:p.id,name:p.name||('Pilot '+p.id),pl:p.pl||'spatz'})));
+  NET.roster=roster;
+  netSend({k:'roster',roster});
+  for(const p of peerList()){const R=remGet(p.id);R.name=p.name;R.pl=p.pl;}
+}
+function netUpGuest(){
+  relayClose();NET.up=true;NET.step='up';NET.err='';NET.idle=0;NET.old=false;netHi();
+  if(state==='menu')setTab('mp');buildMp();sfx('perfect');
+}
+
 const iceDone=pc=>new Promise(res=>{
   const t=setTimeout(res,3000),f=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);res();}};
   pc.onicegatheringstatechange=f;f();});
@@ -2119,8 +2301,8 @@ async function netHost(){
   NET.step='h1';buildMp();
   try{
     await pc.setLocalDescription(await pc.createOffer());await iceDone(pc);
-    if(pc===NET.pc){NET.code=sdpPack(pc.localDescription.sdp,0);buildMp();}
-  }catch(e){if(pc===NET.pc)netClose('Die Verbindung konnte nicht vorbereitet werden.');}
+    if(pc===NET.pc||peerList().some(p=>p.pc===pc)){NET.code=sdpPack(pc.localDescription.sdp,0);buildMp();}
+  }catch(e){netClose('Die Verbindung konnte nicht vorbereitet werden.');}
 }
 async function netJoin(code){
   const d=sdpUnpack(code);
@@ -2133,17 +2315,15 @@ async function netJoin(code){
   }catch(e){if(pc===NET.pc)netClose('Mit diesem Einladungs-Code klappt es nicht. Bitte lass dir einen neuen schicken.');}
 }
 async function netAnswer(code){
-  const d=sdpUnpack(code),pc=NET.pc;
+  const d=sdpUnpack(code),pc=NET.pc||(peerList()[0]&&peerList()[0].pc);
   if(!pc||!d||d.type!=='answer'){NET.err='Das ist kein gültiger Antwort-Code. Bitte den Code vollständig kopieren.';buildMp();return;}
   try{
     await pc.setRemoteDescription(d);
-    if(pc===NET.pc&&!NET.up){NET.step='h3';NET.err='';buildMp();setTimeout(()=>{if(pc===NET.pc&&!NET.up)netClose(NOCON);},45000);}
-  }catch(e){if(pc===NET.pc){NET.err='Dieser Antwort-Code passt nicht zur Einladung.';buildMp();}}
+    if(!NET.up){NET.step='h3';NET.err='';buildMp();setTimeout(()=>{if(!NET.up)netClose(NOCON);},45000);}
+  }catch(e){NET.err='Dieser Antwort-Code passt nicht zur Einladung.';buildMp();}
 }
 
-/* Kurzer Spiel-Code: Er benennt nur einen Treffpunkt beim freien Nachrichtendienst ntfy.sh. Darüber schicken sich die beiden Geräte
-   einmal ihre Verbindungsdaten – das Spiel selbst läuft danach direkt von Gerät zu Gerät. Fragt der Gast an ('j'), antwortet der
-   Gastgeber mit einem frischen Angebot ('o'), der Gast mit seiner Antwort ('a'). */
+/* Kurzer Spiel-Code: Host bleibt im Raum und nimmt bis zu 7 Mitspieler auf (insgesamt 8). */
 const RELAY='https://ntfy.sh/himmelsstuermer-';
 const rndCode=n=>{let s='';while(n-->0)s+=B32[Math.random()*32|0];return s;};
 function relayClose(){const es=NET.es;NET.es=NET.rgo=null;if(es)es.close();}
@@ -2154,7 +2334,6 @@ function relaySend(o){
 }
 function relayOpen(on){
   relayClose();const seen={},room=NET.room.toLowerCase();let ok=false;
-  /* 'since' holt nach jedem Neuverbinden nach, was in der Zwischenzeit ankam – etwa während das Spiel im Hintergrund lag */
   const go=()=>{
     const es=NET.es=new EventSource(RELAY+room+'/sse?since=10m');
     es.onopen=()=>{if(es===NET.es&&!ok){ok=true;on(null);}};
@@ -2168,23 +2347,26 @@ function relayOpen(on){
   setTimeout(()=>{if(!ok&&NET.es===first)relayFail();},9000);
 }
 function netHostR(){
-  netClose();NET.host=true;NET.rf=0;NET.room=rndCode(6);NET.rok=0;NET.step='r1';buildMp();
+  netClose();NET.host=true;NET.rf=0;NET.room=rndCode(6);NET.rok=0;NET.step='r1';NET.seat=0;NET.nextId=1;NET.peers={};buildMp();
   relayOpen(m=>{
     if(!m){NET.rok=1;buildMp();}
-    else if(m.t==='j'&&m.g&&m.g!==NET.gid&&!NET.up)hostOffer(String(m.g));
-    else if(m.t==='a'&&m.g===NET.gid&&NET.pc&&!NET.up){const d=sdpUnpack(m.c);if(d&&d.type==='answer')NET.pc.setRemoteDescription(d).catch(()=>{});}
+    else if(m.t==='j'&&m.g&&!NET.peers[m.g]&&!(MP&&state==='play')){
+      if(peerList().length>=MAXP-1){relaySend({t:'full',g:String(m.g)});return;}
+      hostOffer(String(m.g));
+    }
+    else if(m.t==='a'&&NET.peers[m.g]&&NET.peers[m.g].pc){const d=sdpUnpack(m.c);if(d&&d.type==='answer')NET.peers[m.g].pc.setRemoteDescription(d).catch(()=>{});}
   });
 }
 async function hostOffer(g){
-  NET.gid=g;const pc=netNew(true);if(!pc)return;
-  NET.step='r2';NET.err='';buildMp();
+  if(NET.peers[g])return;
+  const peer=peerMake(true,g);if(!peer)return;
+  NET.err='';if(NET.step==='r1')NET.step='r2';buildMp();
   try{
-    await pc.setLocalDescription(await pc.createOffer());await iceDone(pc);
-    if(pc!==NET.pc)return;
-    relaySend({t:'o',g,c:sdpPack(pc.localDescription.sdp,0)});
-    /* klappt es nicht, wartet der Gastgeber mit demselben Code weiter */
-    setTimeout(()=>{if(pc===NET.pc&&!NET.up){pcDrop();NET.gid='';NET.step='r1';NET.err=NOCON;buildMp();}},40000);
-  }catch(e){if(pc===NET.pc)netClose('Die Verbindung konnte nicht vorbereitet werden.');}
+    await peer.pc.setLocalDescription(await peer.pc.createOffer());await iceDone(peer.pc);
+    if(NET.peers[g]!==peer)return;
+    relaySend({t:'o',g,c:sdpPack(peer.pc.localDescription.sdp,0)});
+    setTimeout(()=>{if(NET.peers[g]===peer&&peer.r.readyState!=='open'){peerDrop(peer);if(!peerList().length&&!NET.up){NET.step='r1';}NET.err=NOCON;buildMp();}},40000);
+  }catch(e){peerDrop(peer);NET.err='Die Verbindung konnte nicht vorbereitet werden.';buildMp();}
 }
 function netJoinAny(v){
   const c=String(v).toUpperCase().replace(/[^A-Z0-9]/g,'');NET.last=String(v);
@@ -2195,62 +2377,75 @@ function netJoinAny(v){
   relayOpen(m=>{
     if(!m){
       NET.rok=1;relaySend({t:'j',g});
-      setTimeout(()=>{if(NET.gid===g&&NET.step==='r3'&&!NET.pc){NET.err='Noch keine Antwort. Stimmt der Code? Das Spiel deines Mitspielers muss geöffnet sein.';buildMp();}},12000);
+      setTimeout(()=>{if(NET.gid===g&&NET.step==='r3'&&!NET.pc){NET.err='Noch keine Antwort. Stimmt der Code? Das Spiel des Gastgebers muss geöffnet sein.';buildMp();}},12000);
     }else if(m.t==='o'&&m.g===g&&!NET.pc&&!NET.up)guestAnswer(m.c);
+    else if(m.t==='full'&&m.g===g)netClose('Dieses Spiel ist voll (max. 8 Piloten).');
   });
 }
 async function guestAnswer(c){
   const d=sdpUnpack(c);if(!d||d.type!=='offer')return;
-  const pc=netNew(false);if(!pc)return;
+  const peer=peerMake(false,'host');if(!peer)return;
   NET.err='';buildMp();
   try{
-    await pc.setRemoteDescription(d);await pc.setLocalDescription(await pc.createAnswer());await iceDone(pc);
-    if(pc!==NET.pc)return;
-    relaySend({t:'a',g:NET.gid,c:sdpPack(pc.localDescription.sdp,1)});
-    setTimeout(()=>{if(pc===NET.pc&&!NET.up)netClose(NOCON);},40000);
-  }catch(e){if(pc===NET.pc)netClose(NOCON);}
+    await peer.pc.setRemoteDescription(d);await peer.pc.setLocalDescription(await peer.pc.createAnswer());await iceDone(peer.pc);
+    if(NET.pc!==peer.pc)return;
+    relaySend({t:'a',g:NET.gid,c:sdpPack(peer.pc.localDescription.sdp,1)});
+    setTimeout(()=>{if(peer.pc===NET.pc&&!NET.up)netClose(NOCON);},40000);
+  }catch(e){netClose(NOCON);}
 }
-function netUp(){
-  relayClose();NET.room='';
-  NET.up=true;NET.step='up';NET.err='';NET.peer='Mitspieler';NET.ping=0;NET.idle=0;NET.old=false;netHi();
-  if(NET.host)netSend({k:'cfg',m:NET.mode,a:NET.ap});
-  if(state==='menu')setTab('mp');
-  buildMp();sfx('perfect');
-}
-function netMsg(m){
+function netMsg(m,from){
   const k=m.k,M=MP;
-  if(k==='hi'){NET.peer=String(m.n||'Mitspieler').slice(0,16);NET.pp=planeDef(m.pl).id;NET.old=m.v!==1;buildMp();}
-  else if(k==='cfg'){if(!NET.host){NET.mode=m.m;NET.ap=clamp(m.a|0,0,AIRPORTS.length-1);buildMp();}}
-  else if(k==='p')netSend({k:'q',t:m.t});
-  else if(k==='q'){NET.ping=Math.round(performance.now()-m.t);const e=$('mpPing');if(e)e.textContent=NET.ping+' ms';}
-  else if(k==='go'){if(!NET.host)mpStart(m.m,m.a,m.s);}
+  if(k==='hi'){
+    if(from){from.name=String(m.n||'Pilot').slice(0,16);from.pl=planeDef(m.pl).id;NET.old=m.v!==2;if(NET.host)hostBroadcastRoster();}
+    else{NET.peer=String(m.n||'Mitspieler').slice(0,16);NET.pp=planeDef(m.pl).id;}
+    buildMp();
+  }
+  else if(k==='seat'){NET.seat=m.id|0;NET.roster=[{id:0,name:m.hostName||'Host',pl:m.hostPl||'spatz'}];if(!NET.host){NET.mode=m.m;NET.ap=clamp(m.a|0,0,AIRPORTS.length-1);}buildMp();}
+  else if(k==='roster'){NET.roster=m.roster||[];for(const x of NET.roster){if(x.id===NET.seat)continue;const R=remGet(x.id);R.name=x.name;R.pl=x.pl;}buildMp();}
+  else if(k==='cfg'){if(!NET.host){NET.mode=m.m;NET.ap=clamp(m.a|0,0,AIRPORTS.length-1);buildMp();}else if(from){/* ignore */}}
+  else if(k==='p'){if(from)netSendTo(from,{k:'q',t:m.t});else netSend({k:'q',t:m.t});}
+  else if(k==='q'){const ping=Math.round(performance.now()-m.t);if(from)from.ping=ping;NET.ping=ping;const e=$('mpPing');if(e)e.textContent=ping+' ms';}
+  else if(k==='go'){if(!NET.host)mpStart(m.m,m.a,m.s,m.roster||NET.roster);}
+  else if(k==='fwd'&&NET.host&&from){ /* Host reicht zuverlässige Events weiter */
+    const o=m.o;if(!o||!o.k)return;for(const p of peerList())if(p!==from)netSendTo(p,o);netMsg(o,from);
+  }
   else if(!M||state!=='play')return;
-  else if(k==='end'){M.q=1;NET.err=NET.peer+' hat die Runde beendet.';toMenu();}
-  else if(k==='h')mpHit(m.d);
-  else if(k==='x')mpDown();
+  else if(k==='end'){M.q=1;NET.err='Ein Pilot hat die Runde beendet.';toMenu();}
+  else if(k==='h'){
+    const src=(m.from!=null?m.from:(from&&from.id));
+    if((m.t|0)===(NET.seat|0))mpHit(m.d,src|0);
+    else if(NET.host&&from){m.from=from.id|0;for(const p of peerList())if(p!==from)netSendTo(p,m);}
+  }
+  else if(k==='x')mpDown(m.id|0);
   else if(k==='c'){if(M.mode==='kampf'&&!plane.dead&&!M.end&&!M.rt)crash('ground');}
-  else if(k==='fin')M.pf=+m.t||1;
+  else if(k==='fin'){M.pfins=M.pfins||{};M.pfins[m.id|0]=+m.t||1;if((m.id|0)!==(NET.seat|0))M.pf=+m.t||1;}
+  else if(k==='rkt'||k==='flr'){/* nur Optik/Hinweis – lokale Physik bleibt bei jedem selbst */}
 }
-function rpRecv(f){
-  if(f.length<13||!MP)return;
+function rpRecv(f,from){
+  if(f.length<14||!MP)return;
   for(const x of f)if(!isFinite(x))return;
-  const T=performance.now()/1e3,R=RP,fl=f[11]|0;
-  R.tp=[f[0],f[1],f[2]];R.tq=[f[3],f[4],f[5],f[6]];R.v=[f[7],f[8],f[9]];R.thr=f[10];R.aux=f[12];
+  const id=f[0]|0;if(id===(NET.seat|0))return;
+  const T=performance.now()/1e3,R=remGet(id),fl=f[12]|0;
+  if(from&&NET.host){from.id=from.id||id;R.name=from.name;R.pl=from.pl;
+    /* Host verteilt die Lage an alle anderen Gäste */
+    for(const p of peerList())if(p!==from&&p.u&&p.u.readyState==='open')try{p.u.send(f.buffer);}catch(e){}
+  }
+  R.tp=[f[1],f[2],f[3]];R.tq=[f[4],f[5],f[6],f[7]];R.v=[f[8],f[9],f[10]];R.thr=f[11];R.aux=f[13];
   if(!R.seen||T-R.last>1||(R.fl&1&&!(fl&1))||len(sub(R.tp,R.p))>400){R.p=R.tp.slice();R.q=R.tq.slice();R.seen=true;}
   else if(fl&1&&!(R.fl&1)&&state==='play'){puff(R.p,16,[1,.6,.15]);puff(R.p,10,[.16,.16,.17]);sfx('boom');}
   R.fl=fl;R.last=T;
+  if(!RP.on||RP===remotes[1])RP=R;
 }
-/* Jedes Bild: Mitspieler weich zwischen den Datenpaketen weiterbewegen, eigene Lage senden */
 function netTick(dt,time,raw){
-  if(!NET.up)return;
+  if(!NET.up&&!(NET.host&&peerList().length))return;
   if(time-NET.pt>2){NET.pt=time;netSend({k:'p',t:performance.now()});}
-  /* Wechselt der Mitspieler kurz die App, erholt sich die Verbindung von selbst – erst nach einer Minute Funkstille gilt sie als getrennt */
-  if((NET.idle+=Math.min(raw,1))>60){netClose('Die Verbindung wurde getrennt.');return;}
-  const R=RP,M=MP,P=plane,age=performance.now()/1e3-R.last,was=R.on;
-  R.on=!!M&&R.seen&&age<3;
-  if(!M)return;
-  if(was&&!R.on&&state==='play')toast(NET.peer+' antwortet gerade nicht');
-  if(R.on){
+  if((NET.idle+=Math.min(raw,1))>90){if(!NET.host||!peerList().length)netClose('Die Verbindung wurde getrennt.');return;}
+  const M=MP,P=plane;if(!M)return;
+  for(const id of Object.keys(remotes)){
+    const R=remotes[id],age=performance.now()/1e3-R.last,was=R.on;
+    R.on=R.seen&&age<3;
+    if(was&&!R.on&&state==='play')toast((R.name||'Pilot')+' antwortet gerade nicht');
+    if(!R.on)continue;
     const mv=!(R.fl&9)&&age<.5?dt:0,k=1-Math.exp(-dt*12),s=R.q[0]*R.tq[0]+R.q[1]*R.tq[1]+R.q[2]*R.tq[2]+R.q[3]*R.tq[3]<0?-1:1;
     addS(R.tp,R.v,mv);addS(R.p,R.v,mv);
     for(let i=0;i<3;i++)R.p[i]+=(R.tp[i]-R.p[i])*k;
@@ -2259,49 +2454,55 @@ function netTick(dt,time,raw){
     if((R.fl&3)===2&&state==='play'){
       R.ft-=dt;
       while(R.ft<=0){
-        R.ft+=.085;R.gs=-R.gs;
+        R.ft+=AMMO.gRate;R.gs=-R.gs;
         const f=qRot(R.q,[0,0,-1]),r=qRot(R.q,[1,0,0]);
         bullets.push({p:add(add(R.p,scale(f,4)),scale(r,R.gs*1.5)),v:add(R.v,scale(f,620)),life:0,r:1});
       }
     }else R.ft=0;
   }
-  if(state==='play'&&time-NET.st>=.05&&NET.u.readyState==='open'){
+  if(state==='play'&&time-NET.st>=.05){
     NET.st=time;const z=M.cd>0;
-    try{NET.u.send(new Float32Array([P.p[0],P.p[1],P.p[2],P.q[0],P.q[1],P.q[2],P.q[3],z?0:P.v[0],z?0:P.v[1],z?0:P.v[2],P.thr,
-      (P.dead?1:0)|(act.fire&&gunOn()&&!z?2:0)|(z?8:0),M.mode==='frei'?score:M.mode==='rennen'?M.prog:M.hp]));}catch(e){}
+    const pkt=new Float32Array([NET.seat|0,P.p[0],P.p[1],P.p[2],P.q[0],P.q[1],P.q[2],P.q[3],z?0:P.v[0],z?0:P.v[1],z?0:P.v[2],P.thr,
+      (P.dead?1:0)|(act.fire&&gunOn()&&!z?2:0)|(z?8:0),M.mode==='frei'?score:M.mode==='rennen'?M.prog:M.hp]);
+    if(NET.host){for(const p of peerList())if(p.u&&p.u.readyState==='open')try{p.u.send(pkt.buffer);}catch(e){}}
+    else if(NET.u&&NET.u.readyState==='open')try{NET.u.send(pkt.buffer);}catch(e){}
   }
 }
 
-/* Spielablauf zu zweit: der Gastgeber startet, beide rechnen mit demselben Zufallsstartwert */
 function mpGo(){
-  if(!NET.up||!NET.host)return;
-  const s=Math.random()*1e9|0;netSend({k:'go',m:NET.mode,a:NET.ap,s});mpStart(NET.mode,NET.ap,s);
+  if(!NET.host)return;
+  if(!peerList().length){NET.err='Warte auf mindestens einen Mitspieler.';buildMp();return;}
+  const roster=rosterList(),s=Math.random()*1e9|0;
+  netSend({k:'go',m:NET.mode,a:NET.ap,s,roster});
+  /* Host schließt den Warteraum */
+  relayClose();
+  mpStart(NET.mode,NET.ap,s,roster);
   if(MP.cd)MP.c0+=NET.ping/2;
 }
-function mpStart(m,a,s){
-  if(!NET.up)return;
+function mpStart(m,a,s,roster){
   NET.mode=MODES.some(x=>x[0]===m)?m:'frei';NET.ap=clamp(a|0,0,AIRPORTS.length-1);NET.err='';
-  MP={mode:NET.mode,me:NET.host?0:1,rnd:mulberry(s|0),sc:[0,0],win:3,hp:100,total:10,prog:0,pen:0,t:0,t0:0,fin:0,pf:0,
+  NET.roster=roster&&roster.length?roster:rosterList();
+  const n=Math.max(2,NET.roster.length|0);
+  const sc={};for(const x of NET.roster)sc[x.id]=0;
+  MP={mode:NET.mode,me:NET.seat|0,n,rnd:mulberry(s|0),sc,win:5,hp:100,total:10,prog:0,pen:0,t:0,t0:0,fin:0,pf:0,pfins:{},
       cd:NET.mode==='frei'?0:3.6,c0:performance.now()+3600,rs:0,rt:0,end:0,res:null,q:0,ht:0};
-  RP.seen=RP.on=false;RP.fl=0;RP.aux=NET.mode==='kampf'?100:0;
+  remClear();for(const x of NET.roster){if(x.id===(NET.seat|0))continue;const R=remGet(x.id);R.name=x.name;R.pl=x.pl;R.fl=0;R.aux=NET.mode==='kampf'?100:0;R.seen=R.on=false;}
+  RP=remGet(NET.roster.find(x=>x.id!==(NET.seat|0))?.id||1);
   startGame(NET.mode==='frei'?'ground':'air',null,1);
-  if(NET.mode!=='frei'){hintMsg=NET.mode==='kampf'?'gun':'Fliege durch alle '+MP.total+' Ringe – schneller als '+NET.peer+'!';hintT=9;}
-  toast(MODES.find(x=>x[0]===NET.mode)[1]);
+  if(NET.mode!=='frei'){hintMsg=NET.mode==='kampf'?'gun':'Fliege durch alle '+MP.total+' Ringe!';hintT=9;}
+  toast(MODES.find(x=>x[0]===NET.mode)[1]+' · '+n+' Piloten');
 }
-/* liefert true, solange das Flugzeug stillsteht (Countdown) */
 function mpTick(dt){
   const M=MP;
   if(M.end){if((M.end-=dt)>0)return false;mpOver();return true;}
   if(M.rs&&(M.rs-=dt)<=0){
-    /* Gemeinsam fliegen: nach einem Absturz geht es kurz vor dem nächsten Ring weiter */
-    M.rs=0;spawn('air');
+    M.rs=0;spawn('air');weapReset(plane);
     const P=plane,r=rings[0],f=[Math.sin(r.h),0,-Math.cos(r.h)];
     P.p=[r.x-f[0]*900,r.y,r.z-f[2]*900];P.p[1]=Math.max(r.y,obstH(P.p[0],P.p[2])+110);P.prev=P.p.slice();
     P.q=[0,Math.sin(-r.h/2),0,Math.cos(-r.h/2)];P.v=scale(f,62*VK);cam.dir=f;toast('Weiter geht es!');
   }
-  if(M.rt&&performance.now()>=M.rt){M.rt=0;M.hp=100;M.cd=3.6;M.c0=performance.now()+3600;bullets=[];spawn('air');toast('Nächste Runde');return true;}
+  if(M.rt&&performance.now()>=M.rt){M.rt=0;M.hp=100;weapReset(plane);M.cd=3.6;M.c0=performance.now()+3600;bullets=[];rockets=[];flares=[];spawn('air');toast('Nächste Runde');return true;}
   if(M.cd>0){
-    /* nach der Uhr, nicht nach Bildern – so starten beide gleichzeitig, auch wenn ein Gerät langsamer ist */
     const c=Math.ceil(M.cd),n=Math.ceil(M.cd=(M.c0-performance.now())/1e3);
     if(n!==c&&n<4){toast(n>0?String(n):'Los!');sfx(n>0?'click':'start');}
     if(M.cd<=0)M.t0=M.c0;
@@ -2309,44 +2510,48 @@ function mpTick(dt){
   }
   M.t=(performance.now()-M.t0)/1e3;
   if(M.mode==='rennen'){
-    /* Es zählt die Zeit samt Strafsekunden: wer im Ziel ist, wartet kurz, ob der andere noch schneller war */
     if(M.fin){if(M.pf)mpEnd(M.fin<=M.pf?1:0);else if(M.t>M.fin+.6)mpEnd(1);}
     else if(M.pf&&M.t+M.pen*5>=M.pf)mpEnd(0);
-  }else if(M.mode==='kampf'&&!M.rt&&!plane.dead&&RP.on&&!(RP.fl&9)&&len(sub(plane.p,RP.p))<8){netSend({k:'c'});crash('ground');}
+  }else if(M.mode==='kampf'&&!M.rt&&!plane.dead){
+    for(const [id,R] of foesLive())if(len(sub(plane.p,R.p))<8){netSend({k:'c',t:id});crash('ground');break;}
+  }
   return false;
 }
-function mpRing(){const M=MP;if(!rings.length&&!M.fin&&!M.res){M.fin=M.t+M.pen*5;netSend({k:'fin',t:M.fin});toast('Im Ziel!');}}
+function mpRing(){const M=MP;if(!rings.length&&!M.fin&&!M.res){M.fin=M.t+M.pen*5;netSend({k:'fin',t:M.fin,id:NET.seat|0});toast('Im Ziel!');}}
 function mpEnd(w,why){const M=MP;if(M.end)return;M.res={w,why};M.end=1.6;sfx(w?'win':'fail');toast(w===1?'Gewonnen!':w?'Unentschieden!':'Verloren!');}
 function mpCrash(){
   const M=MP;
   if(M.mode==='frei'){M.rs=2.6;streak=0;}
   else if(M.end||M.rt)return;
-  else if(M.mode==='kampf'){netSend({k:'x'});mpPoint(1-M.me);}
-  else if(!M.fin){netSend({k:'x'});mpEnd(0,'Du bist abgestürzt – damit gewinnt '+NET.peer+'.');}
+  else if(M.mode==='kampf'){netSend({k:'x',id:NET.seat|0});/* Punkt bekommt der letzte Treffer über mpHit/mpPoint */}
+  else if(!M.fin){netSend({k:'x',id:NET.seat|0});mpEnd(0,'Du bist abgestürzt.');}
 }
-function mpDown(){
+function mpDown(id){
   const M=MP;
-  if(M.mode==='kampf')mpPoint(M.me);
-  else if(M.mode==='rennen'&&!M.pf)mpEnd(1,NET.peer+' ist abgestürzt.');
+  if(M.mode==='kampf'){/* Abschuss-Punkte kommen über Treffer; Absturz ohne Treffer: kein Punkt */}
+  else if(M.mode==='rennen'&&!M.pf)mpEnd(1,'Ein Mitspieler ist abgestürzt.');
 }
 function mpPoint(i){
-  const M=MP,s=M.sc;s[i]++;
-  if(Math.max(s[0],s[1])>=M.win){M.end=0;mpEnd(s[0]===s[1]?2:s[M.me]>s[1-M.me]?1:0);}
-  else{M.rt=performance.now()+3200;toast(i===M.me?'Punkt für dich!':'Punkt für '+NET.peer);if(i===M.me)sfx('perfect');}
+  const M=MP;if(i==null||i<0)return;M.sc[i]=(M.sc[i]|0)+1;
+  const best=Math.max(0,...Object.values(M.sc));
+  if(best>=M.win){M.end=0;const my=M.sc[M.me]|0;const lead=Object.entries(M.sc).sort((a,b)=>b[1]-a[1]);
+    const tie=lead.length>1&&lead[0][1]===lead[1][1];mpEnd(tie?2:((+lead[0][0])===M.me?1:0));}
+  else{M.rt=performance.now()+2800;toast((i===M.me?'Punkt für dich!':'Punkt für '+(remGet(i).name||('Pilot '+i)))+' ('+(M.sc[i]|0)+')');if(i===M.me)sfx('perfect');}
 }
-function mpHit(d){
+function mpHit(d,from){
   const M=MP;
   if(M.mode!=='kampf'||plane.dead||M.rt||M.end||M.cd>0)return;
-  M.hp-=clamp(d|0,0,20);M.ht=.3;sfx('hit');
-  if(M.hp<=0)crash('shot');
+  M.hp-=clamp(d|0,0,50);M.ht=.3;sfx('hit');
+  if(M.hp<=0){if(from!=null)mpPoint(from);crash('shot');}
 }
+
 function mpOver(){
-  const M=MP,w=M.res.w,race=M.mode==='rennen',earn=(race?[50,250,120]:[80,400,200])[w],sc=M.sc[M.me]+' : '+M.sc[1-M.me];
+  const M=MP,w=M.res.w,race=M.mode==='rennen',earn=(race?[50,250,120]:[80,400,200])[w],sc=(M.sc[M.me]|0)+' Kills';
   state='over';
   showOver('Mehrspieler · '+(race?'Rennen':'Luftkampf'),w===1?'Gewonnen!':w?'Unentschieden!':'Verloren!',
-    (M.res.why||(race?(w?'Du warst schneller als '+NET.peer+'.':NET.peer+' war schneller.'):'Endstand '+sc+' gegen '+NET.peer+'.'))+
-      (NET.host?'':' '+NET.peer+' kann die nächste Runde starten.'),
-    [[eur(earn),'Verdient']].concat(race?[[M.prog+' / '+M.total,'Ringe'],[fmtT(M.fin||M.t+M.pen*5),'Zeit']]:[[sc,'Punkte']],[[eur(money+earn),'Kontostand']]),earn);
+    (M.res.why||(race?(w?'Du warst am schnellsten.':'Ein anderer Pilot war schneller.'):'Dein Ergebnis: '+sc+' (Ziel '+M.win+').'))+
+      (NET.host?'':' Der Gastgeber kann die nächste Runde starten.'),
+    [[eur(earn),'Verdient']].concat(race?[[M.prog+' / '+M.total,'Ringe'],[fmtT(M.fin||M.t+M.pen*5),'Zeit']]:[[sc,'Punkte'],[M.n+' Piloten','Lobby']],[[eur(money+earn),'Kontostand']]),earn);
 }
 
 /* Lobby */
@@ -2371,21 +2576,21 @@ function buildMp(){
     cfg=()=>{netSend({k:'cfg',m:NET.mode,a:NET.ap});buildMp();};
   if(!window.RTCPeerConnection){p('Dieser Browser unterstützt leider keine Direktverbindung zwischen zwei Geräten.');return;}
   if(!S){
-    p('Fliegt zu zweit: Einer erstellt ein Spiel und gibt dem anderen den Spiel-Code mit 6 Zeichen.');
+    p('Bis zu 8 Piloten: Einer erstellt ein Spiel und teilt den 6-Zeichen-Code. Die anderen treten bei.');
     lbl('Dein Name');
     const i=mk('input');i.type='text';i.maxLength=16;i.placeholder='Pilot';i.value=NET.name;i.oninput=()=>{NET.name=i.value.trim();store.set('name',NET.name);};E.append(i);
     const r=row();btn(r,'Spiel erstellen',netHostR,1);btn(r,'Spiel beitreten',()=>{NET.step='g1';NET.err='';NET.last='';buildMp();});
     if(NET.rf)btn(r,'Mit langen Codes verbinden',netHost);
-    p('Am zuverlässigsten klappt es, wenn beide im selben WLAN sind. Über das Internet funktioniert es mit den meisten Routern, über Mobilfunk oft nicht. '+
-      'Den Verbindungsaufbau vermittelt der freie Dienst ntfy.sh, geflogen wird direkt von Gerät zu Gerät.','note');
+    p('Am zuverlässigsten im selben WLAN. Der Gastgeber vermittelt die Verbindungen; geflogen wird danach direkt.','note');
   }else if(S==='r1'){
     if(NET.rok){
-      p('Dein Spiel-Code:');E.append(mk('div','code',NET.room));
+      p('Dein Spiel-Code (bis 8 Piloten):');E.append(mk('div','code',NET.room));
       const r=row();share(r,NET.room);cancel(r);
-      p('Dein Mitspieler tippt auf „Spiel beitreten“ und gibt diesen Code ein. Lass das Spiel so lange geöffnet.','note');
+      p('Weitere Spieler können beitreten, bis du startest. Aktuell verbunden: '+(peerList().length+1)+' / '+MAXP+'.','note');
     }else{p('Spiel wird vorbereitet …');cancel(row());}
   }else if(S==='r2'){
-    p('Mitspieler gefunden – Verbindung wird aufgebaut …');cancel(row());
+    p('Mitspieler wird verbunden … ('+(peerList().length+1)+' / '+MAXP+')');
+    const r=row();btn(r,'Weiter warten',()=>{NET.step='r1';buildMp();});cancel(r);
   }else if(S==='r3'){
     p(NET.pc?'Spiel gefunden – Verbindung wird aufgebaut …':'Suche das Spiel '+NET.room+' …');cancel(row());
   }else if(S==='h1'){
@@ -2405,19 +2610,23 @@ function buildMp(){
   }else if(S==='h3'){
     p('Verbindung wird aufgebaut …');cancel(row());
   }else{
-    const h=p('Verbunden mit '),pg=mk('span','',NET.ping+' ms'),md=MODES.find(m=>m[0]===NET.mode)||MODES[0];
-    pg.id='mpPing';h.append(mk('b','',NET.peer),' ('+planeDef(NET.pp).name+') · Verzögerung ',pg);
-    p('Du fliegst: '+planeDef(curPlane).name+' – im Hangar kannst du wechseln.','note');
-    if(NET.old)p('Achtung: Ihr habt unterschiedliche Versionen des Spiels. Bitte nehmt beide den neuesten Code.','note err');
+    const md=MODES.find(m=>m[0]===NET.mode)||MODES[0],ros=rosterList(),pg=mk('span','',NET.ping+' ms');pg.id='mpPing';
+    const h=p('Lobby · '+(ros.length)+' / '+MAXP+' · Verzögerung ');h.append(pg);
+    lbl('Piloten');
+    const list=mk('div','chips');E.append(list);
+    for(const x of ros){const b=mk('button','chip'+(x.id===(NET.seat|0)?' on':''),(x.id===0?'★ ':'')+x.name+' · '+planeDef(x.pl).name);b.disabled=true;list.append(b);}
+    p('Du fliegst: '+planeDef(curPlane).name+(NET.host?' · Weitere können noch beitreten, solange du nicht startest.':' – der Gastgeber startet.'), 'note');
+    if(NET.old)p('Achtung: Unterschiedliche Spielversionen. Bitte alle den neuesten Stand laden.','note err');
     lbl('Spielart');
     if(NET.host){
       const c=mk('div','chips'),d=mk('div','chips');E.append(c);
-      for(const m of MODES){const b=mk('button','chip'+(m===md?' on':''),m[1]);b.onclick=()=>{NET.mode=m[0];sfx('click');cfg();};c.append(b);}
+      for(const m of MODES){const b=mk('button','chip'+(m[0]===md[0]?' on':''),m[1]);b.onclick=()=>{NET.mode=m[0];sfx('click');cfg();};c.append(b);}
       p(md[2],'note');lbl('Flugplatz');E.append(d);
       AIRPORTS.forEach((A,i)=>{const b=mk('button','chip'+(i===NET.ap?' on':''),A.name);b.onclick=()=>{NET.ap=i;sfx('click');cfg();};d.append(b);});
+      if(NET.room&&NET.es)p('Spiel-Code noch offen: '+NET.room+' ('+(ros.length)+' / '+MAXP+')','note');
       const r=row();btn(r,'Spiel starten',mpGo,1);cancel(r);
     }else{
-      p(md[1]+' · Flugplatz '+AIRPORTS[NET.ap].name);p(md[2],'note');p(NET.peer+' startet das Spiel.','note');cancel(row());
+      p(md[1]+' · Flugplatz '+AIRPORTS[NET.ap].name);p(md[2],'note');cancel(row());
     }
   }
   if(NET.err)p(NET.err,'note'+(NET.up?'':' err'));
@@ -2474,8 +2683,9 @@ function startGame(mode,md,keep){
   audioInit();curMis=md||null;viewPlane=curPlane;reset(mode,curMis);state='play';simT=0;lastT=0;
   updateChunks(plane.p[0],plane.p[2],150);
   for(const k in act)act[k]=false;
-  show('menu',false);show('over',false);show('pause',false);show('save',false);show('ui',true);show('tFire',gunOn());
-  $('keys').textContent='C Kamera · P Pause · M Ton'+(gunOn()?' · Linksklick / X Feuer':'');
+  show('menu',false);show('over',false);show('pause',false);show('save',false);show('gift',false);show('ui',true);
+  const armed=gunOn();show('tFire',armed);show('tRkt',armed);show('tFlr',armed);show('ammoHud',armed);
+  $('keys').textContent='C Kamera · P Pause · M Ton'+(armed?' · Linksklick Kanone · Rechtsklick/V Rakete · Z Flares':'');
   $('pTxt').textContent=MP?'Achtung: Im Mehrspieler-Spiel fliegt dein Flugzeug währenddessen weiter!':'Durchatmen. Das Flugzeug wartet auf dich.';
   $('bMenu').textContent=MP?'Runde beenden':'Hauptmenü';
   sfx('start');
@@ -2494,7 +2704,7 @@ function toMenu(){
     MP=null;menuTab='mp';
   }
   state='menu';viewPlane=curPlane;reset('ground',null,viewPlane);
-  show('pause',false);show('over',false);show('ui',false);show('menu',true);buildMenu();setTab(menuTab);
+  show('pause',false);show('over',false);show('ui',false);show('ammoHud',false);show('menu',true);buildMenu();setTab(menuTab);
 }
 function gameOver(){
   state='over';
@@ -2649,7 +2859,7 @@ window.__game={get plane(){return plane;},get state(){return state;},get rings()
   get targets(){return targets;},get PD(){return PD;},get money(){return money;},get VK(){return VK;},
   set assist(v){assist=v;},set state(v){state=v;},act,inp,joy,cam,groundH,terrainH,hitB,step:physStep,tick:gameTick,start:startGame,
   goal:goalPt,audio:audioLevel,sfx,MISSIONS,PLANES,AIRPORTS,apL,apW,rwAt,get DEST(){return DEST;},get AP(){return AP;},get aud(){return aud;},get AC(){return AC;},
-  get MP(){return MP;},NET,RP,netHost,netJoin,netAnswer,mpGo,sdpPack,sdpUnpack,netHostR,netJoinAny,savePack,saveLoad,giftRedeem,giftOk,store};
+  get MP(){return MP;},NET,RP,remotes,rockets,flares,netHost,netJoin,netAnswer,mpGo,sdpPack,sdpUnpack,netHostR,netJoinAny,savePack,saveLoad,giftRedeem,giftOk,store};
 requestAnimationFrame(frame);
 </script>
 </body>
