@@ -13,4 +13,4 @@ Dann im Browser öffnen: `http://127.0.0.1:8766`
 
 ## Online spielen
 
-https://rawcdn.githack.com/Andie348/Andie348/805386639f0b7641069a31a42109b854fb5003dd/index.html
+https://rawcdn.githack.com/Andie348/Andie348/15bd7f83498d015026c7322e7938565db752b66d/index.html
