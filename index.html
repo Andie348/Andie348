@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="minimap-v18">
+<meta name="himmels-build" content="minimap-rotate-v19">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1900,95 +1900,118 @@ function rebuildMinimap(cx,cz,range,size){
       const i=((py+dy)*size+px+dx)*4;d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=230;
     }
   }
-  /* Küstenlinie leicht nachzeichnen über Wasser-Schwellwert entfällt – Raster reicht */
   ctx.putImageData(img,0,0);
-  /* Flugplätze als Pisten */
-  ctx.save();
+  /* Flugplätze als Pisten (nordfest auf der Terrain-Textur) */
   for(const A of AIRPORTS){
     const ax=(A.x-cx)/scale+size/2, ay=-(A.z-cz)/scale+size/2;
     const len=A.len/scale, ww=Math.max(2,A.w/scale);
-    ctx.translate(ax,ay);ctx.rotate(-A.hd*DEG);
-    ctx.fillStyle='rgba(226,232,240,.85)';ctx.fillRect(-ww/2,-len/2,ww,len);
-    ctx.fillStyle='rgba(251,191,36,.9)';ctx.fillRect(-1.2,-len/2,2.4,6);
-    ctx.setTransform(1,0,0,1,0,0);
+    ctx.save();ctx.translate(ax,ay);ctx.rotate(-A.hd*DEG);
+    ctx.fillStyle='rgba(226,232,240,.9)';ctx.fillRect(-ww/2,-len/2,ww,len);
+    ctx.fillStyle='rgba(251,191,36,.95)';ctx.fillRect(-1.5,-len/2,3,7);
+    ctx.restore();
   }
-  /* Stadt-Markierung */
   const scx=(CITY_X-cx)/scale+size/2,scy=-(CITY_Z-cz)/scale+size/2,sr=CITY_R/scale;
   ctx.strokeStyle='rgba(148,163,184,.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(scx,scy,sr,0,TAU);ctx.stroke();
-  ctx.restore();
-  mmap.cx=cx;mmap.cz=cz;
+  mmap.cx=cx;mmap.cz=cz;mmap.scale=scale;
 }
 function drawMinimap(w,h,P){
   if(state!=='play'&&state!=='pause')return;
   const touchUI=isTouch, size=Math.round(Math.min(touchUI?Math.min(230,w*.48):Math.min(340,w*.34),h*(touchUI?.38:.48)));
   const range=mmap.range, pad=12;
   const mx=w-size-pad, my=pad+(touchUI?48:12);
-  const now=performance.now();
+  const now=performance.now(), cx0=mx+size/2, cy0=my+size/2;
   if(!mmap.cvs||mmap.size!==size||Math.hypot(P.p[0]-mmap.cx,P.p[2]-mmap.cz)>220||now-mmap.t>900){
     rebuildMinimap(P.p[0],P.p[2],range,size);mmap.t=now;
   }
-  const scale=(range*2)/size;
+  const scale=mmap.scale||(range*2)/size;
+  const th=P.hdg*DEG, c=Math.cos(th), s=Math.sin(th);
+  /* Kurs oben: Weltpunkt -> Kartenpixel (Pfeil bleibt fest nach oben) */
+  const toMap=(x,z)=>{
+    const dx=x-P.p[0], dz=z-P.p[2];
+    return {x:cx0+(dx*c+dz*s)/scale, y:cy0+(-dx*s+dz*c)/scale};
+  };
+  const inMap=(p)=>p.x>mx-8&&p.x<mx+size+8&&p.y>my-8&&p.y<my+size+8;
   hctx.save();
-  /* Rahmen */
   hctx.fillStyle='rgba(8,12,22,.55)';
   rrect(mx-8,my-22,size+16,size+36,14);hctx.fill();
   hctx.strokeStyle='rgba(148,163,184,.35)';hctx.lineWidth=1;hctx.stroke();
   hctx.fillStyle='#94a3b8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='top';
   hctx.fillText('KARTE',mx,my-16);
   hctx.beginPath();rrect(mx,my,size,size,10);hctx.clip();
-  hctx.drawImage(mmap.cvs,mx,my);
-  /* Grid */
-  hctx.strokeStyle='rgba(255,255,255,.06)';hctx.lineWidth=1;
-  for(let i=1;i<4;i++){const t=mx+size*i/4;hctx.beginPath();hctx.moveTo(t,my);hctx.lineTo(t,my+size);hctx.stroke();
-    const u=my+size*i/4;hctx.beginPath();hctx.moveTo(mx,u);hctx.lineTo(mx+size,u);hctx.stroke();}
-  const toMap=(x,z)=>({x:mx+(x-mmap.cx)/scale+size/2, y:my-(z-mmap.cz)/scale+size/2});
-  const inMap=(p)=>p.x>mx-6&&p.x<mx+size+6&&p.y>my-6&&p.y<my+size+6;
+  /* Landschaft mit Kurs drehen – Offset falls die Textur zwischendurch veraltet ist */
+  hctx.save();
+  const px=(P.p[0]-mmap.cx)/scale, py=-(P.p[2]-mmap.cz)/scale;
+  hctx.translate(cx0,cy0);hctx.rotate(-th);
+  hctx.drawImage(mmap.cvs,-size/2-px,-size/2-py);
+  hctx.restore();
   /* Ringe */
   for(const r of rings){const p=toMap(r.x,r.z);if(!inMap(p))continue;
     hctx.strokeStyle='rgba(251,191,36,.75)';hctx.lineWidth=1.5;hctx.beginPath();hctx.arc(p.x,p.y,4,0,TAU);hctx.stroke();}
-  /* Missionsziele / Gegner-Bots */
+  /* Missionsziele / Gegner */
   for(const t of targets){if(t.dead)continue;const p=toMap(t.p[0],t.p[2]);if(!inMap(p))continue;
     const foe=t.kind==='fighter'||t.kind==='drone'||t.kind==='base';
     hctx.fillStyle=foe?'#f87171':(t.c?`rgb(${(t.c[0]*255)|0},${(t.c[1]*255)|0},${(t.c[2]*255)|0})`:'#fbbf24');
-    if(t.kind==='base'){hctx.fillRect(p.x-4,p.y-4,8,8);}
+    if(t.kind==='base')hctx.fillRect(p.x-4,p.y-4,8,8);
     else{hctx.beginPath();hctx.arc(p.x,p.y,t.kind==='fighter'?5:4,0,TAU);hctx.fill();}
-    if(t.nose){hctx.strokeStyle='rgba(248,113,113,.85)';hctx.beginPath();hctx.moveTo(p.x,p.y);hctx.lineTo(p.x+t.nose[0]*10,p.y-t.nose[2]*10);hctx.stroke();}
   }
-  /* Mitspieler */
+  /* Mitspieler (Orientierung relativ zum eigenen Kurs) */
   if(MP)for(const id of Object.keys(remotes)){
     const R=remotes[id];if(!(R.on&&!(R.fl&1)))continue;
     const p=toMap(R.p[0],R.p[2]);if(!inMap(p))continue;
     const foe=MP.mode==='kampf', col=foe?'#f87171':'#38bdf8';
-    const fwd=qRot(R.q,[0,0,-1]);
+    const rf=qRot(R.q,[0,0,-1]);
+    const rx=(rf[0]*c+rf[2]*s), ry=(-rf[0]*s+rf[2]*c);
     hctx.fillStyle=col;hctx.beginPath();
-    hctx.moveTo(p.x+fwd[0]*8,p.y-fwd[2]*8);
-    hctx.lineTo(p.x-fwd[0]*5-fwd[2]*4,p.y+fwd[2]*5-fwd[0]*4);
-    hctx.lineTo(p.x-fwd[0]*5+fwd[2]*4,p.y+fwd[2]*5+fwd[0]*4);
+    hctx.moveTo(p.x+rx*8,p.y+ry*8);
+    hctx.lineTo(p.x-rx*5-ry*4,p.y-ry*5+rx*4);
+    hctx.lineTo(p.x-rx*5+ry*4,p.y-ry*5-rx*4);
     hctx.closePath();hctx.fill();
     hctx.fillStyle='#f3f4f6';hctx.font='700 9px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='bottom';
     hctx.fillText((R.name||('P'+id)).slice(0,8),p.x,p.y-9);
   }
-  /* Spieler */
-  const me=toMap(P.p[0],P.p[2]);
-  const pf=qRot(P.q,[0,0,-1]);
+  /* Landeplätze beschriften (Text bleibt lesbar) */
+  hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='bottom';
+  for(const A of AIRPORTS){
+    const p=toMap(A.x,A.z);if(!inMap(p))continue;
+    hctx.fillStyle='rgba(8,12,22,.72)';
+    const lab=A.name, tw=hctx.measureText(lab).width;
+    rrect(p.x-tw/2-4,p.y-18,tw+8,14,4);hctx.fill();
+    hctx.fillStyle='#fbbf24';hctx.fillText(lab,p.x,p.y-6);
+    hctx.fillStyle='#e2e8f0';hctx.beginPath();hctx.arc(p.x,p.y,2.5,0,TAU);hctx.fill();
+  }
+  /* Stadt-Label */
+  {
+    const p=toMap(CITY_X,CITY_Z);
+    if(inMap(p)){
+      hctx.fillStyle='rgba(8,12,22,.65)';const lab='Stadt',tw=hctx.measureText(lab).width;
+      rrect(p.x-tw/2-4,p.y-16,tw+8,13,4);hctx.fill();
+      hctx.fillStyle='#d1d5db';hctx.fillText(lab,p.x,p.y-5);
+    }
+  }
+  /* Spielerpfeil fest nach oben in der Mitte */
   hctx.fillStyle='#fbbf24';hctx.strokeStyle='#0f172a';hctx.lineWidth=1.5;
   hctx.beginPath();
-  hctx.moveTo(me.x+pf[0]*10,me.y-pf[2]*10);
-  hctx.lineTo(me.x-pf[0]*6-pf[2]*5,me.y+pf[2]*6-pf[0]*5);
-  hctx.lineTo(me.x-pf[0]*3,me.y+pf[2]*3);
-  hctx.lineTo(me.x-pf[0]*6+pf[2]*5,me.y+pf[2]*6+pf[0]*5);
+  hctx.moveTo(cx0,cy0-11);
+  hctx.lineTo(cx0-7,cy0+8);
+  hctx.lineTo(cx0,cy0+3);
+  hctx.lineTo(cx0+7,cy0+8);
   hctx.closePath();hctx.fill();hctx.stroke();
   hctx.restore();
-  /* Nordpfeil + Legende */
-  hctx.fillStyle='#e2e8f0';hctx.font='700 9px ui-monospace,Menlo,monospace';hctx.textAlign='right';hctx.textBaseline='top';
-  hctx.fillText('N',mx+size-6,my+6);
+  /* Nordmarkierung wandert mit der gedrehten Karte */
+  {
+    const n=toMap(P.p[0],P.p[2]-800);
+    if(n.x>mx+8&&n.x<mx+size-8&&n.y>my+8&&n.y<my+size-8){
+      hctx.fillStyle='#e2e8f0';hctx.font='800 11px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
+      hctx.fillText('N',n.x,n.y);
+    }
+  }
   hctx.font='600 8px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='bottom';
   let lx=mx+4;const ly=my+size-4;
   const chip=(lab,col)=>{hctx.fillStyle=col;hctx.fillRect(lx,ly-8,6,6);hctx.fillStyle='#94a3b8';hctx.fillText(lab,lx+9,ly);lx+=9+hctx.measureText(lab).width+10;};
   chip('Du','#fbbf24');
   if(MP)chip(MP.mode==='kampf'?'Gegner':'Team',MP.mode==='kampf'?'#f87171':'#38bdf8');
   if(targets.some(t=>!t.dead&&(t.kind==='fighter'||t.kind==='drone'||t.kind==='base')))chip('Feind','#f87171');
-  if(rings.length)chip('Ring','#fbbf24');
+  chip('Platz','#fbbf24');
 }
 
 function drawHud(){
