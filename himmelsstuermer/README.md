@@ -14,3 +14,7 @@ Dann im Browser öffnen: `http://127.0.0.1:8766`
 ## Online spielen
 
 https://rawcdn.githack.com/Andie348/Andie348/7ad70914b2e1333c2dc7d0569fe05413fccfc665/index.html
+
+## Credits
+
+- Maschinengewehr-Sound: [KuraiWolf](https://opengameart.org/content/light-machine-gun) (CC-BY 4.0)

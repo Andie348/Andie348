@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="gun-sfx-v16">
+<meta name="himmels-build" content="mg-sample-v17">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -288,7 +288,7 @@ body.touch #ammoHud{left:14px;top:100px;font-size:10px}
       <button class="optb" id="bSave">Spielstand</button>
       <button class="optb" id="bGift">Code einlösen</button>
     </div>
-    <div class="foot">Flugzeug: <span id="mPlane">Spatz</span> · Rekord: <span id="mBest">0</span> Punkte<span class="keyOnly"> · Auf dem Handy erscheinen automatisch Touch-Steuerungen.</span></div>
+    <div class="foot">Flugzeug: <span id="mPlane">Spatz</span> · Rekord: <span id="mBest">0</span> Punkte<span class="keyOnly"> · Auf dem Handy erscheinen automatisch Touch-Steuerungen.</span><br>MG-Sound: KuraiWolf (CC-BY 4.0) via OpenGameArt</div>
   </div>
 </div>
 
@@ -2255,9 +2255,32 @@ function audioInit(){
   /* Überziehwarnung (schnarrender Dauerton) und Bodenwarnung (aufsteigender Heulton) */
   const stG=G(0,master),stF=Fl('bandpass',1500,1.5,stG);Os('sawtooth',432,stF);Os('square',437,stF);
   const gpG=G(0,master),gp=Os('triangle',500,gpG);
-  aud={master,an,wn,bn,fx,fxR,exG,exLP,prG,hsG,jit,jcG,jcLP,jG,jLP,jM,fanG,fanBP,rG,cM,abG,whG,wh1,wh2,wh3,whB,wG,wBP,wM,bfG,gG,gLP,stG,gpG,gp,eb:{},ex:null,pr:null,jc:null,eid:'',ref:1,N:0,t:AC.currentTime};
+  aud={master,an,wn,bn,fx,fxR,exG,exLP,prG,hsG,jit,jcG,jcLP,jG,jLP,jM,fanG,fanBP,rG,cM,abG,whG,wh1,wh2,wh3,whB,wG,wBP,wM,bfG,gG,gLP,stG,gpG,gp,eb:{},ex:null,pr:null,jc:null,eid:'',ref:1,N:0,t:AC.currentTime,mg:null,mgGain:G(.9,fxR)};
+  loadGunSamples();
   AC.resume();
   if(sil&&!muted){const pr=sil.play();if(pr&&pr.catch)pr.catch(()=>{});}
+}
+/* Maschinengewehr-Sample (KuraiWolf / OpenGameArt, CC-BY 4.0) – eingebettet + Datei mg_shot.mp3 */
+const MG_B64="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";
+function b64ToBuf(s){
+  const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;
+}
+function loadGunSamples(){
+  if(!AC||!aud)return;
+  const decode=ab=>AC.decodeAudioData(ab.slice(0)).then(buf=>{aud.mg=buf;}).catch(()=>{});
+  decode(b64ToBuf(MG_B64));
+  const base=document.currentScript&&document.currentScript.src?document.currentScript.src:location.href;
+  const url=new URL('mg_shot.mp3',base.includes('.html')?base:base.replace(/\/?$/,'/')+'index.html');
+  fetch(url.href).then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(decode).catch(()=>{});
+}
+function playGunSample(vol,rate){
+  if(!aud||!aud.mg)return false;
+  const t=AC.currentTime,s=AC.createBufferSource();
+  s.buffer=aud.mg;s.playbackRate.value=rate||(0.92+Math.random()*0.16);
+  const g=AC.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime((vol||1)*.85,t+.001);
+  g.gain.exponentialRampToValueAtTime(.001,t+Math.max(.08,aud.mg.duration/(s.playbackRate.value||1)));
+  s.connect(g);g.connect(aud.mgGain||aud.fxR);s.start(t);s.stop(t+aud.mg.duration+0.05);
+  return true;
 }
 for(const t of ['pointerdown','pointerup','touchend','click','keydown'])addEventListener(t,audioInit,true);
 function audioUpdate(){
@@ -2348,8 +2371,8 @@ function sfx(k,v){
   else if(k==='pop'){burst(t,.035,7000,2500,.6,'highpass',R);tone(320,t,.09,'sine',.35,90,R);burst(t+.02,.25,1800,500,.18,'bandpass',R);}
   else if(k==='boom'){burst(t,.07,6000,2000,.55,'highpass',R);burst(t,1.3,1800,70,.8,'lowpass',R,B);tone(110,t,.7,'sine',.4,36,R);}
   else if(k==='hit'){burst(t,.05,2400,400,.28*v,'bandpass',R,0,1.4);burst(t,.08,900,120,.22*v,'lowpass',R,B);tone(140,t,.06,'sine',.1*v,60,R);}
-  else if(k==='gun'){gunShot(t,v,PD&&PD.snd==='jet'?'jet':'prop');}
-  else if(k==='gunE'){gunShot(t,v,'enemy');}
+  else if(k==='gun'){if(!playGunSample(v*(PD&&PD.snd==='jet'?.95:1.05),PD&&PD.snd==='jet'?1.08:0.95))gunShot(t,v,PD&&PD.snd==='jet'?'jet':'prop');}
+  else if(k==='gunE'){if(!playGunSample(v*.45,0.9+Math.random()*0.15))gunShot(t,v,'enemy');}
   else if(k==='rkt'){
     burst(t,.06,5000,900,.45,'highpass',R);burst(t,.55,900,120,.55,'lowpass',R,B);tone(140,t,.35,'sawtooth',.22,40,R);
     tone(70,t,.5,'sine',.3,28,R);burst(t+.05,.4,1600,200,.25,'bandpass',R);
