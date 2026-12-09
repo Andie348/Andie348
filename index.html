@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="minimap-rotate-v19">
+<meta name="himmels-build" content="minimap-corners-v20">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1888,29 +1888,31 @@ function mmapColor(h,x,z){
   if(h>280){const s=clamp((h-280)/240,0,1);return [lerp(70,130,s),lerp(95,110,s),lerp(45,70,s)];}
   const g=clamp(h/280,0,1);return [lerp(48,95,g),lerp(110,130,g),lerp(42,55,g)];
 }
-function rebuildMinimap(cx,cz,range,size){
-  if(!mmap.cvs||mmap.size!==size){
-    mmap.cvs=document.createElement('canvas');mmap.cvs.width=mmap.cvs.height=size;mmap.size=size;mmap.ctx=mmap.cvs.getContext('2d');
+function rebuildMinimap(cx,cz,range,viewSize){
+  /* √2 größer: beim Drehen bleiben die Ecken des sichtbaren Quadrats gefüllt */
+  const cover=Math.ceil(viewSize*Math.SQRT2)+2, coverRange=range*Math.SQRT2;
+  if(!mmap.cvs||mmap.cover!==cover){
+    mmap.cvs=document.createElement('canvas');mmap.cvs.width=mmap.cvs.height=cover;mmap.cover=cover;mmap.ctx=mmap.cvs.getContext('2d');
   }
-  const ctx=mmap.ctx,img=ctx.createImageData(size,size),d=img.data,step=4,scale=(range*2)/size;
-  for(let py=0;py<size;py+=step)for(let px=0;px<size;px+=step){
-    const wx=cx+(px-size/2)*scale, wz=cz-(py-size/2)*scale;
+  mmap.size=viewSize;
+  const ctx=mmap.ctx,img=ctx.createImageData(cover,cover),d=img.data,step=4,scale=(coverRange*2)/cover;
+  for(let py=0;py<cover;py+=step)for(let px=0;px<cover;px+=step){
+    const wx=cx+(px-cover/2)*scale, wz=cz-(py-cover/2)*scale;
     const h=terrainH(wx,wz),c=mmapColor(h,wx,wz);
-    for(let dy=0;dy<step&&py+dy<size;dy++)for(let dx=0;dx<step&&px+dx<size;dx++){
-      const i=((py+dy)*size+px+dx)*4;d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=230;
+    for(let dy=0;dy<step&&py+dy<cover;dy++)for(let dx=0;dx<step&&px+dx<cover;dx++){
+      const i=((py+dy)*cover+px+dx)*4;d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=255;
     }
   }
   ctx.putImageData(img,0,0);
-  /* Flugplätze als Pisten (nordfest auf der Terrain-Textur) */
   for(const A of AIRPORTS){
-    const ax=(A.x-cx)/scale+size/2, ay=-(A.z-cz)/scale+size/2;
+    const ax=(A.x-cx)/scale+cover/2, ay=-(A.z-cz)/scale+cover/2;
     const len=A.len/scale, ww=Math.max(2,A.w/scale);
     ctx.save();ctx.translate(ax,ay);ctx.rotate(-A.hd*DEG);
     ctx.fillStyle='rgba(226,232,240,.9)';ctx.fillRect(-ww/2,-len/2,ww,len);
     ctx.fillStyle='rgba(251,191,36,.95)';ctx.fillRect(-1.5,-len/2,3,7);
     ctx.restore();
   }
-  const scx=(CITY_X-cx)/scale+size/2,scy=-(CITY_Z-cz)/scale+size/2,sr=CITY_R/scale;
+  const scx=(CITY_X-cx)/scale+cover/2,scy=-(CITY_Z-cz)/scale+cover/2,sr=CITY_R/scale;
   ctx.strokeStyle='rgba(148,163,184,.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(scx,scy,sr,0,TAU);ctx.stroke();
   mmap.cx=cx;mmap.cz=cz;mmap.scale=scale;
 }
@@ -1923,7 +1925,7 @@ function drawMinimap(w,h,P){
   if(!mmap.cvs||mmap.size!==size||Math.hypot(P.p[0]-mmap.cx,P.p[2]-mmap.cz)>220||now-mmap.t>900){
     rebuildMinimap(P.p[0],P.p[2],range,size);mmap.t=now;
   }
-  const scale=mmap.scale||(range*2)/size;
+  const scale=mmap.scale||(range*2)/size, cover=mmap.cover||size;
   const th=P.hdg*DEG, c=Math.cos(th), s=Math.sin(th);
   /* Kurs oben: Weltpunkt -> Kartenpixel (Pfeil bleibt fest nach oben) */
   const toMap=(x,z)=>{
@@ -1938,11 +1940,12 @@ function drawMinimap(w,h,P){
   hctx.fillStyle='#94a3b8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='top';
   hctx.fillText('KARTE',mx,my-16);
   hctx.beginPath();rrect(mx,my,size,size,10);hctx.clip();
-  /* Landschaft mit Kurs drehen – Offset falls die Textur zwischendurch veraltet ist */
+  /* Untergrund + gedrehte Landschaft (√2-Puffer füllt die Ecken) */
+  hctx.fillStyle='#1a3a28';hctx.fillRect(mx,my,size,size);
   hctx.save();
   const px=(P.p[0]-mmap.cx)/scale, py=-(P.p[2]-mmap.cz)/scale;
   hctx.translate(cx0,cy0);hctx.rotate(-th);
-  hctx.drawImage(mmap.cvs,-size/2-px,-size/2-py);
+  hctx.drawImage(mmap.cvs,-cover/2-px,-cover/2-py);
   hctx.restore();
   /* Ringe */
   for(const r of rings){const p=toMap(r.x,r.z);if(!inMap(p))continue;
