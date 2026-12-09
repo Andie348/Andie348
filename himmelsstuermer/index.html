@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="quiet-orbit-v13">
+<meta name="himmels-build" content="dogfight-aim-v14">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1337,7 +1337,7 @@ function misTick(dt){
       if(t.dead)continue;
       if(t.kind==='drone'||t.kind==='fighter'||D.move){
         if(t.kind==='fighter'){
-          /* Jäger: Kreisen und leicht Richtung Spieler ziehen */
+          /* Jäger: Kreisen, Nase zeigt Flugrichtung – schießen nur geradeaus wie im echten Dogfight */
           const to=sub(P.p,t.p),dist=len(to)||1,want=scale(to,1/dist);
           t.a+=t.w*(70+t.spd*.35)/t.cr*dt;
           const ox=t.cx+Math.cos(t.a)*t.cr,oz=t.cz+Math.sin(t.a)*t.cr;
@@ -1345,14 +1345,24 @@ function misTick(dt){
           t.p[2]=lerp(t.p[2],oz+want[2]*Math.min(420,dist*.25),Math.min(1,dt*.55));
           const tgtY=Math.max(groundH(t.p[0],t.p[2]),0)+t.agl+Math.sin(simT*.7+t.a)*40;
           t.p[1]+=(tgtY-t.p[1])*Math.min(1,dt*.7);
+          /* Nase = Bahntangente (geradeaus), nicht auf den Spieler zielen */
+          const nose=norm([-Math.sin(t.a)*t.w, clamp((tgtY-t.p[1])*.015,-.22,.22), Math.cos(t.a)*t.w]);
+          t.nose=nose;
           t.fire-=dt;
-          if(t.fire<=0&&dist>120&&dist<1600){
-            const fwd=norm([want[0],clamp(want[1],-.35,.35),want[2]]);
-            if(dot(fwd,norm(sub(P.p,t.p)))>.55){
-              t.fire=.55+Math.random()*.9;
-              const o=add(t.p,scale(fwd,t.r+4)),v=add(scale(fwd,520),scale(P.v,.15));
-              bullets.push({p:o,v,life:0,own:-1,r:1,aid:-3});sfx('gunE');
-            }else t.fire=.2;
+          if(t.fire<=0&&dist>160&&dist<1400){
+            const align=dot(nose,want); /* Spieler muss vor der Nase liegen */
+            if(align>.91){
+              t.fire=.7+Math.random()*1.1;
+              /* oft bewusst daneben: Spread + gelegentlich gar nicht schießen */
+              if(Math.random()<.28){/* Feuerpause / verfehlt die Gelegenheit */}
+              else{
+                const spr=.045+(1-align)*0.35+Math.random()*.04;
+                const rx=(Math.random()-.5)*spr,ry=(Math.random()-.5)*spr*.7,rz=(Math.random()-.5)*spr;
+                const dir=norm([nose[0]+rx,nose[1]+ry,nose[2]+rz]);
+                const o=add(t.p,scale(dir,t.r+4)),v=scale(dir,480+Math.random()*40);
+                bullets.push({p:o,v,life:0,own:-1,r:1,aid:-3});sfx('gunE');
+              }
+            }else t.fire=.15+Math.random()*.25;
           }
         }else{
           t.a+=t.w*95/t.cr*dt;t.p[0]=t.cx+Math.cos(t.a)*t.cr;t.p[2]=t.cz+Math.sin(t.a)*t.cr;
@@ -1481,7 +1491,7 @@ function gunTick(dt){
     }
     const a=b.p.slice();addS(b.p,b.v,dt);b.life+=dt;
     if(b.r){
-      if(!plane.dead&&hitSeg(a,b.p,plane.p,11)){b.life=9;misArmorHit(AMMO.gDmg);puff(plane.p,5,[1,.55,.2]);}
+      if(!plane.dead&&hitSeg(a,b.p,plane.p,7.2)){b.life=9;misArmorHit(AMMO.gDmg);puff(plane.p,5,[1,.55,.2]);}
       continue;
     }
     let hit=false;
@@ -1735,7 +1745,7 @@ function render(time){
   if(state!=='menu')for(const t of targets){
     if(t.dead)continue;
     if(t.kind==='drone'||t.kind==='fighter'){
-      const f=norm([-Math.sin(t.a)*t.w,.05,Math.cos(t.a)*t.w]);
+      const f=t.nose||norm([-Math.sin(t.a)*t.w,.05,Math.cos(t.a)*t.w]);
       const rt=cross(f,[0,1,0]),rr=len(rt)>1e-4?norm(rt):[1,0,0],up=norm(cross(rr,f));
       const pl=meshPlanes[t.pl]||meshPlanes.blitz,sc=t.kind==='fighter'?1.35:1.5;
       setObj(mBasis(rr,up,scale(f,-1),t.p,sc),t.c,.12,1);drawMesh(pl);
