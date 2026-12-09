@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="mg-sample-v17">
+<meta name="himmels-build" content="minimap-v18">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -1048,6 +1048,7 @@ const eur=n=>Math.round(n).toLocaleString('de-DE')+' €';
 const fmtT=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 let plane,rings=[],ringN=0,score=0,ringCount=0,streak=0,flightT=0,landings=0,camMode=0,simT=0,startMode='ground';
 const orbit={yaw:Math.PI,pit:.32,dist:22};let lookDrag=false,lookLX=0,lookLY=0;
+const mmap={cvs:null,ctx:null,size:0,cx:1e9,cz:1e9,t:0,range:5200};
 let particles=[],hintT=0,hintMsg='',bestStart=0,mis=null,targets=[],bullets=[],rockets=[],flares=[],asst=true,banked=0;
 const MAXP=8, AMMO={g:240,r:6,f:8, gRate:.11,gCd:.55,rCd:2.6,fCd:.85, gDmg:8,rDmg:42, rSpeed:280,rLife:7};
 const remotes={};
@@ -1877,6 +1878,119 @@ function prj(p){
   const X=p[0],Y=p[1],Z=p[2],cw=VP[3]*X+VP[7]*Y+VP[11]*Z+VP[15];
   return [VP[0]*X+VP[4]*Y+VP[8]*Z+VP[12],VP[1]*X+VP[5]*Y+VP[9]*Z+VP[13],cw];
 }
+
+/* ---------- Große Minimap (Landschaft, Gegner, Team) ---------- */
+function mmapColor(h,x,z){
+  const dc=cityD(x,z);
+  if(h<0.8){const t=clamp(-h/40,0,1);return [28+t*10,70+t*40,110+t*50];}
+  if(dc<1.05){const u=1-dc;return [55+u*40,58+u*35,65+u*30];}
+  if(h>520){const s=clamp((h-520)/220,0,1);return [lerp(120,245,s)|0,lerp(115,245,s)|0,lerp(105,250,s)|0];}
+  if(h>280){const s=clamp((h-280)/240,0,1);return [lerp(70,130,s),lerp(95,110,s),lerp(45,70,s)];}
+  const g=clamp(h/280,0,1);return [lerp(48,95,g),lerp(110,130,g),lerp(42,55,g)];
+}
+function rebuildMinimap(cx,cz,range,size){
+  if(!mmap.cvs||mmap.size!==size){
+    mmap.cvs=document.createElement('canvas');mmap.cvs.width=mmap.cvs.height=size;mmap.size=size;mmap.ctx=mmap.cvs.getContext('2d');
+  }
+  const ctx=mmap.ctx,img=ctx.createImageData(size,size),d=img.data,step=4,scale=(range*2)/size;
+  for(let py=0;py<size;py+=step)for(let px=0;px<size;px+=step){
+    const wx=cx+(px-size/2)*scale, wz=cz-(py-size/2)*scale;
+    const h=terrainH(wx,wz),c=mmapColor(h,wx,wz);
+    for(let dy=0;dy<step&&py+dy<size;dy++)for(let dx=0;dx<step&&px+dx<size;dx++){
+      const i=((py+dy)*size+px+dx)*4;d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=230;
+    }
+  }
+  /* Küstenlinie leicht nachzeichnen über Wasser-Schwellwert entfällt – Raster reicht */
+  ctx.putImageData(img,0,0);
+  /* Flugplätze als Pisten */
+  ctx.save();
+  for(const A of AIRPORTS){
+    const ax=(A.x-cx)/scale+size/2, ay=-(A.z-cz)/scale+size/2;
+    const len=A.len/scale, ww=Math.max(2,A.w/scale);
+    ctx.translate(ax,ay);ctx.rotate(-A.hd*DEG);
+    ctx.fillStyle='rgba(226,232,240,.85)';ctx.fillRect(-ww/2,-len/2,ww,len);
+    ctx.fillStyle='rgba(251,191,36,.9)';ctx.fillRect(-1.2,-len/2,2.4,6);
+    ctx.setTransform(1,0,0,1,0,0);
+  }
+  /* Stadt-Markierung */
+  const scx=(CITY_X-cx)/scale+size/2,scy=-(CITY_Z-cz)/scale+size/2,sr=CITY_R/scale;
+  ctx.strokeStyle='rgba(148,163,184,.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(scx,scy,sr,0,TAU);ctx.stroke();
+  ctx.restore();
+  mmap.cx=cx;mmap.cz=cz;
+}
+function drawMinimap(w,h,P){
+  if(state!=='play'&&state!=='pause')return;
+  const touchUI=isTouch, size=Math.round(Math.min(touchUI?Math.min(230,w*.48):Math.min(340,w*.34),h*(touchUI?.38:.48)));
+  const range=mmap.range, pad=12;
+  const mx=w-size-pad, my=pad+(touchUI?48:12);
+  const now=performance.now();
+  if(!mmap.cvs||mmap.size!==size||Math.hypot(P.p[0]-mmap.cx,P.p[2]-mmap.cz)>220||now-mmap.t>900){
+    rebuildMinimap(P.p[0],P.p[2],range,size);mmap.t=now;
+  }
+  const scale=(range*2)/size;
+  hctx.save();
+  /* Rahmen */
+  hctx.fillStyle='rgba(8,12,22,.55)';
+  rrect(mx-8,my-22,size+16,size+36,14);hctx.fill();
+  hctx.strokeStyle='rgba(148,163,184,.35)';hctx.lineWidth=1;hctx.stroke();
+  hctx.fillStyle='#94a3b8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='top';
+  hctx.fillText('KARTE',mx,my-16);
+  hctx.beginPath();rrect(mx,my,size,size,10);hctx.clip();
+  hctx.drawImage(mmap.cvs,mx,my);
+  /* Grid */
+  hctx.strokeStyle='rgba(255,255,255,.06)';hctx.lineWidth=1;
+  for(let i=1;i<4;i++){const t=mx+size*i/4;hctx.beginPath();hctx.moveTo(t,my);hctx.lineTo(t,my+size);hctx.stroke();
+    const u=my+size*i/4;hctx.beginPath();hctx.moveTo(mx,u);hctx.lineTo(mx+size,u);hctx.stroke();}
+  const toMap=(x,z)=>({x:mx+(x-mmap.cx)/scale+size/2, y:my-(z-mmap.cz)/scale+size/2});
+  const inMap=(p)=>p.x>mx-6&&p.x<mx+size+6&&p.y>my-6&&p.y<my+size+6;
+  /* Ringe */
+  for(const r of rings){const p=toMap(r.x,r.z);if(!inMap(p))continue;
+    hctx.strokeStyle='rgba(251,191,36,.75)';hctx.lineWidth=1.5;hctx.beginPath();hctx.arc(p.x,p.y,4,0,TAU);hctx.stroke();}
+  /* Missionsziele / Gegner-Bots */
+  for(const t of targets){if(t.dead)continue;const p=toMap(t.p[0],t.p[2]);if(!inMap(p))continue;
+    const foe=t.kind==='fighter'||t.kind==='drone'||t.kind==='base';
+    hctx.fillStyle=foe?'#f87171':(t.c?`rgb(${(t.c[0]*255)|0},${(t.c[1]*255)|0},${(t.c[2]*255)|0})`:'#fbbf24');
+    if(t.kind==='base'){hctx.fillRect(p.x-4,p.y-4,8,8);}
+    else{hctx.beginPath();hctx.arc(p.x,p.y,t.kind==='fighter'?5:4,0,TAU);hctx.fill();}
+    if(t.nose){hctx.strokeStyle='rgba(248,113,113,.85)';hctx.beginPath();hctx.moveTo(p.x,p.y);hctx.lineTo(p.x+t.nose[0]*10,p.y-t.nose[2]*10);hctx.stroke();}
+  }
+  /* Mitspieler */
+  if(MP)for(const id of Object.keys(remotes)){
+    const R=remotes[id];if(!(R.on&&!(R.fl&1)))continue;
+    const p=toMap(R.p[0],R.p[2]);if(!inMap(p))continue;
+    const foe=MP.mode==='kampf', col=foe?'#f87171':'#38bdf8';
+    const fwd=qRot(R.q,[0,0,-1]);
+    hctx.fillStyle=col;hctx.beginPath();
+    hctx.moveTo(p.x+fwd[0]*8,p.y-fwd[2]*8);
+    hctx.lineTo(p.x-fwd[0]*5-fwd[2]*4,p.y+fwd[2]*5-fwd[0]*4);
+    hctx.lineTo(p.x-fwd[0]*5+fwd[2]*4,p.y+fwd[2]*5+fwd[0]*4);
+    hctx.closePath();hctx.fill();
+    hctx.fillStyle='#f3f4f6';hctx.font='700 9px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='bottom';
+    hctx.fillText((R.name||('P'+id)).slice(0,8),p.x,p.y-9);
+  }
+  /* Spieler */
+  const me=toMap(P.p[0],P.p[2]);
+  const pf=qRot(P.q,[0,0,-1]);
+  hctx.fillStyle='#fbbf24';hctx.strokeStyle='#0f172a';hctx.lineWidth=1.5;
+  hctx.beginPath();
+  hctx.moveTo(me.x+pf[0]*10,me.y-pf[2]*10);
+  hctx.lineTo(me.x-pf[0]*6-pf[2]*5,me.y+pf[2]*6-pf[0]*5);
+  hctx.lineTo(me.x-pf[0]*3,me.y+pf[2]*3);
+  hctx.lineTo(me.x-pf[0]*6+pf[2]*5,me.y+pf[2]*6+pf[0]*5);
+  hctx.closePath();hctx.fill();hctx.stroke();
+  hctx.restore();
+  /* Nordpfeil + Legende */
+  hctx.fillStyle='#e2e8f0';hctx.font='700 9px ui-monospace,Menlo,monospace';hctx.textAlign='right';hctx.textBaseline='top';
+  hctx.fillText('N',mx+size-6,my+6);
+  hctx.font='600 8px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='bottom';
+  let lx=mx+4;const ly=my+size-4;
+  const chip=(lab,col)=>{hctx.fillStyle=col;hctx.fillRect(lx,ly-8,6,6);hctx.fillStyle='#94a3b8';hctx.fillText(lab,lx+9,ly);lx+=9+hctx.measureText(lab).width+10;};
+  chip('Du','#fbbf24');
+  if(MP)chip(MP.mode==='kampf'?'Gegner':'Team',MP.mode==='kampf'?'#f87171':'#38bdf8');
+  if(targets.some(t=>!t.dead&&(t.kind==='fighter'||t.kind==='drone'||t.kind==='base')))chip('Feind','#f87171');
+  if(rings.length)chip('Ring','#fbbf24');
+}
+
 function drawHud(){
   const w=vw,h=vh,P=plane,M=mis;
   const vis=(state==='play'||state==='pause')&&!P.dead;
@@ -2133,6 +2247,7 @@ function drawHud(){
     hctx.beginPath();hctx.arc(w/2,h/2,4,0,TAU);hctx.stroke();
   }
 
+  drawMinimap(w,h,P);
 }
 
 /* ---------- Ton ---------- */
