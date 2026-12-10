@@ -399,6 +399,62 @@ body:has(#playScreen:not([hidden])) .breath {
   display: none !important;
 }
 
+.teacher-bubble {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  max-width: min(72vw, 18rem);
+  padding: 0.55rem 0.85rem;
+  transform: translate(-50%, -110%);
+  font-family: var(--font-display);
+  font-size: clamp(0.85rem, 2.4vw, 1.05rem);
+  font-style: italic;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: #f3ece4;
+  text-align: center;
+  background: rgba(12, 6, 6, 0.88);
+  border: 1px solid rgba(154, 42, 42, 0.65);
+  border-radius: 2px;
+  box-shadow: 0 0 18px rgba(154, 42, 42, 0.28);
+  opacity: 1;
+  transition: opacity 0.25s ease;
+  will-change: left, top;
+}
+
+.teacher-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: rgba(12, 6, 6, 0.88);
+  border-right: 1px solid rgba(154, 42, 42, 0.65);
+  border-bottom: 1px solid rgba(154, 42, 42, 0.65);
+  transform: rotate(45deg);
+}
+
+.teacher-bubble.is-muted {
+  opacity: 0.42;
+}
+
+.teacher-bubble.is-speaking .teacher-bubble-text {
+  animation: bubble-pulse 0.9s ease-in-out infinite;
+}
+
+.teacher-bubble[hidden] {
+  display: none !important;
+}
+
+@keyframes bubble-pulse {
+  0%, 100% { opacity: 0.92; }
+  50% { opacity: 1; }
+}
+
 .pointer-hint {
   position: absolute;
   left: 50%;

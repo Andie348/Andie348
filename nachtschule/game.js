@@ -113,7 +113,10 @@
   const muteBtn = document.getElementById("muteBtn");
   const lockerSlats = document.getElementById("lockerSlats");
   const pointerHint = document.getElementById("pointerHint");
+  const teacherBubble = document.getElementById("teacherBubble");
   const root = document.documentElement;
+
+  const TEACHER_LINE = "raus raus raus ich muss nach abudabi";
 
   const keys = Object.create(null);
   const stick = { x: 0, y: 0, active: false };
@@ -327,6 +330,8 @@
   const hallwayLights = [];
   let teacherMesh = null;
   let teacherMat = null;
+  let teacherBubbleVisibleUntil = 0;
+  const teacherBubbleWorld = new THREE.Vector3();
   let flashlight = null;
   let ambientLight = null;
   let exitLight = null;
@@ -434,6 +439,72 @@
 
   function buildTeacher() {
     const g = new THREE.Group();
+
+    // Dark blood / bruise materials — tall, lanky, scary silhouette
+    const matBody = new THREE.MeshLambertMaterial({
+      color: 0x2a0a10,
+      emissive: 0x140408,
+      emissiveIntensity: 0.22,
+    });
+    const matLimb = new THREE.MeshLambertMaterial({
+      color: 0x1e080c,
+      emissive: 0x0c0305,
+      emissiveIntensity: 0.18,
+    });
+    const matBoot = new THREE.MeshLambertMaterial({
+      color: 0x0c0809,
+      emissive: 0x040203,
+      emissiveIntensity: 0.1,
+    });
+    const matClaw = new THREE.MeshLambertMaterial({
+      color: 0x4a3028,
+      emissive: 0x1a0c08,
+      emissiveIntensity: 0.16,
+    });
+
+    // —— Legs (wäde): long, spindly, clearly on the floor ——
+    const leftLeg = new THREE.Group();
+    leftLeg.position.set(-0.2, 0, 0);
+    addBox(leftLeg, matLimb, 0.2, 0.85, 0.22, 0, 0.95, 0);    // thigh
+    addBox(leftLeg, matLimb, 0.16, 0.78, 0.18, 0, 0.4, 0.03);  // shin
+    addBox(leftLeg, matBoot, 0.24, 0.12, 0.38, 0, 0.06, 0.08); // boot
+    g.add(leftLeg);
+
+    const rightLeg = new THREE.Group();
+    rightLeg.position.set(0.2, 0, 0);
+    addBox(rightLeg, matLimb, 0.2, 0.85, 0.22, 0, 0.95, 0);
+    addBox(rightLeg, matLimb, 0.16, 0.78, 0.18, 0, 0.4, 0.03);
+    addBox(rightLeg, matBoot, 0.24, 0.12, 0.38, 0, 0.06, 0.08);
+    g.add(rightLeg);
+
+    // —— Torso: tall hunched cape mass under sticker ——
+    const torso = new THREE.Group();
+    torso.position.set(0, 1.35, 0);
+    addBox(torso, matBody, 0.72, 1.15, 0.42, 0, 0.5, 0);
+    addBox(torso, matBody, 0.95, 0.7, 0.28, 0, 0.85, -0.1); // cape flare
+    addBox(torso, matBody, 0.55, 0.35, 0.5, 0, 1.05, 0.08); // shoulders
+    g.add(torso);
+
+    // —— Arms: long reaching claws in front of body ——
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.48, 2.15, 0.12);
+    addBox(leftArm, matLimb, 0.16, 0.7, 0.16, -0.05, -0.25, 0.15);
+    addBox(leftArm, matLimb, 0.14, 0.65, 0.14, -0.08, -0.78, 0.35);
+    addBox(leftArm, matClaw, 0.2, 0.14, 0.32, -0.1, -1.15, 0.55);
+    leftArm.rotation.z = 0.55;
+    leftArm.rotation.x = -0.95;
+    g.add(leftArm);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.48, 2.15, 0.12);
+    addBox(rightArm, matLimb, 0.16, 0.7, 0.16, 0.05, -0.25, 0.18);
+    addBox(rightArm, matLimb, 0.14, 0.68, 0.14, 0.1, -0.8, 0.42);
+    addBox(rightArm, matClaw, 0.2, 0.14, 0.34, 0.12, -1.18, 0.62);
+    rightArm.rotation.z = -0.65;
+    rightArm.rotation.x = -1.15;
+    g.add(rightArm);
+
+    // —— Sticker face billboard (screaming Lehrer) ——
     const loader = new THREE.TextureLoader();
     const tex = loader.load("lehrer-sticker.webp");
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -445,18 +516,33 @@
       side: THREE.DoubleSide,
       depthWrite: true,
     });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.85), teacherMat);
-    plane.position.y = 1.2;
+    // Slightly smaller so limbs/silhouette read around the face
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35), teacherMat);
+    plane.position.set(0, 2.55, 0.28);
     g.add(plane);
-    // faint body volume so silhouette reads when edge-on briefly
-    const shadow = addBox(g, mats.propDark, 0.35, 1.5, 0.12, 0, 0.85, -0.08);
-    shadow.material = shadow.material.clone();
-    shadow.material.transparent = true;
-    shadow.material.opacity = 0.35;
-    const eyeLight = new THREE.PointLight(0xff5533, 10, 6, 2);
-    eyeLight.position.set(0, 1.35, 0.25);
+
+    // Dark head mass behind sticker
+    addBox(g, matBody, 0.48, 0.55, 0.4, 0, 2.5, 0);
+
+    const eyeLight = new THREE.PointLight(0xff2208, 12, 6.5, 2);
+    eyeLight.position.set(0, 2.55, 0.45);
     g.add(eyeLight);
-    g.userData = { eyeLight, plane, billboard: true };
+
+    const bubbleAnchor = new THREE.Object3D();
+    bubbleAnchor.position.set(0, 3.45, 0);
+    g.add(bubbleAnchor);
+
+    g.userData = {
+      eyeLight,
+      plane,
+      leftLeg,
+      rightLeg,
+      leftArm,
+      rightArm,
+      torso,
+      bubbleAnchor,
+      billboard: true,
+    };
     return g;
   }
 
@@ -847,38 +933,51 @@
     }
   }
 
+  function showTeacherBubble(ms) {
+    if (!teacherBubble) return;
+    teacherBubble.hidden = false;
+    teacherBubble.classList.add("is-speaking");
+    teacherBubble.classList.toggle("is-muted", muted);
+    teacherBubbleVisibleUntil = performance.now() + (ms || 3200);
+  }
+
   function barkRaus() {
-    if (muted || !running) return;
+    if (!running) return;
+    // Bubble always (dims when muted); audio only when unmuted
+    showTeacherBubble(3800);
+
+    if (muted) return;
     ensureAudio();
     if (!audioCtx) return;
-    // Short harsh “RAUS!”-like blurt via pitched noise burst
+
+    // Harsh layered blurt under the spoken line
     const t0 = audioCtx.currentTime;
     const o = audioCtx.createOscillator();
     const nGain = audioCtx.createGain();
     const filt = audioCtx.createBiquadFilter();
     o.type = "square";
-    o.frequency.setValueAtTime(180, t0);
-    o.frequency.exponentialRampToValueAtTime(90, t0 + 0.28);
+    o.frequency.setValueAtTime(175, t0);
+    o.frequency.exponentialRampToValueAtTime(72, t0 + 0.55);
     filt.type = "bandpass";
-    filt.frequency.value = 700;
-    filt.Q.value = 3;
+    filt.frequency.value = 640;
+    filt.Q.value = 2.8;
     nGain.gain.setValueAtTime(0.0001, t0);
-    nGain.gain.exponentialRampToValueAtTime(0.07, t0 + 0.03);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
+    nGain.gain.exponentialRampToValueAtTime(0.065, t0 + 0.04);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
     o.connect(filt);
     filt.connect(nGain);
     nGain.connect(audioCtx.destination);
     o.start(t0);
-    o.stop(t0 + 0.35);
+    o.stop(t0 + 0.75);
 
     try {
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance("Raus! Raus!");
+        const u = new SpeechSynthesisUtterance(TEACHER_LINE);
         u.lang = "de-DE";
-        u.rate = 1.25;
-        u.pitch = 0.45;
-        u.volume = 0.85;
+        u.rate = 0.95;
+        u.pitch = 0.35;
+        u.volume = 0.95;
         window.speechSynthesis.speak(u);
       }
     } catch (_) { /* ignore */ }
@@ -951,12 +1050,21 @@
     }
   }
 
+  function hideTeacherBubble() {
+    teacherBubbleVisibleUntil = 0;
+    if (teacherBubble) {
+      teacherBubble.hidden = true;
+      teacherBubble.classList.remove("is-speaking");
+    }
+  }
+
   function catchPlayer() {
     if (!running) return;
     running = false;
     clearInputState();
     exitPointerLock();
     setTeacherVoiceLevel(0.0001);
+    hideTeacherBubble();
     try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     beep(70, 0.45, 0.08);
     playScreen.hidden = true;
@@ -972,6 +1080,7 @@
     clearInputState();
     exitPointerLock();
     setTeacherVoiceLevel(0.0001);
+    hideTeacherBubble();
     try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     beep(320, 0.15, 0.05);
     setTimeout(() => beep(420, 0.2, 0.05), 120);
@@ -1016,7 +1125,12 @@
     state.tension = 0;
     state.caughtGrace = 0.55;
     state.prompt = "";
-    teacherBarkT = 0.8;
+    teacherBarkT = 0.55;
+    teacherBubbleVisibleUntil = 0;
+    if (teacherBubble) {
+      teacherBubble.hidden = true;
+      teacherBubble.classList.remove("is-speaking", "is-muted");
+    }
     look.yaw = -Math.PI / 2;
     look.pitch = -0.1;
     hintEl.textContent = "Finde den Ausgang. Spinde: E / Interagieren";
@@ -1169,14 +1283,14 @@
 
     teacherBarkT -= dt;
     if (teacherBarkT <= 0) {
-      teacherBarkT = t.mode === "chase" ? 1.4 + Math.random() * 0.6 : 2.6 + Math.random() * 1.2;
+      teacherBarkT = t.mode === "chase" ? 2.2 + Math.random() * 0.8 : 3.4 + Math.random() * 1.4;
       barkRaus();
     }
 
     if (state.tension > 0.72) {
       tensionEl.textContent = t.mode === "chase" ? "Er sieht dich" : "Ganz nah…";
     } else if (state.tension > 0.4) {
-      tensionEl.textContent = "Schritte… RAUS!";
+      tensionEl.textContent = "Schritte… raus raus…";
     } else {
       tensionEl.textContent = "";
     }
@@ -1236,16 +1350,54 @@
     camera.rotation.x = look.pitch;
 
     if (teacherMesh) {
-      const walkBob = Math.sin(t.bob) * 0.04;
-      teacherMesh.position.set(t.x, walkBob, t.y);
-      // Y-billboard: face the camera, stay upright
-      const dx = camera.position.x - teacherMesh.position.x;
-      const dz = camera.position.z - teacherMesh.position.z;
-      teacherMesh.rotation.y = Math.atan2(dx, dz);
+      const ud = teacherMesh.userData;
       const chase = t.mode === "chase";
-      if (teacherMesh.userData.eyeLight) {
-        teacherMesh.userData.eyeLight.intensity = chase ? 16 : 8;
-        teacherMesh.userData.eyeLight.color.setHex(chase ? 0xff4422 : 0xff8866);
+      const walkBob = Math.sin(t.bob) * (chase ? 0.07 : 0.045);
+      teacherMesh.position.set(t.x, walkBob, t.y);
+
+      // Body faces movement; sticker plane Y-billboards toward camera
+      teacherMesh.rotation.y = -t.facing + Math.PI / 2;
+      if (ud.plane) {
+        const dx = camera.position.x - teacherMesh.position.x;
+        const dz = camera.position.z - teacherMesh.position.z;
+        const faceCam = Math.atan2(dx, dz) - teacherMesh.rotation.y;
+        ud.plane.rotation.y = faceCam;
+      }
+
+      // Walk cycle: opposite legs + reaching arm sway
+      const swing = Math.sin(t.bob) * (chase ? 0.6 : 0.4);
+      if (ud.leftLeg) ud.leftLeg.rotation.x = swing;
+      if (ud.rightLeg) ud.rightLeg.rotation.x = -swing;
+      if (ud.leftArm) ud.leftArm.rotation.x = -0.95 - swing * 0.35;
+      if (ud.rightArm) ud.rightArm.rotation.x = -1.15 + swing * 0.28;
+      if (ud.torso) ud.torso.rotation.z = Math.sin(t.bob * 0.5) * 0.05;
+
+      if (ud.eyeLight) {
+        ud.eyeLight.intensity = chase ? 20 : 11;
+        ud.eyeLight.color.setHex(chase ? 0xff2200 : 0xff5533);
+      }
+
+      // Project speech bubble above Lehrer
+      if (teacherBubble && ud.bubbleAnchor) {
+        const now = performance.now();
+        if (now > teacherBubbleVisibleUntil) {
+          teacherBubble.hidden = true;
+          teacherBubble.classList.remove("is-speaking");
+        } else if (!teacherBubble.hidden) {
+          ud.bubbleAnchor.getWorldPosition(teacherBubbleWorld);
+          const wp = teacherBubbleWorld;
+          wp.project(camera);
+          const behind = wp.z > 1;
+          const onScreen = !behind && wp.x > -1.15 && wp.x < 1.15 && wp.y > -1.2 && wp.y < 1.2;
+          teacherBubble.style.visibility = onScreen ? "visible" : "hidden";
+          if (onScreen) {
+            const w = canvas.clientWidth || window.innerWidth;
+            const h = canvas.clientHeight || window.innerHeight;
+            teacherBubble.style.left = `${(wp.x * 0.5 + 0.5) * w}px`;
+            teacherBubble.style.top = `${(-wp.y * 0.5 + 0.5) * h}px`;
+          }
+          teacherBubble.classList.toggle("is-muted", muted);
+        }
       }
     }
 
@@ -1372,8 +1524,9 @@
     muted = !muted;
     muteBtn.setAttribute("aria-pressed", String(muted));
     muteBtn.textContent = muted ? "✕♪" : "♪";
+    if (teacherBubble) teacherBubble.classList.toggle("is-muted", muted);
     if (muted) {
-      if (ambienceNode) ambienceNode.gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
+      if (ambienceNode && audioCtx) ambienceNode.gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
       setTeacherVoiceLevel(0.0001);
       try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     } else {
