@@ -938,10 +938,11 @@
     const nudge = 0.36;
     g.position.set(c.x + face.bx * nudge, 0, c.z + face.by * nudge);
     g.rotation.y = face.rot;
-    addBox(g, mats.locker, 0.92, 2.25, 0.3, 0, 1.125, -0.04);
-    const door = addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, -0.28, 1.12, 0.13);
-    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0, 1.12, 0.13);
-    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0.28, 1.12, 0.13);
+    // Body + doors share floor contact (bottom slightly into floor plane)
+    addBox(g, mats.locker, 0.92, 2.28, 0.3, 0, 1.12, -0.04);
+    const door = addBox(g, mats.lockerDoor, 0.28, 2.16, 0.05, -0.28, 1.06, 0.13);
+    addBox(g, mats.lockerDoor, 0.28, 2.16, 0.05, 0, 1.06, 0.13);
+    addBox(g, mats.lockerDoor, 0.28, 2.16, 0.05, 0.28, 1.06, 0.13);
     addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, -0.18, 1.1, 0.19);
     addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, 1.1, 0.19);
     addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.38, 1.1, 0.19);
@@ -984,31 +985,61 @@
     parent.add(g);
   }
 
+  /** Wall face flush to a walkable tile. Prefer cardinal walls; null if free-standing. */
+  function wallMount(tx, ty, inset = 0.47) {
+    const cx = tx + 0.5;
+    const cz = ty + 0.5;
+    // Face into the room: local +Z is the front of wall props
+    if (MAP[ty]?.[tx - 1] === 0) return { x: cx - inset, z: cz, rotY: Math.PI / 2 };
+    if (MAP[ty]?.[tx + 1] === 0) return { x: cx + inset, z: cz, rotY: -Math.PI / 2 };
+    if (MAP[ty - 1]?.[tx] === 0) return { x: cx, z: cz - inset, rotY: 0 };
+    if (MAP[ty + 1]?.[tx] === 0) return { x: cx, z: cz + inset, rotY: Math.PI };
+    return null;
+  }
+
+  /** Prefer a specific wall side when dressing a room edge. */
+  function wallMountSide(tx, ty, side, inset = 0.47) {
+    const cx = tx + 0.5;
+    const cz = ty + 0.5;
+    if (side === "W" && MAP[ty]?.[tx - 1] === 0) return { x: cx - inset, z: cz, rotY: Math.PI / 2 };
+    if (side === "E" && MAP[ty]?.[tx + 1] === 0) return { x: cx + inset, z: cz, rotY: -Math.PI / 2 };
+    if (side === "N" && MAP[ty - 1]?.[tx] === 0) return { x: cx, z: cz - inset, rotY: 0 };
+    if (side === "S" && MAP[ty + 1]?.[tx] === 0) return { x: cx, z: cz + inset, rotY: Math.PI };
+    return null;
+  }
+
   function addTrashCan(parent, x, z) {
-    addBox(parent, mats.propDark, 0.3, 0.48, 0.3, x, 0.24, z);
-    addBox(parent, mats.propRust, 0.32, 0.04, 0.32, x, 0.48, z);
-    addBox(parent, mats.propDark, 0.12, 0.08, 0.12, x + 0.05, 0.52, z + 0.02);
+    // Sit on floor plane (y≈0.01)
+    addBox(parent, mats.propDark, 0.3, 0.48, 0.3, x, 0.25, z);
+    addBox(parent, mats.propRust, 0.32, 0.04, 0.32, x, 0.5, z);
+    addBox(parent, mats.propDark, 0.12, 0.08, 0.12, x + 0.05, 0.54, z + 0.02);
   }
 
   function addFireExt(parent, x, z, rotY) {
     const g = new THREE.Group();
     g.position.set(x, 1.15, z);
     g.rotation.y = rotY;
-    addBox(g, mats.emergency, 0.16, 0.5, 0.16, 0, 0, 0);
-    addBox(g, mats.propMetal, 0.07, 0.1, 0.07, 0, 0.3, 0.05);
-    addBox(g, mats.propMetal, 0.22, 0.04, 0.04, 0, 0.18, -0.1);
+    addBox(g, mats.emergency, 0.16, 0.5, 0.16, 0, 0, 0.02);
+    addBox(g, mats.propMetal, 0.07, 0.1, 0.07, 0, 0.3, 0.07);
+    addBox(g, mats.propMetal, 0.22, 0.04, 0.04, 0, 0.18, -0.08);
+    // Bracket flush to wall (local -Z)
+    addBox(g, mats.propDark, 0.2, 0.55, 0.03, 0, 0, -0.08);
     parent.add(g);
   }
 
   function addRadiator(parent, x, z, rotY) {
     const g = new THREE.Group();
-    g.position.set(x, 0.35, z);
+    // Body h=0.55 → center at 0.28 so feet kiss the floor plane
+    g.position.set(x, 0.28, z);
     g.rotation.y = rotY;
-    addBox(g, mats.propRust, 0.85, 0.55, 0.12, 0, 0, 0);
+    addBox(g, mats.propRust, 0.85, 0.55, 0.12, 0, 0, 0.02);
     for (let i = -3; i <= 3; i++) {
-      addBox(g, mats.propMetal, 0.06, 0.48, 0.1, i * 0.11, 0, 0.02);
+      addBox(g, mats.propMetal, 0.06, 0.48, 0.1, i * 0.11, 0, 0.04);
     }
-    addBox(g, mats.pipe, 0.08, 0.08, 0.2, -0.4, -0.2, 0);
+    // Floor valves / feed pipes grounded
+    addBox(g, mats.pipe, 0.08, 0.14, 0.08, -0.4, -0.27, 0.02);
+    addBox(g, mats.pipe, 0.08, 0.14, 0.08, 0.4, -0.27, 0.02);
+    addBox(g, mats.pipe, 0.08, 0.08, 0.16, -0.4, -0.2, -0.06);
     parent.add(g);
   }
 
@@ -1016,10 +1047,11 @@
     const g = new THREE.Group();
     g.position.set(x, y, z);
     g.rotation.y = rotY;
+    // Thin board flush to wall (local -Z back)
     addBox(g, mats.boardFrame, 1.6, 0.95, 0.05, 0, 0, 0);
-    addBox(g, mats.board, 1.48, 0.82, 0.04, 0, 0.02, 0.02);
-    addBox(g, mats.chalk, 0.5, 0.04, 0.06, 0, -0.48, 0.06);
-    addBox(g, mats.propDark, 0.06, 0.08, 0.04, 0.35, -0.48, 0.08);
+    addBox(g, mats.board, 1.48, 0.82, 0.04, 0, 0.02, 0.025);
+    addBox(g, mats.chalk, 0.5, 0.04, 0.06, 0, -0.48, 0.05);
+    addBox(g, mats.propDark, 0.06, 0.08, 0.04, 0.35, -0.48, 0.07);
     parent.add(g);
   }
 
@@ -1027,14 +1059,19 @@
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
-    addBox(g, mats.door, 0.7, 0.05, 0.45, 0, 0.72, 0);
-    addBox(g, mats.propDark, 0.05, 0.7, 0.05, -0.28, 0.35, -0.16);
-    addBox(g, mats.propDark, 0.05, 0.7, 0.05, 0.28, 0.35, -0.16);
-    addBox(g, mats.propDark, 0.05, 0.7, 0.05, -0.28, 0.35, 0.16);
-    addBox(g, mats.propDark, 0.05, 0.7, 0.05, 0.28, 0.35, 0.16);
-    addBox(g, mats.propCloth, 0.32, 0.05, 0.32, 0, 0.42, -0.55);
-    addBox(g, mats.propDark, 0.04, 0.4, 0.04, -0.12, 0.2, -0.55);
-    addBox(g, mats.propDark, 0.04, 0.4, 0.04, 0.12, 0.2, -0.55);
+    // Legs from floor (bottom ≈ 0.02) up to desk top
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, -0.28, 0.37, -0.16);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, 0.28, 0.37, -0.16);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, -0.28, 0.37, 0.16);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, 0.28, 0.37, 0.16);
+    addBox(g, mats.door, 0.7, 0.05, 0.45, 0, 0.74, 0);
+    // Chair — seat + legs on floor
+    addBox(g, mats.propDark, 0.04, 0.42, 0.04, -0.12, 0.23, -0.52);
+    addBox(g, mats.propDark, 0.04, 0.42, 0.04, 0.12, 0.23, -0.52);
+    addBox(g, mats.propDark, 0.04, 0.42, 0.04, -0.12, 0.23, -0.68);
+    addBox(g, mats.propDark, 0.04, 0.42, 0.04, 0.12, 0.23, -0.68);
+    addBox(g, mats.propCloth, 0.32, 0.05, 0.32, 0, 0.46, -0.6);
+    addBox(g, mats.propCloth, 0.32, 0.28, 0.04, 0, 0.62, -0.74);
     parent.add(g);
   }
 
@@ -1042,20 +1079,23 @@
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
-    addBox(g, mats.propPlastic, 0.38, 0.4, 0.48, 0, 0.2, 0);
-    addBox(g, mats.propPlastic, 0.36, 0.35, 0.12, 0, 0.55, -0.18);
-    addBox(g, mats.propMetal, 0.08, 0.08, 0.08, 0.12, 0.72, -0.18);
-    addBox(g, mats.propDark, 0.42, 1.5, 0.04, 0, 0.75, -0.35);
+    // Bowl on floor; stall partition against wall (-Z)
+    addBox(g, mats.propPlastic, 0.38, 0.4, 0.48, 0, 0.22, 0.04);
+    addBox(g, mats.propPlastic, 0.36, 0.35, 0.12, 0, 0.57, -0.12);
+    addBox(g, mats.propMetal, 0.08, 0.08, 0.08, 0.12, 0.74, -0.12);
+    addBox(g, mats.propDark, 0.42, 1.7, 0.04, 0, 0.87, -0.42);
     parent.add(g);
   }
 
   function addSink(parent, x, z, rotY) {
     const g = new THREE.Group();
-    g.position.set(x, 0.85, z);
+    // Basin height; pedestal pipe reaches floor
+    g.position.set(x, 0.88, z);
     g.rotation.y = rotY;
-    addBox(g, mats.propPlastic, 0.5, 0.12, 0.35, 0, 0, 0);
-    addBox(g, mats.propMetal, 0.06, 0.18, 0.06, 0, 0.12, -0.08);
-    addBox(g, mats.pipe, 0.05, 0.4, 0.05, 0, -0.28, 0);
+    addBox(g, mats.propPlastic, 0.5, 0.12, 0.35, 0, 0, 0.04);
+    addBox(g, mats.propMetal, 0.06, 0.18, 0.06, 0, 0.12, -0.04);
+    addBox(g, mats.pipe, 0.06, 0.86, 0.06, 0, -0.45, 0.02);
+    addBox(g, mats.propDark, 0.48, 0.08, 0.04, 0, 0.02, -0.16);
     parent.add(g);
   }
 
@@ -1063,9 +1103,9 @@
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
-    addBox(g, mats.door, 1.4, 0.08, 0.32, 0, 0.38, 0);
-    addBox(g, mats.propDark, 0.08, 0.36, 0.28, -0.55, 0.18, 0);
-    addBox(g, mats.propDark, 0.08, 0.36, 0.28, 0.55, 0.18, 0);
+    addBox(g, mats.propDark, 0.08, 0.38, 0.28, -0.55, 0.21, 0);
+    addBox(g, mats.propDark, 0.08, 0.38, 0.28, 0.55, 0.21, 0);
+    addBox(g, mats.door, 1.4, 0.08, 0.32, 0, 0.42, 0);
     parent.add(g);
   }
 
@@ -1077,9 +1117,10 @@
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
-    addBox(g, mats.propMetal, 0.12, 2.6, 0.12, 0, 1.3, 0);
-    addBox(g, mats.propPlastic, 0.9, 0.65, 0.05, 0, 2.55, 0.2);
-    addBox(g, mats.emergency, 0.45, 0.05, 0.45, 0, 2.35, 0.42);
+    // Pole from floor; backboard toward court (+Z)
+    addBox(g, mats.propMetal, 0.12, 2.7, 0.12, 0, 1.37, 0);
+    addBox(g, mats.propPlastic, 0.9, 0.65, 0.05, 0, 2.55, 0.18);
+    addBox(g, mats.emergency, 0.45, 0.05, 0.45, 0, 2.35, 0.4);
     parent.add(g);
   }
 
@@ -1088,43 +1129,47 @@
     g.position.set(x, y, z);
     g.rotation.y = rotY;
     addBox(g, mats.propDark, 0.32, 0.32, 0.05, 0, 0, 0);
-    addBox(g, mats.chalk, 0.26, 0.26, 0.03, 0, 0, 0.02);
-    addBox(g, mats.propDark, 0.02, 0.1, 0.02, 0, 0.04, 0.04);
-    addBox(g, mats.propDark, 0.08, 0.02, 0.02, 0.03, 0, 0.04);
+    addBox(g, mats.chalk, 0.26, 0.26, 0.03, 0, 0, 0.025);
+    addBox(g, mats.propDark, 0.02, 0.1, 0.02, 0, 0.04, 0.045);
+    addBox(g, mats.propDark, 0.08, 0.02, 0.02, 0.03, 0, 0.045);
     parent.add(g);
   }
 
   function addWetFloor(parent, x, z) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    addBox(g, mats.exitGlow, 0.35, 0.55, 0.08, 0, 0.35, 0);
-    addBox(g, mats.propDark, 0.4, 0.04, 0.25, 0, 0.02, 0);
-    addBox(g, mats.stain, 0.9, 0.01, 0.6, 0.1, 0.015, 0.15);
+    addBox(g, mats.propDark, 0.4, 0.04, 0.25, 0, 0.03, 0);
+    addBox(g, mats.exitGlow, 0.35, 0.55, 0.08, 0, 0.34, 0);
+    addBox(g, mats.stain, 0.9, 0.01, 0.6, 0.1, 0.02, 0.15);
     parent.add(g);
   }
 
   function addShoePile(parent, x, z) {
-    addBox(parent, mats.propDark, 0.22, 0.08, 0.1, x, 0.04, z);
-    addBox(parent, mats.propCloth, 0.2, 0.07, 0.09, x + 0.12, 0.04, z + 0.08);
-    addBox(parent, mats.propRust, 0.16, 0.06, 0.08, x - 0.08, 0.035, z + 0.1);
+    addBox(parent, mats.propDark, 0.22, 0.08, 0.1, x, 0.05, z);
+    addBox(parent, mats.propCloth, 0.2, 0.07, 0.09, x + 0.12, 0.05, z + 0.08);
+    addBox(parent, mats.propRust, 0.16, 0.06, 0.08, x - 0.08, 0.045, z + 0.1);
   }
 
   function addCableHang(parent, x, z) {
-    addBox(parent, mats.cable, 0.04, 0.9, 0.04, x, WALL_H - 0.55, z);
-    addBox(parent, mats.bulbDead, 0.1, 0.14, 0.1, x, WALL_H - 1.05, z);
+    // Hang from ceiling plane
+    addBox(parent, mats.cable, 0.04, 0.9, 0.04, x, WALL_H - 0.5, z);
+    addBox(parent, mats.bulbDead, 0.1, 0.14, 0.1, x, WALL_H - 1.0, z);
   }
 
   function addCeilingStain(parent, x, z, w) {
-    addBox(parent, mats.stain, w || 1.2, 0.02, (w || 1.2) * 0.7, x, WALL_H - 0.04, z);
+    // Paper-thin, flush under ceiling so it never reads as mid-air debris
+    const ww = w || 1.2;
+    addBox(parent, mats.stain, ww, 0.01, ww * 0.7, x, WALL_H - 0.015, z);
   }
 
   function addFluorescentFixture(parent, x, z, lit) {
     const g = new THREE.Group();
-    g.position.set(x, WALL_H - 0.12, z);
+    // Housing flush under ceiling
+    g.position.set(x, WALL_H - 0.05, z);
     addBox(g, mats.propMetal, 1.15, 0.06, 0.28, 0, 0, 0);
     addBox(g, lit ? mats.bulbLit : mats.bulbDead, 1.0, 0.04, 0.16, 0, -0.04, 0);
     if (!lit) {
-      addBox(g, mats.cable, 0.03, 0.35, 0.03, 0.4, -0.2, 0);
+      addBox(g, mats.cable, 0.03, 0.28, 0.03, 0.4, -0.16, 0);
       deadFixtures.push(g);
     }
     parent.add(g);
@@ -1136,7 +1181,7 @@
     g.position.set(x, y, z);
     g.rotation.y = rotY;
     addBox(g, mats.propDark, 0.45, 0.22, 0.04, 0, 0, 0);
-    addBox(g, mats.emergency, 0.38, 0.14, 0.03, 0, 0, 0.02);
+    addBox(g, mats.emergency, 0.38, 0.14, 0.03, 0, 0, 0.025);
     const pl = new THREE.PointLight(0xaa2218, 6, 4.5, 2);
     pl.position.set(0, 0, 0.2);
     g.add(pl);
@@ -1145,22 +1190,24 @@
   }
 
   function addRoomCladding(parent, x, z, tile) {
-    // Thin interior wall cladding so rooms read differently without breaking merged walls
+    // Low wainscot from floor — no mid-air floating panels
     let mat = mats.wallClass;
     if (tile === 5) mat = mats.wallWC;
     else if (tile === 6) mat = mats.wallTrim;
-    const h = WALL_H * 0.55;
-    if (MAP[Math.floor(z)]?.[Math.floor(x) - 1] === 0) {
-      addBox(parent, mat, 0.04, h, 0.92, x - 0.46, h / 2, z);
+    const h = Math.min(1.15, WALL_H * 0.38);
+    const ty = Math.floor(z);
+    const tx = Math.floor(x);
+    if (MAP[ty]?.[tx - 1] === 0) {
+      addBox(parent, mat, 0.04, h, 0.92, x - 0.48, h / 2, z);
     }
-    if (MAP[Math.floor(z)]?.[Math.floor(x) + 1] === 0) {
-      addBox(parent, mat, 0.04, h, 0.92, x + 0.46, h / 2, z);
+    if (MAP[ty]?.[tx + 1] === 0) {
+      addBox(parent, mat, 0.04, h, 0.92, x + 0.48, h / 2, z);
     }
-    if (MAP[Math.floor(z) - 1]?.[Math.floor(x)] === 0) {
-      addBox(parent, mat, 0.92, h, 0.04, x, h / 2, z - 0.46);
+    if (MAP[ty - 1]?.[tx] === 0) {
+      addBox(parent, mat, 0.92, h, 0.04, x, h / 2, z - 0.48);
     }
-    if (MAP[Math.floor(z) + 1]?.[Math.floor(x)] === 0) {
-      addBox(parent, mat, 0.92, h, 0.04, x, h / 2, z + 0.46);
+    if (MAP[ty + 1]?.[tx] === 0) {
+      addBox(parent, mat, 0.92, h, 0.04, x, h / 2, z + 0.48);
     }
   }
 
@@ -1375,46 +1422,79 @@
           addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.65, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
-          addEmergencyExitSign(worldRoot, cx, 2.55, cz - 0.15, 0);
+          {
+            const em = wallMount(x, y, 0.48);
+            if (em) addEmergencyExitSign(worldRoot, em.x, 2.55, em.z, em.rotY);
+            else addEmergencyExitSign(worldRoot, cx, 2.55, cz - 0.48, 0);
+          }
           exitLight = new THREE.PointLight(0xc4a35a, 22, 8.5, 2);
-          exitLight.position.set(cx, 2.3, cz);
+          exitLight.position.set(cx, WALL_H - 0.55, cz);
           worldRoot.add(exitLight);
         }
 
-        // Classrooms — desks, blackboards, radiators, clocks
+        // Classrooms — desks on floor; boards/radiators/clocks flush to walls only
         if (tile === 4) {
-          if ((x + y * 3) % 7 === 0) addDesk(worldRoot, cx, cz, (y < level.hallY0 ? Math.PI : 0));
+          const openFloor =
+            MAP[y]?.[x - 1] !== 0 &&
+            MAP[y]?.[x + 1] !== 0 &&
+            MAP[y - 1]?.[x] !== 0 &&
+            MAP[y + 1]?.[x] !== 0;
+          if (openFloor && (x + y * 3) % 7 === 0) {
+            addDesk(worldRoot, cx, cz, y < level.hallY0 ? Math.PI : 0);
+          }
           if ((x * 5 + y) % 11 === 0) {
-            const againstN = MAP[y - 1]?.[x] === 0;
-            const againstS = MAP[y + 1]?.[x] === 0;
-            if (againstN) addBlackboard(worldRoot, cx, 1.7, cz - 0.42, 0);
-            else if (againstS) addBlackboard(worldRoot, cx, 1.7, cz + 0.42, Math.PI);
+            const m =
+              wallMountSide(x, y, "N", 0.48) ||
+              wallMountSide(x, y, "S", 0.48) ||
+              wallMount(x, y, 0.48);
+            if (m) addBlackboard(worldRoot, m.x, 1.65, m.z, m.rotY);
           }
           if ((x + y) % 9 === 0) {
-            const againstW = MAP[y]?.[x - 1] === 0;
-            if (againstW) addRadiator(worldRoot, cx - 0.4, cz, Math.PI / 2);
-            else addRadiator(worldRoot, cx + 0.4, cz, -Math.PI / 2);
+            const m =
+              wallMountSide(x, y, "W", 0.46) ||
+              wallMountSide(x, y, "E", 0.46) ||
+              wallMount(x, y, 0.46);
+            if (m) addRadiator(worldRoot, m.x, m.z, m.rotY);
           }
-          if ((x + y * 2) % 13 === 0) addClock(worldRoot, cx, 2.4, cz, 0);
+          if ((x + y * 2) % 13 === 0) {
+            const m = wallMount(x, y, 0.48);
+            if (m) addClock(worldRoot, m.x, 2.45, m.z, m.rotY);
+          }
         }
 
-        // WC — stalls, sinks, wet floor, mold stains
+        // WC — stalls/sinks against walls; cones & stains on floor/ceiling
         if (tile === 5) {
-          if ((x + y) % 3 === 0) addToilet(worldRoot, cx, cz, 0);
-          if ((x * 2 + y) % 4 === 0) addSink(worldRoot, cx, cz, Math.PI / 2);
-          if ((x + y) % 5 === 0) addWetFloor(worldRoot, cx + 0.2, cz + 0.15);
+          if ((x + y) % 3 === 0) {
+            const m = wallMount(x, y, 0.4);
+            if (m) addToilet(worldRoot, m.x, m.z, m.rotY);
+          }
+          if ((x * 2 + y) % 4 === 0) {
+            const m = wallMount(x, y, 0.45);
+            if (m) addSink(worldRoot, m.x, m.z, m.rotY);
+          }
+          if ((x + y) % 5 === 0) addWetFloor(worldRoot, cx + 0.15, cz + 0.1);
           if ((x + y) % 4 === 0) addCeilingStain(worldRoot, cx, cz, 0.9);
         }
 
-        // Gym — benches, mats, hoop, court props
+        // Gym — benches/mats on floor; hoops only on wall tiles
         if (tile === 6) {
-          if ((x + y * 2) % 8 === 0) addGymBench(worldRoot, cx, cz, (x % 2 === 0 ? 0 : Math.PI / 2));
-          if ((x * 3 + y) % 9 === 0) addGymMat(worldRoot, cx, cz);
-          if ((x + y) % 17 === 0) addHoop(worldRoot, cx, cz, 0);
+          const openFloor =
+            MAP[y]?.[x - 1] !== 0 &&
+            MAP[y]?.[x + 1] !== 0 &&
+            MAP[y - 1]?.[x] !== 0 &&
+            MAP[y + 1]?.[x] !== 0;
+          if (openFloor && (x + y * 2) % 8 === 0) {
+            addGymBench(worldRoot, cx, cz, x % 2 === 0 ? 0 : Math.PI / 2);
+          }
+          if (openFloor && (x * 3 + y) % 9 === 0) addGymMat(worldRoot, cx, cz);
+          if ((x + y) % 17 === 0) {
+            const m = wallMount(x, y, 0.42);
+            if (m) addHoop(worldRoot, m.x, m.z, m.rotY);
+          }
           if ((x + y) % 6 === 0) addCeilingStain(worldRoot, cx, cz, 1.6);
         }
 
-        // Hall debris / stains
+        // Hall debris / stains — grounded on floor
         if (tile === 1 && (x + y * 5) % 19 === 0) {
           addBox(worldRoot, mats.stain, 0.7, 0.01, 0.4, cx, 0.02, cz);
         }
@@ -1429,76 +1509,128 @@
       if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX);
     }
 
-    // Sparse props along the Hauptflur (no EXIT compass / path beacons)
+    // Sparse props along the Hauptflur — wall mounts flush, floor props grounded
     const midY = level.midY;
-    const boards = [
-      [W * 0.22, level.hallY0 - 0.15, Math.PI],
-      [W * 0.38, level.hallY1 + 0.15, 0],
-      [W * 0.55, level.hallY0 - 0.15, Math.PI],
-      [W * 0.72, level.hallY1 + 0.15, 0],
-      [level.qx - 0.15, (level.hallY1 + level.gymTop) / 2, Math.PI / 2],
-    ];
-    for (const [bx, bz, rot] of boards) {
-      if (!solidAt(bx, bz)) addNoticeBoard(worldRoot, bx, 1.7, bz, rot);
+    const hallNorth = level.hallY0; // first walkable hall row
+    const hallSouth = level.hallY1; // last walkable hall row
+    // Snap to north/south hall wall faces (wall tiles sit just outside walkable rows)
+    // North wall tile y=hallY0-1 → south face ≈ hallY0+0.02; south wall y=hallY1+1 → north face ≈ hallY1+0.98
+    const nFace = hallNorth + 0.02;
+    const sFace = hallSouth + 0.98;
+    const boardXs = [W * 0.22, W * 0.38, W * 0.55, W * 0.72];
+    for (let bi = 0; bi < boardXs.length; bi++) {
+      const bx = boardXs[bi];
+      const onNorth = bi % 2 === 0;
+      const bz = onNorth ? nFace + 0.04 : sFace - 0.04;
+      const rot = onNorth ? 0 : Math.PI;
+      const tx = Math.floor(bx);
+      const ty = onNorth ? hallNorth : hallSouth;
+      if (MAP[ty]?.[tx] === 0) continue;
+      addNoticeBoard(worldRoot, bx, 1.7, bz, rot);
+    }
+    // Cross-corridor notice on Querflur west wall
+    {
+      const qx = level.qx;
+      const qz = (level.hallY1 + level.gymTop) / 2;
+      const qtx = Math.floor(qx + 0.5);
+      const qty = Math.floor(qz);
+      if (MAP[qty]?.[qtx] !== 0 && MAP[qty]?.[qtx - 1] === 0) {
+        addNoticeBoard(worldRoot, qx + 0.02, 1.7, qz, Math.PI / 2);
+      }
     }
     if (!solidAt(SPAWN.x, SPAWN.y - 1.2)) addTrashCan(worldRoot, SPAWN.x - 0.8, SPAWN.y - 1.1);
     if (!solidAt(level.qx + 1, level.gymTop - 1)) addTrashCan(worldRoot, level.qx + 1.2, level.gymTop - 1.2);
     if (!solidAt(W * 0.4, midY + 1.1)) addTrashCan(worldRoot, W * 0.4, midY + 1.15);
-    addFireExt(worldRoot, Math.min(W - 4, SPAWN.x + 4), level.hallY0 - 0.35, Math.PI);
-    addFireExt(worldRoot, level.qx + level.qw / 2, level.hallY1 + 0.35, 0);
-    addFireExt(worldRoot, W * 0.6, level.hallY0 - 0.35, Math.PI);
-    addWetFloor(worldRoot, W * 0.33, midY + 0.4);
-    addWetFloor(worldRoot, level.qx + 1, (level.hallY1 + level.gymTop) / 2);
 
-    // Radiators along corridor walls
+    // Fire extinguishers flush on hall walls
+    {
+      const fx1 = Math.min(W - 4, SPAWN.x + 4);
+      if (MAP[hallNorth]?.[Math.floor(fx1)] !== 0) addFireExt(worldRoot, fx1, nFace + 0.06, 0);
+      const fx2 = level.qx + level.qw / 2;
+      if (MAP[hallSouth]?.[Math.floor(fx2)] !== 0) addFireExt(worldRoot, fx2, sFace - 0.06, Math.PI);
+      const fx3 = W * 0.6;
+      if (MAP[hallNorth]?.[Math.floor(fx3)] !== 0) addFireExt(worldRoot, fx3, nFace + 0.06, 0);
+    }
+    if (!solidAt(W * 0.33, midY + 0.4)) addWetFloor(worldRoot, W * 0.33, midY + 0.4);
+    if (!solidAt(level.qx + 1, (level.hallY1 + level.gymTop) / 2)) {
+      addWetFloor(worldRoot, level.qx + 1, (level.hallY1 + level.gymTop) / 2);
+    }
+
+    // Radiators along corridor walls — feet on floor, back on wall
     for (let x = 7; x < W - 7; x += 7) {
-      if (!solidAt(x + 0.5, midY)) {
-        addRadiator(worldRoot, x + 0.5, level.hallY0 - 0.32, 0);
-        addRadiator(worldRoot, x + 2.5, level.hallY1 + 0.32, Math.PI);
+      if (MAP[hallNorth]?.[x] !== 0 && MAP[hallNorth - 1]?.[x] === 0) {
+        addRadiator(worldRoot, x + 0.5, nFace + 0.06, 0);
+      }
+      if (MAP[hallSouth]?.[x + 2] !== 0 && MAP[hallSouth + 1]?.[x + 2] === 0) {
+        addRadiator(worldRoot, x + 2.5, sFace - 0.06, Math.PI);
       }
     }
 
-    // Clocks + emergency signs in hall
-    addClock(worldRoot, W * 0.3, 2.55, level.hallY0 - 0.12, Math.PI);
-    addClock(worldRoot, W * 0.65, 2.55, level.hallY1 + 0.12, 0);
-    addEmergencyExitSign(worldRoot, SPAWN.x + (level.lookYaw < 0 ? 2 : -2), 2.5, midY - 0.05, level.lookYaw < 0 ? -Math.PI / 2 : Math.PI / 2);
-    addEmergencyExitSign(worldRoot, level.qx + level.qw / 2, 2.5, level.gymTop - 0.2, Math.PI);
+    // Clocks + emergency signs flush on hall walls
+    if (MAP[hallNorth]?.[Math.floor(W * 0.3)] !== 0) {
+      addClock(worldRoot, W * 0.3, 2.55, nFace + 0.04, 0);
+    }
+    if (MAP[hallSouth]?.[Math.floor(W * 0.65)] !== 0) {
+      addClock(worldRoot, W * 0.65, 2.55, sFace - 0.04, Math.PI);
+    }
+    {
+      const ex = SPAWN.x + (level.lookYaw < 0 ? 2 : -2);
+      const ey = midY;
+      const em = wallMount(Math.floor(ex), Math.floor(ey), 0.48);
+      if (em) addEmergencyExitSign(worldRoot, em.x, 2.5, em.z, em.rotY);
+      else addEmergencyExitSign(worldRoot, ex, 2.5, nFace, 0);
+    }
+    {
+      const gx = level.qx + level.qw / 2;
+      const gy = level.gymTop - 1;
+      const gm = wallMount(Math.floor(gx), Math.floor(gy), 0.48);
+      if (gm) addEmergencyExitSign(worldRoot, gm.x, 2.5, gm.z, gm.rotY);
+    }
 
-    // Decorative wall Spinde along flur edges
+    // Decorative wall Spinde flush on flur wall faces — sit on floor
     for (let x = 8; x < W - 8; x += 9) {
-      const nZ = level.hallY0 - 0.28;
-      const sZ = level.hallY1 + 0.28;
-      for (const [lz, rot] of [[nZ, 0], [sZ, Math.PI]]) {
-        if (solidAt(x + 0.5, midY)) continue;
+      const placements = [
+        [nFace + 0.08, 0, hallNorth, hallNorth - 1],
+        [sFace - 0.08, Math.PI, hallSouth, hallSouth + 1],
+      ];
+      for (const [lz, rot, walkRow, wallRow] of placements) {
+        if (MAP[walkRow]?.[x] === 0) continue;
+        if (MAP[wallRow]?.[x] !== 0) continue;
         const g = new THREE.Group();
         g.position.set(x + 0.5, 0, lz);
         g.rotation.y = rot;
-        addBox(g, mats.locker, 0.95, 2.15, 0.18, 0, 1.08, -0.02);
-        addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.1);
-        addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.1);
-        addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.1);
-        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.14);
-        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
-        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
+        // Decorative Spinde: body + doors sunk slightly into floor
+        addBox(g, mats.locker, 0.95, 2.24, 0.18, 0, 1.1, 0.02);
+        addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, -0.3, 1.03, 0.12);
+        addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0, 1.03, 0.12);
+        addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0.3, 1.03, 0.12);
+        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.16);
+        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.16);
+        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.16);
         worldRoot.add(g);
-        if (x % 18 === 8) addShoePile(worldRoot, x + 0.7, lz + (rot === 0 ? 0.25 : -0.25));
+        if (x % 18 === 8) {
+          addShoePile(worldRoot, x + 0.7, walkRow + 0.55);
+        }
       }
     }
 
-    // Overhead pipes + hanging dead cables
+    // Overhead pipes flush under ceiling + hanging dead cables
     for (let x = 5; x < W - 5; x += 4) {
-      addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.22, midY - 0.35);
-      addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.32, midY + 0.4);
+      if (solidAt(x + 0.5, midY)) continue;
+      addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.08, midY - 0.35);
+      addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.16, midY + 0.4);
       if (x % 8 === 5) addCableHang(worldRoot, x + 1.2, midY + 0.15);
       if (x % 12 === 5) addCeilingStain(worldRoot, x + 0.5, midY, 1.4);
     }
     for (let z = level.hallY1 + 2; z < level.gymTop; z += 3) {
-      addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, level.qx + level.qw / 2, WALL_H - 0.25, z);
+      if (solidAt(level.qx + level.qw / 2, z)) continue;
+      addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, level.qx + level.qw / 2, WALL_H - 0.1, z);
       if (z % 6 < 3) addCableHang(worldRoot, level.qx + 0.5, z);
     }
     for (let z = level.gymTop + 1; z < H - 4; z += 3) {
-      addBox(worldRoot, mats.pipe, 8.0, 0.08, 0.08, level.gymCx, WALL_H - 0.22, z);
-      addBox(worldRoot, mats.pipe, 6.0, 0.06, 0.06, level.gymCx + 1, WALL_H - 0.35, z + 0.5);
+      if (solidAt(level.gymCx, z)) continue;
+      addBox(worldRoot, mats.pipe, 8.0, 0.08, 0.08, level.gymCx, WALL_H - 0.08, z);
+      addBox(worldRoot, mats.pipe, 6.0, 0.06, 0.06, level.gymCx + 1, WALL_H - 0.18, z + 0.5);
     }
 
     // Flickering / dead fluorescent rows
@@ -1511,7 +1643,7 @@
       if (!dead) {
         const color = sick ? 0xc8a060 : 0xd8e0d0;
         const pl = new THREE.PointLight(color, sick ? 14 : 18, 11, 2);
-        pl.position.set(lx, 2.55, lz);
+        pl.position.set(lx, WALL_H - 0.45, lz);
         pl.userData = { base: sick ? 14 : 18, sick, phase: lightI * 1.7 };
         worldRoot.add(pl);
         hallwayLights.push(pl);
@@ -1526,7 +1658,7 @@
           addFluorescentFixture(worldRoot, x + 0.5, y + 0.5, !dead);
           if (!dead) {
             const pl = new THREE.PointLight(0xb8a878, 8, 7, 2);
-            pl.position.set(x + 0.5, 2.5, y + 0.5);
+            pl.position.set(x + 0.5, WALL_H - 0.5, y + 0.5);
             pl.userData = { base: 8, sick: true, phase: x * 0.3 };
             worldRoot.add(pl);
             hallwayLights.push(pl);
@@ -1541,7 +1673,7 @@
       if (solidAt(gx, gz)) continue;
       addFluorescentFixture(worldRoot, gx, gz, true);
       const gpl = new THREE.PointLight(0xc8b898, 18, 13, 2);
-      gpl.position.set(gx, 2.75, gz);
+      gpl.position.set(gx, WALL_H - 0.4, gz);
       gpl.userData = { base: 18, sick: gi === 1, phase: gi * 0.9 };
       worldRoot.add(gpl);
       hallwayLights.push(gpl);
@@ -2606,26 +2738,54 @@
     poseClassroom() {
       if (!running) resetGame();
       const p = state.player;
-      // Stand mid-classroom looking at the north blackboard wall
+      // Prefer a class tile that actually has a wall-mounted blackboard spawn
       let found = null;
-      for (let y = 3; y < level.hallY0 - 1; y++) {
-        for (let x = 5; x < W - 5; x++) {
-          if (MAP[y][x] === 4 && MAP[y - 1]?.[x] === 4 && MAP[y + 1]?.[x] === 4) {
-            found = { x: x + 0.5, y: y + 0.5 };
-            break;
-          }
+      let faceYaw = 0;
+      for (let y = 2; y < level.hallY0 - 1; y++) {
+        for (let x = 3; x < W - 3; x++) {
+          if (MAP[y][x] !== 4) continue;
+          if ((x * 5 + y) % 11 !== 0) continue;
+          const m =
+            wallMountSide(x, y, "N", 0.48) ||
+            wallMountSide(x, y, "S", 0.48) ||
+            wallMount(x, y, 0.48);
+          if (!m) continue;
+          // Stand ~1.6m back from the board, looking at it
+          const back = 1.6;
+          const fx = Math.sin(m.rotY);
+          const fz = Math.cos(m.rotY);
+          found = { x: m.x + fx * back, y: m.z + fz * back, board: m };
+          faceYaw = Math.atan2(-fx, -fz);
+          break;
         }
         if (found) break;
       }
+      if (!found) {
+        for (let y = 3; y < level.hallY0 - 1; y++) {
+          for (let x = 5; x < W - 5; x++) {
+            if (MAP[y][x] !== 4) continue;
+            if (MAP[y - 1]?.[x] === 0) {
+              found = { x: x + 0.5, y: y + 1.6 };
+              faceYaw = 0;
+              break;
+            }
+          }
+          if (found) break;
+        }
+      }
       if (!found) return null;
+      if (solidAt(found.x, found.y)) {
+        found.x = Math.floor(found.x) + 0.5;
+        found.y = Math.floor(found.y) + 0.5;
+      }
       p.x = found.x;
       p.y = found.y;
       p.hidden = false;
-      look.yaw = Math.PI; // face south toward hall / desks depth
-      look.pitch = -0.08;
+      look.yaw = faceYaw;
+      look.pitch = -0.12;
       hideTeacherBubble();
       teacherBarkT = 8;
-      return found;
+      return { ...found, yaw: faceYaw };
     },
     poseNearExit() {
       if (!running) resetGame();
@@ -2655,6 +2815,38 @@
         stick: { ...stick },
         map: { W, H, exit: { ...EXIT }, spawn: { ...SPAWN }, lockers: LOCKERS.length },
       };
+    },
+    /** QA: list meshes whose AABB bottom is clearly above the floor (likely floaters). */
+    propAudit(minBottom = 0.12, maxBottom = 2.2) {
+      if (!worldBuilt) resetGame();
+      const floaters = [];
+      const box = new THREE.Box3();
+      worldRoot.traverse((obj) => {
+        if (!obj.isMesh) return;
+        // Skip floor/ceiling planes and lights' non-mesh
+        box.setFromObject(obj);
+        if (!Number.isFinite(box.min.y)) return;
+        const h = box.max.y - box.min.y;
+        const w = box.max.x - box.min.x;
+        const d = box.max.z - box.min.z;
+        // Ignore thin ceiling stains / pipes / wall cladding strips
+        if (h < 0.08 && box.min.y > WALL_H - 0.3) return;
+        if (box.min.y > minBottom && box.min.y < maxBottom) {
+          // Wall-mounted signs/boards/clocks are expected mid-height if thin and against wall
+          const thinWall = h < 1.1 && (w > 0.4 || d > 0.4) && Math.min(w, d) < 0.2;
+          const wallLight = h < 0.7 && w < 0.5 && d < 0.5 && box.min.y > 0.8;
+          if (thinWall || wallLight) return;
+          floaters.push({
+            bottom: +box.min.y.toFixed(3),
+            top: +box.max.y.toFixed(3),
+            cx: +((box.min.x + box.max.x) / 2).toFixed(2),
+            cz: +((box.min.z + box.max.z) / 2).toFixed(2),
+            size: [+w.toFixed(2), +h.toFixed(2), +d.toFixed(2)],
+          });
+        }
+      });
+      floaters.sort((a, b) => a.bottom - b.bottom);
+      return { count: floaters.length, floaters: floaters.slice(0, 40) };
     },
   };
 })();
