@@ -14,7 +14,7 @@ Dann `http://127.0.0.1:8765` öffnen.
 
 ### Steuerung
 
-- **Bewegen:** WASD / Pfeiltasten / Touch-Stick
+- **Bewegen:** WASD / Pfeiltasten / Touch-Stick — klassisch relativ zur Blickrichtung (W = vorwärts)
 - **Umschauen:** Maus (Pointer Lock) / auf dem Bildschirm wischen (Touch)
 - **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind oder Ausgang)
 - Im Spind stillhalten, bis der Lehrer vorbei ist

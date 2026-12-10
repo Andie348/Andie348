@@ -3,27 +3,28 @@
 
   const W = 24;
   const H = 16;
-  const WALL_H = 2.85;
+  const WALL_H = 2.95;
   const EYE = 1.55;
   const BASE_FOV = 68;
   const LOOK_SENS = 0.0022;
   const TOUCH_LOOK = 0.0034;
 
   // 0 wall, 1 floor, 2 locker, 3 exit, 4 classroom
+  // Main Gänge are 3 tiles wide (clearly open vs the old 1-tile pinch).
   const MAP = [
     [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
     [0,4,4,4,4,0,1,1,1,1,1,1,1,1,1,1,1,1,0,4,4,4,4,0],
-    [0,4,4,4,4,0,1,0,0,0,2,0,0,2,0,0,0,1,0,4,4,4,4,0],
+    [0,4,4,4,4,0,1,0,0,2,0,0,0,0,2,0,0,1,0,4,4,4,4,0],
     [0,4,4,4,4,1,1,1,1,1,1,1,1,1,1,1,1,1,1,4,4,4,4,0],
-    [0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0],
     [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,0,2,0,0,0,1,0,4,4,4,4,4,4,0,1,0,0,0,2,0,1,0],
+    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
+    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
+    [0,1,0,2,0,0,1,1,0,4,4,4,4,4,4,0,1,1,0,0,2,0,1,0],
     [0,1,0,1,1,1,1,1,0,4,4,4,4,4,4,0,1,1,1,1,1,0,1,0],
-    [0,1,0,1,0,0,0,1,0,4,4,4,4,4,4,0,1,0,0,0,1,0,1,0],
+    [0,1,0,1,0,0,1,1,0,4,4,4,4,4,4,0,1,1,0,0,1,0,1,0],
     [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,0,0,0,2,0,1,0,0,0,1,1,0,0,0,1,0,2,0,0,0,1,0],
     [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0],
+    [0,1,0,0,2,0,1,1,1,1,1,1,1,1,1,1,1,1,0,2,0,0,1,0],
     [0,4,4,4,4,1,1,1,1,1,2,1,1,2,1,1,1,1,1,4,4,4,3,0],
     [0,4,4,4,4,0,1,1,1,1,1,1,1,1,1,1,1,1,0,4,4,4,4,0],
     [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
@@ -37,14 +38,15 @@
   }
 
   const EXIT = { x: 22, y: 13 };
+  // Center of the 3-tile main Gang (rows 4–6 → z 4..7)
   const SPAWN = { x: 2.5, y: 5.5 };
 
   const PATROL = [
     { x: 6.5, y: 5.5 },
     { x: 17.5, y: 5.5 },
-    { x: 17.5, y: 11.5 },
-    { x: 6.5, y: 11.5 },
-    { x: 11.5, y: 9.5 },
+    { x: 17.5, y: 11.0 },
+    { x: 6.5, y: 11.0 },
+    { x: 11.5, y: 11.0 },
     { x: 11.5, y: 3.5 },
   ];
 
@@ -82,7 +84,7 @@
     player: {
       x: SPAWN.x,
       y: SPAWN.y,
-      r: 0.28,
+      r: 0.26,
       speed: 2.55,
       hidden: false,
       locker: null,
@@ -90,7 +92,7 @@
     },
     teacher: {
       x: 17.5,
-      y: 9.5,
+      y: 11.0,
       r: 0.34,
       speed: 1.85,
       chaseSpeed: 2.85,
@@ -113,30 +115,158 @@
     powerPreference: "high-performance",
     preserveDrawingBuffer: true,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setClearColor(0x050708, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.35;
+  renderer.toneMappingExposure = 1.28;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x080c0a, 0.028);
+  scene.fog = new THREE.FogExp2(0x070b09, 0.024);
   scene.background = new THREE.Color(0x050708);
 
-  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 48);
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 52);
   camera.rotation.order = "YXZ";
 
+  function makeCanvasTexture(size, draw) {
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext("2d");
+    draw(ctx, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    return tex;
+  }
+
+  function noiseRect(ctx, x, y, w, h, a) {
+    ctx.fillStyle = `rgba(0,0,0,${a})`;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  const texWall = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#3a463e";
+    ctx.fillRect(0, 0, s, s);
+    // plaster mottling
+    for (let i = 0; i < 90; i++) {
+      const x = (Math.random() * s) | 0;
+      const y = (Math.random() * s) | 0;
+      const g = 48 + ((Math.random() * 28) | 0);
+      ctx.fillStyle = `rgba(${g},${g + 8},${g + 4},${0.08 + Math.random() * 0.12})`;
+      ctx.fillRect(x, y, 2 + ((Math.random() * 10) | 0), 2 + ((Math.random() * 8) | 0));
+    }
+    // faint water stains (sparse — avoid loud stripe look)
+    for (let i = 0; i < 3; i++) {
+      const x = ((i * 37 + 11) % s);
+      ctx.fillStyle = "rgba(20,28,24,0.08)";
+      ctx.fillRect(x, s * 0.15, 3, s * 0.7);
+    }
+    // scuffs near bottom band
+    ctx.fillStyle = "rgba(18,22,20,0.18)";
+    ctx.fillRect(0, s * 0.72, s, s * 0.28);
+  });
+  texWall.repeat.set(1, 1);
+
+  const texFloor = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#1a221e";
+    ctx.fillRect(0, 0, s, s);
+    const tile = s / 4;
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const shade = 22 + ((gx + gy) % 2) * 6 + ((Math.random() * 5) | 0);
+        ctx.fillStyle = `rgb(${shade},${shade + 4},${shade + 2})`;
+        ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
+      }
+    }
+    // linoleum wear
+    for (let i = 0; i < 40; i++) {
+      noiseRect(ctx, (Math.random() * s) | 0, (Math.random() * s) | 0, 3, 1, 0.15);
+    }
+    ctx.strokeStyle = "rgba(8,10,9,0.55)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * tile, 0);
+      ctx.lineTo(i * tile, s);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i * tile);
+      ctx.lineTo(s, i * tile);
+      ctx.stroke();
+    }
+  });
+  texFloor.repeat.set(1, 1);
+
+  const texFloorClass = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#243028";
+    ctx.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 8) {
+      const shade = 30 + ((y / 8) % 2) * 5;
+      ctx.fillStyle = `rgb(${shade + 4},${shade + 10},${shade})`;
+      ctx.fillRect(0, y, s, 7);
+      ctx.fillStyle = "rgba(10,12,10,0.35)";
+      ctx.fillRect(0, y + 6, s, 1);
+    }
+  });
+
+  const texCeil = makeCanvasTexture(64, (ctx, s) => {
+    ctx.fillStyle = "#141a17";
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 30; i++) {
+      ctx.fillStyle = `rgba(255,255,240,${0.015 + Math.random() * 0.03})`;
+      ctx.fillRect((Math.random() * s) | 0, (Math.random() * s) | 0, 4, 3);
+    }
+    ctx.strokeStyle = "rgba(0,0,0,0.35)";
+    ctx.strokeRect(1, 1, s - 2, s - 2);
+  });
+
+  const texLocker = makeCanvasTexture(64, (ctx, s) => {
+    const grd = ctx.createLinearGradient(0, 0, s, 0);
+    grd.addColorStop(0, "#2e3c48");
+    grd.addColorStop(0.45, "#4a5c6a");
+    grd.addColorStop(1, "#334450");
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillRect(4, 4, s * 0.2, s - 8);
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(0, s * 0.48, s, 2);
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(10, 10 + i * 5, s - 28, 2);
+    }
+  });
+
   const mats = {
-    wall: new THREE.MeshLambertMaterial({ color: 0x2a3832 }),
-    wallTrim: new THREE.MeshLambertMaterial({ color: 0x3a4a42 }),
-    floor: new THREE.MeshLambertMaterial({ color: 0x161c1a }),
-    floorClass: new THREE.MeshLambertMaterial({ color: 0x1a221c }),
-    ceil: new THREE.MeshLambertMaterial({ color: 0x121816 }),
-    locker: new THREE.MeshLambertMaterial({ color: 0x3a4a56 }),
+    wall: new THREE.MeshLambertMaterial({ map: texWall, color: 0xffffff }),
+    wallTrim: new THREE.MeshLambertMaterial({ color: 0x5a4a38 }),
+    wainscot: new THREE.MeshLambertMaterial({ color: 0x3a342c }),
+    floor: new THREE.MeshLambertMaterial({ map: texFloor, color: 0xffffff }),
+    floorClass: new THREE.MeshLambertMaterial({ map: texFloorClass, color: 0xffffff }),
+    ceil: new THREE.MeshLambertMaterial({ map: texCeil, color: 0xffffff }),
+    locker: new THREE.MeshLambertMaterial({ map: texLocker, color: 0xffffff }),
     lockerDoor: new THREE.MeshLambertMaterial({ color: 0x4a5c6a }),
-    lockerHandle: new THREE.MeshLambertMaterial({ color: 0xc4a35a, emissive: 0xc4a35a, emissiveIntensity: 0.2 }),
+    lockerHandle: new THREE.MeshLambertMaterial({ color: 0xc4a35a, emissive: 0xc4a35a, emissiveIntensity: 0.22 }),
     exitFrame: new THREE.MeshLambertMaterial({ color: 0x1a3020, emissive: 0x3a5a28, emissiveIntensity: 0.55 }),
     exitGlow: new THREE.MeshBasicMaterial({ color: 0xc4a35a }),
+    door: new THREE.MeshLambertMaterial({ color: 0x4a3428 }),
+    doorFrame: new THREE.MeshLambertMaterial({ color: 0x2a241c }),
+    board: new THREE.MeshLambertMaterial({ color: 0x2a3828 }),
+    boardFrame: new THREE.MeshLambertMaterial({ color: 0x5a4a30 }),
+    propDark: new THREE.MeshLambertMaterial({ color: 0x1c2220 }),
+    propMetal: new THREE.MeshLambertMaterial({ color: 0x6a5a48 }),
+    windowNight: new THREE.MeshLambertMaterial({
+      color: 0x1a2838,
+      emissive: 0x6a90b8,
+      emissiveIntensity: 0.35,
+    }),
+    moonGlow: new THREE.MeshBasicMaterial({ color: 0x9bb8d4 }),
+    pipe: new THREE.MeshLambertMaterial({ color: 0x4a4540 }),
     teacherBody: new THREE.MeshLambertMaterial({ color: 0x1a1010 }),
     teacherCoat: new THREE.MeshLambertMaterial({ color: 0x2a1616 }),
     teacherHead: new THREE.MeshLambertMaterial({ color: 0x3a2420 }),
@@ -153,6 +283,17 @@
   let ambientLight = null;
   let exitLight = null;
   let worldBuilt = false;
+
+  const boxGeoCache = new Map();
+  function boxGeo(w, h, d) {
+    const key = `${w}_${h}_${d}`;
+    let g = boxGeoCache.get(key);
+    if (!g) {
+      g = new THREE.BoxGeometry(w, h, d);
+      boxGeoCache.set(key, g);
+    }
+    return g;
+  }
 
   function tileCenter(tx, ty) {
     return { x: tx + 0.5, z: ty + 0.5 };
@@ -237,7 +378,7 @@
   }
 
   function addBox(parent, mat, w, h, d, x, y, z) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const mesh = new THREE.Mesh(boxGeo(w, h, d), mat);
     mesh.position.set(x, y, z);
     parent.add(mesh);
     return mesh;
@@ -245,19 +386,17 @@
 
   function buildTeacher() {
     const g = new THREE.Group();
-    const coat = addBox(g, mats.teacherCoat, 0.52, 1.15, 0.34, 0, 0.95, 0);
-    coat.scale.set(1, 1, 1);
+    addBox(g, mats.teacherCoat, 0.52, 1.15, 0.34, 0, 0.95, 0);
     addBox(g, mats.teacherBody, 0.38, 0.55, 0.28, 0, 1.55, 0);
-    const head = addBox(g, mats.teacherHead, 0.32, 0.34, 0.3, 0, 2.05, 0.02);
+    addBox(g, mats.teacherHead, 0.32, 0.34, 0.3, 0, 2.05, 0.02);
     const eyeL = addBox(g, mats.teacherEye, 0.06, 0.05, 0.04, -0.08, 2.08, 0.16);
     const eyeR = addBox(g, mats.teacherEye, 0.06, 0.05, 0.04, 0.08, 2.08, 0.16);
     addBox(g, mats.teacherCoat, 0.14, 0.85, 0.14, -0.22, 0.55, 0);
     addBox(g, mats.teacherCoat, 0.14, 0.85, 0.14, 0.22, 0.55, 0);
-    // soft point light for eyes so threat reads in dark
     const eyeLight = new THREE.PointLight(0xffcc88, 6, 4.5, 2);
     eyeLight.position.set(0, 2.05, 0.2);
     g.add(eyeLight);
-    g.userData = { eyeLight, eyeL, eyeR, head };
+    g.userData = { eyeLight, eyeL, eyeR };
     return g;
   }
 
@@ -265,15 +404,63 @@
     const g = new THREE.Group();
     const c = tileCenter(tx, ty);
     g.position.set(c.x, 0, c.z);
-    addBox(g, mats.locker, 0.78, 2.2, 0.55, 0, 1.1, 0);
-    const door = addBox(g, mats.lockerDoor, 0.72, 2.05, 0.06, 0, 1.1, 0.28);
-    addBox(g, mats.lockerHandle, 0.04, 0.12, 0.06, 0.28, 1.1, 0.34);
-    // vent slats
-    for (let i = 0; i < 4; i++) {
-      addBox(g, mats.wallTrim, 0.55, 0.03, 0.04, 0, 1.75 - i * 0.08, 0.31);
+    // bank of three thin lockers for denser school look
+    addBox(g, mats.locker, 0.9, 2.25, 0.52, 0, 1.125, -0.05);
+    const door = addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, -0.28, 1.12, 0.24);
+    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0, 1.12, 0.24);
+    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0.28, 1.12, 0.24);
+    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, -0.18, 1.1, 0.3);
+    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, 1.1, 0.3);
+    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.38, 1.1, 0.3);
+    for (let col = -1; col <= 1; col++) {
+      for (let i = 0; i < 3; i++) {
+        addBox(g, mats.wallTrim, 0.2, 0.025, 0.03, col * 0.28, 1.85 - i * 0.07, 0.27);
+      }
     }
+    // number plate
+    addBox(g, mats.propMetal, 0.16, 0.08, 0.02, 0, 1.95, 0.28);
     g.userData = { door, baseX: c.x, baseZ: c.z, tx, ty };
     return g;
+  }
+
+  function addDoorway(parent, x, z, facingX) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    if (facingX) {
+      addBox(g, mats.doorFrame, 0.14, 2.35, 0.9, 0, 1.175, 0);
+      addBox(g, mats.door, 0.06, 2.1, 0.72, 0.04, 1.1, -0.05);
+      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.1, 1.05, 0.28);
+    } else {
+      addBox(g, mats.doorFrame, 0.9, 2.35, 0.14, 0, 1.175, 0);
+      addBox(g, mats.door, 0.72, 2.1, 0.06, -0.05, 1.1, 0.04);
+      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.28, 1.05, 0.1);
+    }
+    parent.add(g);
+  }
+
+  function addNoticeBoard(parent, x, y, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.boardFrame, 0.85, 0.55, 0.04, 0, 0, 0);
+    addBox(g, mats.board, 0.75, 0.45, 0.03, 0, 0, 0.02);
+    addBox(g, mats.exitGlow, 0.12, 0.16, 0.01, -0.2, 0.05, 0.04);
+    addBox(g, mats.propMetal, 0.14, 0.1, 0.01, 0.12, -0.05, 0.04);
+    parent.add(g);
+  }
+
+  function addTrashCan(parent, x, z) {
+    addBox(parent, mats.propDark, 0.28, 0.42, 0.28, x, 0.21, z);
+    addBox(parent, mats.propMetal, 0.3, 0.04, 0.3, x, 0.42, z);
+  }
+
+  function addFireExt(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 1.1, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.exitFrame, 0.14, 0.45, 0.14, 0, 0, 0);
+    addBox(g, mats.propMetal, 0.06, 0.08, 0.06, 0, 0.28, 0.04);
+    parent.add(g);
   }
 
   function buildWorld() {
@@ -283,6 +470,7 @@
     }
     lockerMeshes.clear();
     hallwayLights.length = 0;
+    exitLight = null;
 
     const floorGeo = new THREE.PlaneGeometry(1, 1);
     const ceilGeo = new THREE.PlaneGeometry(1, 1);
@@ -295,6 +483,25 @@
 
         if (tile === 0) {
           addBox(worldRoot, mats.wall, 1.02, WALL_H, 1.02, cx, WALL_H / 2, cz);
+          // outer moonlight windows on perimeter wall faces toward walkable
+          const nearWalk =
+            walkable(x + 1, y) || walkable(x - 1, y) || walkable(x, y + 1) || walkable(x, y - 1);
+          const onRim = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+          if (nearWalk && onRim && ((x + y) % 3 === 0)) {
+            let wx = cx;
+            let wz = cz;
+            if (x === 0) wx = cx + 0.52;
+            else if (x === W - 1) wx = cx - 0.52;
+            if (y === 0) wz = cz + 0.52;
+            else if (y === H - 1) wz = cz - 0.52;
+            if (x === 0 || x === W - 1) {
+              addBox(worldRoot, mats.windowNight, 0.04, 0.7, 0.55, wx, 1.85, cz);
+              addBox(worldRoot, mats.moonGlow, 0.02, 0.55, 0.4, wx + (x === 0 ? 0.02 : -0.02), 1.85, cz);
+            } else {
+              addBox(worldRoot, mats.windowNight, 0.55, 0.7, 0.04, cx, 1.85, wz);
+              addBox(worldRoot, mats.moonGlow, 0.4, 0.55, 0.02, cx, 1.85, wz + (y === 0 ? 0.02 : -0.02));
+            }
+          }
           continue;
         }
 
@@ -308,9 +515,19 @@
         ceil.position.set(cx, WALL_H, cz);
         worldRoot.add(ceil);
 
-        // baseboard
-        if (tile !== 2) {
-          // thin trim along edges next to walls
+        // wainscot / baseboard where a wall neighbors this floor tile
+        const neighbors = [
+          [1, 0, 0.48, 0, 0.96, 0.08, 0.12],
+          [-1, 0, -0.48, 0, 0.96, 0.08, 0.12],
+          [0, 1, 0, 0.48, 0.12, 0.08, 0.96],
+          [0, -1, 0, -0.48, 0.12, 0.08, 0.96],
+        ];
+        for (const [dx, dy, ox, oz, bw, bh, bd] of neighbors) {
+          if (!walkable(x + dx, y + dy) && (MAP[y + dy]?.[x + dx] === 0)) {
+            // single baseboard strip (avoid floating mid-wall rails)
+            addBox(worldRoot, mats.wainscot, bw, 0.55, bd, cx + ox, 0.28, cz + oz);
+            addBox(worldRoot, mats.wallTrim, bw * 0.98, 0.04, bd * 0.98, cx + ox, 0.56, cz + oz);
+          }
         }
 
         if (tile === 2) {
@@ -320,44 +537,111 @@
         }
 
         if (tile === 3) {
-          const frame = addBox(worldRoot, mats.exitFrame, 0.9, 2.2, 0.18, cx, 1.1, cz);
-          const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.85, cz + 0.12);
+          addBox(worldRoot, mats.exitFrame, 0.95, 2.3, 0.2, cx, 1.15, cz);
+          const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.9, cz + 0.12);
           bar.userData.exitPulse = true;
-          // EXIT marker plane via thin bars forming letters-ish
-          addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.55, cz + 0.12);
-          exitLight = new THREE.PointLight(0xc4a35a, 32, 8, 2);
+          addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.6, cz + 0.12);
+          addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
+          addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
+          exitLight = new THREE.PointLight(0xc4a35a, 30, 9, 2);
           exitLight.position.set(cx, 2.2, cz);
           worldRoot.add(exitLight);
-          void frame;
+        }
+
+        // classroom desks (sparse, only some tiles)
+        if (tile === 4 && ((x + y * 3) % 5 === 0)) {
+          addBox(worldRoot, mats.door, 0.55, 0.06, 0.35, cx, 0.72, cz);
+          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx - 0.2, 0.35, cz - 0.12);
+          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx + 0.2, 0.35, cz - 0.12);
+          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx - 0.2, 0.35, cz + 0.12);
+          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx + 0.2, 0.35, cz + 0.12);
         }
       }
     }
 
-    // sparse hallway lights (performance: few)
+    // Doorways into classrooms / hall junctions
+    addDoorway(worldRoot, 5.5, 3.5, true);
+    addDoorway(worldRoot, 18.5, 3.5, true);
+    addDoorway(worldRoot, 5.5, 13.5, true);
+    addDoorway(worldRoot, 18.5, 13.5, true);
+    addDoorway(worldRoot, 8.5, 7.5, false);
+    addDoorway(worldRoot, 15.5, 7.5, false);
+
+    // Notice boards at eye height on corridor walls (readable from spawn look)
+    addNoticeBoard(worldRoot, 4.5, 1.65, 6.95, Math.PI);
+    addNoticeBoard(worldRoot, 12.5, 1.65, 6.95, Math.PI);
+    addNoticeBoard(worldRoot, 19.5, 1.65, 10.05, 0);
+    addNoticeBoard(worldRoot, 8.05, 1.65, 8.5, -Math.PI / 2);
+
+    addTrashCan(worldRoot, 3.35, 4.45);
+    addTrashCan(worldRoot, 20.7, 5.5);
+    addTrashCan(worldRoot, 7.25, 11.0);
+    addFireExt(worldRoot, 6.2, 6.85, Math.PI);
+    addFireExt(worldRoot, 16.8, 10.15, 0);
+
+    // Decorative locker banks flush to corridor walls (thin depth — don't eat Gang width)
+    const decoLockers = [
+      // south face of upper 3-wide Gang (against row-7 walls, z≈7)
+      [5.5, 6.92, Math.PI], [9.5, 6.92, Math.PI], [14.5, 6.92, Math.PI], [18.5, 6.92, Math.PI],
+      // north face of lower 3-wide Gang (against row-9 walls, z≈10)
+      [5.5, 10.08, 0], [10.5, 10.08, 0], [15.5, 10.08, 0],
+    ];
+    for (const [lx, lz, rot] of decoLockers) {
+      const g = new THREE.Group();
+      g.position.set(lx, 0, lz);
+      g.rotation.y = rot;
+      addBox(g, mats.locker, 0.95, 2.15, 0.2, 0, 1.08, 0);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.1);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.1);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.1);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.14);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
+      worldRoot.add(g);
+    }
+
+    // ceiling pipes along main hall (keep thin — atmosphere, not a light bar)
+    for (let x = 2; x < 22; x += 3) {
+      addBox(worldRoot, mats.pipe, 2.6, 0.06, 0.06, x + 0.5, WALL_H - 0.22, 5.5);
+      addBox(worldRoot, mats.pipe, 2.6, 0.06, 0.06, x + 0.5, WALL_H - 0.22, 11.0);
+    }
+
+    // hallway lights — few, warm, school-night
     const lightSpots = [
-      [3.5, 5.5], [6.5, 5.5], [12.5, 5.5], [17.5, 5.5], [20.5, 5.5],
-      [6.5, 9.5], [11.5, 9.5], [17.5, 9.5],
-      [11.5, 3.5], [11.5, 11.5], [11.5, 13.5],
-      [2.5, 5.5], [21.5, 13.5],
+      [3.5, 5.5], [7.5, 5.5], [12.5, 5.5], [17.5, 5.5], [20.5, 5.5],
+      [3.5, 11.0], [7.5, 11.0], [12.5, 11.0], [17.5, 11.0],
+      [6.5, 3.5], [17.5, 3.5], [11.5, 8.5], [21.5, 13.5],
+      [2.5, 13.5],
     ];
     for (const [lx, lz] of lightSpots) {
       if (solidAt(lx, lz)) continue;
-      const pl = new THREE.PointLight(0xd4b878, 28, 11, 2);
-      pl.position.set(lx, 2.45, lz);
+      const pl = new THREE.PointLight(0xd8c090, 22, 10, 2);
+      pl.position.set(lx, 2.55, lz);
       worldRoot.add(pl);
       hallwayLights.push(pl);
-      addBox(worldRoot, mats.wallTrim, 0.55, 0.06, 0.22, lx, 2.78, lz);
+      // fixture plate + bulb housing
+      addBox(worldRoot, mats.propMetal, 0.7, 0.05, 0.28, lx, 2.88, lz);
+      addBox(worldRoot, mats.wallTrim, 0.5, 0.06, 0.16, lx, 2.8, lz);
     }
+
+    // soft moonlight fill from windows
+    const moon = new THREE.DirectionalLight(0x8aa8c8, 0.35);
+    moon.position.set(-4, 6, -2);
+    worldRoot.add(moon);
 
     teacherMesh = buildTeacher();
     worldRoot.add(teacherMesh);
 
-    ambientLight = new THREE.AmbientLight(0x3a4840, 0.85);
+    ambientLight = new THREE.AmbientLight(0x3a4840, 0.72);
     worldRoot.add(ambientLight);
-    const hemi = new THREE.HemisphereLight(0x4a5a50, 0x0a0c0a, 0.65);
+    const hemi = new THREE.HemisphereLight(0x4a5a58, 0x0a0c0a, 0.55);
     worldRoot.add(hemi);
 
-    flashlight = new THREE.SpotLight(0xfff2d8, 55, 18, Math.PI / 3.8, 0.4, 1.2);
+    if (flashlight) {
+      camera.remove(flashlight);
+      if (flashlight.target) camera.remove(flashlight.target);
+    }
+    flashlight = new THREE.SpotLight(0xfff2d8, 48, 18, Math.PI / 3.8, 0.42, 1.2);
     flashlight.position.set(0.12, -0.08, 0.05);
     camera.add(flashlight);
     flashlight.target.position.set(0, 0, -1);
@@ -507,7 +791,7 @@
     state.player.locker = null;
     state.player.hideStill = 0;
     state.teacher.x = 17.5;
-    state.teacher.y = 9.5;
+    state.teacher.y = 11.0;
     state.teacher.mode = "patrol";
     state.teacher.patrolIdx = 0;
     state.teacher.searchT = 0;
@@ -516,9 +800,10 @@
     state.tension = 0;
     state.caughtGrace = 0.4;
     state.prompt = "";
-    // Face down the east–west corridor (+X) from spawn
-    look.yaw = Math.PI / 2;
-    look.pitch = 0;
+    // Face +X (east) down the main Gang. Three.js YXZ: yaw 0 = -Z, yaw -π/2 = +X
+    look.yaw = -Math.PI / 2;
+    // Three.js YXZ: +pitch looks up; slight negative shows floor and Gang width
+    look.pitch = -0.12;
     hintEl.textContent = "Finde den Ausgang. Spinde: E / Interagieren";
     tensionEl.textContent = "";
     lockerSlats.hidden = true;
@@ -532,7 +817,6 @@
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
     pointerHint.hidden = false;
     requestAnimationFrame(frame);
-    // delay pointer lock so click from start button doesn't fight
     setTimeout(() => {
       if (running) requestPointerLock();
     }, 120);
@@ -608,7 +892,7 @@
       return;
     }
 
-    // movement relative to look yaw (map y is world z)
+    // Input in view space: W/stick-up = forward, D/stick-right = right
     let mx = 0;
     let mz = 0;
     if (keys.ArrowLeft || keys.a || keys.A) mx -= 1;
@@ -619,13 +903,15 @@
     mz += stick.y;
 
     if (mx || mz) {
-      // Camera looks along local -Z; yaw 0 → -Z, yaw +π/2 → +X
-      const forward = -mz; // W/up => +forward
+      // Classic FPS vs Three.js YXZ camera:
+      // forward = (-sin(yaw), -cos(yaw)), right = (cos(yaw), -sin(yaw))
+      // Map Y is world Z. W (mz<0) must always walk where the camera looks.
+      const forward = -mz;
       const right = mx;
       const sin = Math.sin(look.yaw);
       const cos = Math.cos(look.yaw);
-      const dx = right * cos + forward * sin;
-      const dy = right * sin - forward * cos;
+      const dx = -forward * sin + right * cos;
+      const dy = -forward * cos - right * sin;
       tryMove(p, dx, dy, dt);
     }
 
@@ -680,7 +966,6 @@
 
     if (nearbyLockerRattle > 0) nearbyLockerRattle -= dt;
 
-    // FOV pulse with tension
     if (!reduceMotion) {
       const fov = BASE_FOV + state.tension * 8 + Math.sin(breathT * 1.4) * (0.6 + state.tension * 1.2);
       if (Math.abs(camera.fov - fov) > 0.05) {
@@ -689,22 +974,21 @@
       }
     }
 
-    // hallway light flicker (physical candela units)
     const flick = (Math.random() < 0.04 + state.tension * 0.06)
-      ? 8 + Math.random() * 12
-      : 22 + pulse * 10;
+      ? 7 + Math.random() * 10
+      : 18 + pulse * 8;
     for (const pl of hallwayLights) {
       pl.intensity = flick * (1 + state.tension * 0.2);
     }
     if (flashlight) {
-      flashlight.intensity = state.player.hidden ? 8 : (48 + state.tension * 12);
+      flashlight.intensity = state.player.hidden ? 8 : (42 + state.tension * 12);
       flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 3.8;
     }
     if (exitLight) {
-      exitLight.intensity = 24 + Math.sin(breathT * 2.2) * 8;
+      exitLight.intensity = 22 + Math.sin(breathT * 2.2) * 8;
     }
     if (ambientLight) {
-      ambientLight.intensity = 0.65 + (1 - state.tension) * 0.25;
+      ambientLight.intensity = 0.55 + (1 - state.tension) * 0.22;
     }
   }
 
@@ -712,7 +996,6 @@
     const p = state.player;
     const t = state.teacher;
 
-    // camera
     const bob = p.hidden || reduceMotion
       ? 0
       : Math.sin(breathT * (keys.w || keys.W || stick.y < -0.2 ? 9 : 2.2)) * 0.025;
@@ -720,13 +1003,9 @@
     camera.rotation.y = look.yaw;
     camera.rotation.x = look.pitch;
 
-    // teacher
     if (teacherMesh) {
       const walkBob = Math.sin(t.bob) * 0.04;
       teacherMesh.position.set(t.x, walkBob, t.y);
-      // facing: map atan2(dy,dx) where +x east, +y south(z+) → Three yaw
-      // Three default forward -Z; yaw 0 looks -Z. Map facing 0 = +x → yaw = -PI/2 + facing?
-      // atan2(dy,dx): 0 = +x, PI/2 = +y(+z). We want mesh to face movement direction.
       teacherMesh.rotation.y = -t.facing + Math.PI / 2;
       const chase = t.mode === "chase";
       if (teacherMesh.userData.eyeLight) {
@@ -736,7 +1015,6 @@
       mats.teacherEye.color.setHex(chase ? 0xff8866 : 0xe8e4dc);
     }
 
-    // locker rattle
     for (const [, mesh] of lockerMeshes) {
       const { tx, ty, door } = mesh.userData;
       let rattle = 0;
@@ -747,7 +1025,7 @@
           rattle = Math.sin(performance.now() / 35) * 0.012;
         }
       }
-      if (door) door.position.x = rattle;
+      if (door) door.position.x = -0.28 + rattle;
     }
 
     void dt;
@@ -798,7 +1076,6 @@
     if (running && !pointerLocked) requestPointerLock();
   });
 
-  // Touch look: drag on play area (not stick / buttons)
   let lookTouchId = null;
   let lookLastX = 0;
   let lookLastY = 0;
@@ -907,7 +1184,6 @@
     if (running || worldBuilt) resize();
   });
 
-  // Hero atmosphere on start screen
   function heroLoop(ts) {
     if (!startScreen || startScreen.hidden) return;
     const t = ts / 1000;
