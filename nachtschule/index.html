@@ -34,6 +34,7 @@
         </p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="startBtn">Spiel starten</button>
+          <button type="button" class="btn btn-ghost" id="mpOpenBtn" aria-expanded="false" aria-controls="mpPanel">Mehrspieler</button>
           <button type="button" class="btn btn-ghost" id="howBtn" aria-expanded="false" aria-controls="howPanel">Steuerung</button>
         </div>
         <div class="how-panel" id="howPanel" hidden>
@@ -44,6 +45,14 @@
           <p><kbd>E</kbd> / Interagieren — Spind</p>
           <p>Ausgang: offene Tür mit EXIT-Schild — reinlaufen = gewonnen</p>
           <p>Spinde: rein wenn er kommt, stillhalten.</p>
+          <p><strong>Mehrspieler:</strong> wie beim Flieger — Code teilen, gemeinsam in derselben Schule.</p>
+        </div>
+        <div class="mp-panel" id="mpPanel" hidden>
+          <div class="mp-panel-head">
+            <h2 class="mp-panel-title">Mehrspieler</h2>
+            <button type="button" class="btn btn-ghost btn-icon" id="mpCloseBtn" aria-label="Schließen">✕</button>
+          </div>
+          <div id="mpPane" class="mp-pane"></div>
         </div>
       </div>
     </section>
@@ -83,6 +92,10 @@
       </div>
 
       <p class="pointer-hint" id="pointerHint" hidden>Klicken zum Umschauen</p>
+      <button type="button" class="mp-code-hud" id="mpCodeHud" hidden title="Code kopieren">
+        Code <span id="mpCodeVal"></span>
+      </button>
+      <p class="mp-toast" id="mpToast" hidden aria-live="polite"></p>
     </section>
 
     <section class="screen end" id="winScreen" hidden aria-labelledby="winTitle">
@@ -103,6 +116,7 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="mp.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

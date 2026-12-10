@@ -1132,12 +1132,18 @@
   const moonPoolLights = [];
   /** QA log of wall-mounted deco (boards/clocks/extinguishers/signs/deco-Spinde). */
   const wallDecorLog = [];
+  const remoteMeshes = new Map();
+  const remoteRoot = new THREE.Group();
+  scene.add(remoteRoot);
   let teacherMesh = null;
   let teacherMat = null;
   let teacherBubbleVisibleUntil = 0;
   const teacherBubbleWorld = new THREE.Vector3();
   let flashlight = null;
   let ambientLight = null;
+  let mpSession = null; // { seed, seat, host } while co-op round is active
+  let mpToastT = 0;
+  const MODE_FROM_NET = ["patrol", "search", "chase"];
   let hemiLight = null;
   let exitLight = null;
   let exitSignTex = null;
@@ -1210,19 +1216,134 @@
     return true;
   }
 
-  function teacherCanSeePlayer() {
-    const p = state.player;
+  function teacherCanSeePoint(px, py, hidden) {
     const t = state.teacher;
-    if (p.hidden) return false;
-    const dist = Math.hypot(p.x - t.x, p.y - t.y);
+    if (hidden) return false;
+    const dist = Math.hypot(px - t.x, py - t.y);
     if (dist > 9.5) return false;
-    const angleTo = Math.atan2(p.y - t.y, p.x - t.x);
+    const angleTo = Math.atan2(py - t.y, px - t.x);
     let diff = angleTo - t.facing;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     const fov = t.mode === "chase" ? 2.5 : 1.65;
     if (Math.abs(diff) > fov / 2 && dist > 2.0) return false;
-    return los(t.x, t.y, p.x, p.y);
+    return los(t.x, t.y, px, py);
+  }
+
+  function teacherCanSeePlayer() {
+    return teacherCanSeePoint(state.player.x, state.player.y, state.player.hidden);
+  }
+
+  /** Host Lehrer can spot any connected pupil (local + remotes). */
+  function teacherAcquireTarget() {
+    const p = state.player;
+    if (teacherCanSeePlayer()) return { x: p.x, y: p.y };
+    const MP = window.NachtschuleMP;
+    if (!MP || !mpSession || !MP.isHost()) return null;
+    let best = null;
+    let bestD = 1e9;
+    for (const R of MP.remotePlayers()) {
+      if (!teacherCanSeePoint(R.x, R.y, R.hidden)) continue;
+      const d = Math.hypot(R.x - state.teacher.x, R.y - state.teacher.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: R.x, y: R.y };
+      }
+    }
+    return best;
+  }
+
+  function mpActive() {
+    const MP = window.NachtschuleMP;
+    return !!(MP && MP.isPlaying() && mpSession);
+  }
+
+  function mpToast(msg) {
+    const el = document.getElementById("mpToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    mpToastT = performance.now() + 2800;
+  }
+
+  function clearRemoteMeshes() {
+    for (const [, g] of remoteMeshes) {
+      remoteRoot.remove(g);
+      g.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+          else o.material.dispose();
+        }
+      });
+    }
+    remoteMeshes.clear();
+  }
+
+  function makeRemoteAvatar(name) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.28, 0.85, 4, 8),
+      new THREE.MeshLambertMaterial({ color: 0x6a8a9a })
+    );
+    body.position.y = 0.95;
+    g.add(body);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 10, 8),
+      new THREE.MeshLambertMaterial({ color: 0xc4b49a })
+    );
+    head.position.y = 1.72;
+    g.add(head);
+    const glow = new THREE.PointLight(0x88aabb, 4, 4.5, 2);
+    glow.position.y = 1.4;
+    g.add(glow);
+    g.userData = { body, name: name || "Schüler" };
+    return g;
+  }
+
+  function syncRemoteAvatars() {
+    const MP = window.NachtschuleMP;
+    if (!MP || !mpActive()) {
+      if (remoteMeshes.size) clearRemoteMeshes();
+      return;
+    }
+    const live = new Set();
+    for (const [idStr, R] of Object.entries(MP.remotes)) {
+      const id = +idStr;
+      if (!R.on || !R.seen || R.hidden) {
+        const existing = remoteMeshes.get(id);
+        if (existing) existing.visible = false;
+        continue;
+      }
+      live.add(id);
+      let g = remoteMeshes.get(id);
+      if (!g) {
+        g = makeRemoteAvatar(R.name);
+        remoteMeshes.set(id, g);
+        remoteRoot.add(g);
+      }
+      g.visible = true;
+      g.position.set(R.x, 0, R.y);
+      g.rotation.y = R.yaw;
+      g.userData.name = R.name;
+    }
+    for (const [id, g] of remoteMeshes) {
+      if (!live.has(id)) g.visible = false;
+    }
+  }
+
+  function spawnOffsetForSeat(seat) {
+    // Spread pupils along the hall so they don't stack on SPAWN
+    const along = (level.lookYaw < 0 ? 1 : -1);
+    const side = (seat % 2 === 0 ? 1 : -1) * 0.55;
+    const dist = 0.9 * seat;
+    let x = SPAWN.x + along * dist;
+    let y = SPAWN.y + side;
+    if (solidAt(x, y)) {
+      x = SPAWN.x;
+      y = SPAWN.y;
+    }
+    return { x, y };
   }
 
   function nearestLocker(px, py) {
@@ -2848,6 +2969,12 @@
     stopLehrerClip();
     hideTeacherBubble();
     playDeathScream();
+    if (mpActive() && window.NachtschuleMP) {
+      window.NachtschuleMP.announce("caught");
+      window.NachtschuleMP.leavePlay();
+    }
+    mpSession = null;
+    clearRemoteMeshes();
     playScreen.hidden = true;
     loseScreen.hidden = false;
     loseScreen.querySelector(".btn").focus();
@@ -2868,6 +2995,12 @@
     state.tension = 0;
     root.style.setProperty("--chase-vignette", "0");
     hintEl.textContent = "Du bist entkommen!";
+    if (mpActive() && window.NachtschuleMP) {
+      window.NachtschuleMP.announce("win");
+      window.NachtschuleMP.leavePlay();
+    }
+    mpSession = null;
+    clearRemoteMeshes();
     beep(320, 0.15, 0.05);
     setTimeout(() => beep(420, 0.2, 0.05), 120);
     playScreen.hidden = true;
@@ -2891,16 +3024,41 @@
     }
   }
 
-  function resetGame(seedOpt) {
+  /**
+   * Start / restart a run.
+   * - no arg / null → new random school (solo)
+   * - number → fixed seed for QA (wall-decor / Spinde audits)
+   * - { seed, seat, host } → multiplayer shared seed (Flieger pattern)
+   */
+  function resetGame(opts) {
     clearInputState();
-    // New random school every start / restart (optional fixed seed for QA)
-    const seed = seedOpt == null ? newSeed() : (seedOpt >>> 0);
+    const mpOpts = opts && typeof opts === "object" ? opts : null;
+    const seed =
+      mpOpts && mpOpts.seed != null
+        ? (mpOpts.seed >>> 0)
+        : typeof opts === "number"
+          ? (opts >>> 0)
+          : newSeed();
+    if (!mpOpts) {
+      mpSession = null;
+      if (window.NachtschuleMP && window.NachtschuleMP.isPlaying()) {
+        window.NachtschuleMP.leavePlay();
+      }
+    } else {
+      mpSession = {
+        seed,
+        seat: mpOpts.seat | 0,
+        host: !!mpOpts.host,
+      };
+    }
+    clearRemoteMeshes();
     applyLevel(generateSchool(seed));
     buildWorld();
     resize();
 
-    state.player.x = SPAWN.x;
-    state.player.y = SPAWN.y;
+    const spawn = mpSession ? spawnOffsetForSeat(mpSession.seat) : { x: SPAWN.x, y: SPAWN.y };
+    state.player.x = spawn.x;
+    state.player.y = spawn.y;
     state.player.hidden = false;
     state.player.locker = null;
     state.player.hideStill = 0;
@@ -2931,7 +3089,9 @@
     }
     look.yaw = level.lookYaw;
     look.pitch = -0.1;
-    hintEl.textContent = "Finde den Ausgang. Spinde: E · Lehrer meiden";
+    hintEl.textContent = mpSession
+      ? "Mehrspieler · gleiche Schule · Spinde: E · EXIT finden"
+      : "Finde den Ausgang. Spinde: E · Lehrer meiden";
     tensionEl.textContent = "";
     root.style.setProperty("--chase-vignette", "0");
     lockerSlats.hidden = true;
@@ -2939,6 +3099,8 @@
     loseScreen.hidden = true;
     startScreen.hidden = true;
     playScreen.hidden = false;
+    const mpPanel = document.getElementById("mpPanel");
+    if (mpPanel) mpPanel.hidden = true;
     running = true;
     lastTs = 0;
     ensureAudio();
@@ -2962,50 +3124,70 @@
   function updateTeacher(dt) {
     const t = state.teacher;
     const p = state.player;
-    const sees = teacherCanSeePlayer();
+    const MP = window.NachtschuleMP;
+    const guestSync = mpActive() && MP && !MP.isHost();
 
-    if (sees) {
-      t.mode = "chase";
-      t.lastSeen = { x: p.x, y: p.y };
-      t.searchT = 3.6;
-    } else if (t.mode === "chase") {
-      t.mode = "search";
-    }
-
-    let target = null;
-    let spd = t.speed;
-
-    if (t.mode === "chase" && t.lastSeen) {
-      target = t.lastSeen;
-      const close = Math.hypot(p.x - t.x, p.y - t.y);
-      spd = t.chaseSpeed + (close < 5 ? 0.35 : 0);
-    } else if (t.mode === "search" && t.lastSeen) {
-      target = t.lastSeen;
-      t.searchT -= dt;
-      if (t.searchT <= 0 || Math.hypot(t.x - t.lastSeen.x, t.y - t.lastSeen.y) < 0.4) {
-        t.mode = "patrol";
-        t.lastSeen = null;
+    // Guests apply host-authoritative Lehrer (Flieger: host mediates world state)
+    if (guestSync) {
+      const sync = MP.getTeacherSync();
+      if (sync) {
+        const k = 1 - Math.exp(-dt * 10);
+        t.x += (sync.x - t.x) * k;
+        t.y += (sync.y - t.y) * k;
+        let df = sync.facing - t.facing;
+        while (df > Math.PI) df -= Math.PI * 2;
+        while (df < -Math.PI) df += Math.PI * 2;
+        t.facing += df * k;
+        t.mode = MODE_FROM_NET[sync.mode | 0] || "patrol";
+        if (t.mode === "chase") t.lastSeen = { x: p.x, y: p.y };
       }
-    }
+      t.bob += dt * (t.mode === "chase" ? 10 : 6);
+    } else {
+      const spotted = teacherAcquireTarget();
 
-    if (t.mode === "patrol") {
-      const wp = PATROL[t.patrolIdx];
-      target = wp;
-      if (Math.hypot(t.x - wp.x, t.y - wp.y) < 0.4) {
-        t.patrolIdx = (t.patrolIdx + 1) % PATROL.length;
+      if (spotted) {
+        t.mode = "chase";
+        t.lastSeen = { x: spotted.x, y: spotted.y };
+        t.searchT = 3.6;
+      } else if (t.mode === "chase") {
+        t.mode = "search";
       }
-    }
 
-    if (target) {
-      const dx = target.x - t.x;
-      const dy = target.y - t.y;
-      tryMove(t, dx, dy, dt, spd);
-      if (Math.hypot(dx, dy) > 0.02) {
-        t.facing = Math.atan2(dy, dx);
+      let target = null;
+      let spd = t.speed;
+
+      if (t.mode === "chase" && t.lastSeen) {
+        target = t.lastSeen;
+        const close = Math.hypot(p.x - t.x, p.y - t.y);
+        spd = t.chaseSpeed + (close < 5 ? 0.35 : 0);
+      } else if (t.mode === "search" && t.lastSeen) {
+        target = t.lastSeen;
+        t.searchT -= dt;
+        if (t.searchT <= 0 || Math.hypot(t.x - t.lastSeen.x, t.y - t.lastSeen.y) < 0.4) {
+          t.mode = "patrol";
+          t.lastSeen = null;
+        }
       }
-    }
 
-    t.bob += dt * (t.mode === "chase" ? 10 : 6);
+      if (t.mode === "patrol") {
+        const wp = PATROL[t.patrolIdx];
+        target = wp;
+        if (Math.hypot(t.x - wp.x, t.y - wp.y) < 0.4) {
+          t.patrolIdx = (t.patrolIdx + 1) % PATROL.length;
+        }
+      }
+
+      if (target) {
+        const dx = target.x - t.x;
+        const dy = target.y - t.y;
+        tryMove(t, dx, dy, dt, spd);
+        if (Math.hypot(dx, dy) > 0.02) {
+          t.facing = Math.atan2(dy, dx);
+        }
+      }
+
+      t.bob += dt * (t.mode === "chase" ? 10 : 6);
+    }
 
     const dist = Math.hypot(p.x - t.x, p.y - t.y);
     if (!p.hidden && dist < 0.6 && state.caughtGrace <= 0) {
@@ -3312,6 +3494,7 @@
       }
     }
 
+    syncRemoteAvatars();
     void dt;
   }
 
@@ -3328,6 +3511,33 @@
     updateTension(dt);
     updateAtmosphere(dt);
     syncMeshes(dt);
+
+    const MP = window.NachtschuleMP;
+    if (MP) {
+      const local = {
+        x: state.player.x,
+        y: state.player.y,
+        yaw: look.yaw,
+        hidden: state.player.hidden,
+        caught: false,
+        won: false,
+        teacher: MP.isHost()
+          ? {
+              x: state.teacher.x,
+              y: state.teacher.y,
+              facing: state.teacher.facing,
+              mode: state.teacher.mode,
+            }
+          : null,
+      };
+      MP.netTick(dt, ts / 1000, local);
+    }
+    if (mpToastT && performance.now() > mpToastT) {
+      const el = document.getElementById("mpToast");
+      if (el) el.hidden = true;
+      mpToastT = 0;
+    }
+
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
@@ -3399,11 +3609,45 @@
   playScreen.addEventListener("pointerup", endLookTouch);
   playScreen.addEventListener("pointercancel", endLookTouch);
 
+  function returnToMenu(openMp) {
+    running = false;
+    clearInputState();
+    exitPointerLock();
+    mpSession = null;
+    clearRemoteMeshes();
+    playScreen.hidden = true;
+    winScreen.hidden = true;
+    loseScreen.hidden = true;
+    startScreen.hidden = false;
+    lockerSlats.hidden = true;
+    setAmbience(0);
+    setTeacherVoiceLevel(0.0001);
+    stopLehrerClip();
+    stopDeathScream();
+    const panel = document.getElementById("mpPanel");
+    const openBtn = document.getElementById("mpOpenBtn");
+    if (openMp && panel) {
+      panel.hidden = false;
+      if (openBtn) openBtn.setAttribute("aria-expanded", "true");
+      if (window.NachtschuleMP) window.NachtschuleMP.buildMp();
+    }
+    document.getElementById("startBtn")?.focus();
+    requestAnimationFrame(heroLoop);
+  }
+
   document.getElementById("startBtn").addEventListener("click", () => {
     resetGame();
   });
-  document.getElementById("winAgain").addEventListener("click", resetGame);
-  document.getElementById("loseAgain").addEventListener("click", resetGame);
+  document.getElementById("winAgain").addEventListener("click", () => {
+    const MP = window.NachtschuleMP;
+    if (MP && MP.isActive()) returnToMenu(true);
+    else resetGame();
+  });
+  document.getElementById("loseAgain").addEventListener("click", () => {
+    const MP = window.NachtschuleMP;
+    if (MP && MP.isActive()) returnToMenu(true);
+    else resetGame();
+  });
 
   const howBtn = document.getElementById("howBtn");
   const howPanel = document.getElementById("howPanel");
@@ -3412,6 +3656,41 @@
     howPanel.hidden = !open;
     howBtn.setAttribute("aria-expanded", String(open));
   });
+
+  if (window.NachtschuleMP) {
+    window.NachtschuleMP.init({
+      toast: mpToast,
+      isPlaying: () => running && !!mpSession,
+      onStart: (info) => {
+        resetGame({
+          seed: info.seed,
+          seat: info.seat,
+          host: info.host,
+        });
+        if (info.room) mpToast("Raum " + info.room + " · los");
+      },
+      onDisconnect: (msg) => {
+        if (running && mpSession) {
+          running = false;
+          clearInputState();
+          exitPointerLock();
+          mpSession = null;
+          clearRemoteMeshes();
+          playScreen.hidden = true;
+          startScreen.hidden = false;
+          winScreen.hidden = true;
+          loseScreen.hidden = true;
+          setAmbience(0);
+          stopLehrerClip();
+          stopDeathScream();
+          if (msg) mpToast(msg);
+          const panel = document.getElementById("mpPanel");
+          if (panel) panel.hidden = false;
+          requestAnimationFrame(heroLoop);
+        }
+      },
+    });
+  }
 
   muteBtn.addEventListener("click", () => {
     muted = !muted;
