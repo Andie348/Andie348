@@ -31,6 +31,21 @@ Dann `http://127.0.0.1:8765` öffnen.
 - Im Spind stillhalten, bis der Lehrer vorbei ist
 - ♪ = Stumm
 
+## Mehrspieler (wie Flieger / Himmelsstürmer)
+
+Peer-to-Peer über **WebRTC** (Datenkanäle). Kurze 6-Zeichen-Codes werden über denselben Relay-Dienst vermittelt (`ntfy.sh`, Topic-Präfix `nachtschule-`). Danach läuft die Sync direkt zwischen den Browsern — kein eigener Spielserver.
+
+### So verbindet ihr euch
+
+1. Alle öffnen dieselbe Nachtschule-Seite (lokal oder gehostet).
+2. Ein Gerät: **Mehrspieler → Spiel erstellen** → 6-Zeichen-Code **kopieren/teilen**.
+3. Die anderen: **Mehrspieler → Spiel beitreten** → Code eingeben → **Weiter**.
+4. Gastgeber startet, sobald mind. ein Mitspieler verbunden ist. Alle bekommen **dieselbe Schulkarte** (gemeinsamer Seed).
+5. Capsule-Avatare zeigen die anderen Schüler; der **Lehrer** läuft host-autoritativ (Gastgeber simuliert, Gäste empfangen).
+6. Solo bleibt unverändert über **Spiel starten**.
+
+Am zuverlässigsten im **selben WLAN**. Wenn kurze Codes ausfallen: im Lobby-Hinweis „Mit langen Codes verbinden“ (manueller SDP-Tausch wie beim Flieger).
+
 ## Technik
 
-Statisches HTML/CSS/JS mit **Three.js** (CDN). Kein Backend, kein Build-Schritt. Geeignet für Static Hosting unter `nachtschule/`.
+Statisches HTML/CSS/JS mit **Three.js** (CDN). Multiplayer in `mp.js` (WebRTC + ntfy-Signaling). Kein eigener Backend-Build. Geeignet für Static Hosting unter `nachtschule/`.
