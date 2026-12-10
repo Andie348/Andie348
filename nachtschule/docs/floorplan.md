@@ -24,6 +24,6 @@ Thumbnail of the CC0 sheet is stored as `../floorplan-source-thumb.jpg` (museum-
 | Klassenzimmer | Sealed classrooms off every hall (both sides where space allows); doors only at wall-segment ends |
 | Abortanlagen | WC blocks (tile 5) near vestibules / wings |
 | Versammlungssaal / Turnhalle wing | Large south hall (tile 6) via Quergang from Südflügel |
-| Ausgang | EXIT far from spawn on Südflügel (soft proximity hints only) |
+| Ausgang | Open EXIT doorway on outer campus edge (Südflügel vestibule, opposite spawn); white portal glow; walk-in win |
 
 Footprint is roughly **~76–89 × 62–73** tiles (≈1 m each). Room counts, cross placement, wing offset, gym link, and exit side vary per seed.

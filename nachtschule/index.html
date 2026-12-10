@@ -30,18 +30,19 @@
         <p class="hero-kicker">Zufällige Flurschule · Mitternacht · 3D</p>
         <h1 class="hero-title" id="gameTitle">Nachtschule</h1>
         <p class="hero-lead">
-          Jede Nacht eine neue Schule. Versteck dich in den Spinden vor dem Lehrer – und finde selbst den Ausgang.
+          Jede Nacht eine neue Schule. Versteck dich in den Spinden vor dem Lehrer – und lauf durch die leuchtende EXIT-Tür.
         </p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="startBtn">Spiel starten</button>
           <button type="button" class="btn btn-ghost" id="howBtn" aria-expanded="false" aria-controls="howPanel">Steuerung</button>
         </div>
         <div class="how-panel" id="howPanel" hidden>
-          <p><strong>Ziel:</strong> Ausgang suchen (kein Kompass)</p>
+          <p><strong>Ziel:</strong> EXIT-Tür finden und hineinlaufen (kein Kompass)</p>
           <p><kbd>WASD</kbd> / Pfeile / Stick — Bewegen (Blickrichtung)</p>
           <p><kbd>Shift</kbd> / Sprinten — Laufen (Ausdauer)</p>
           <p>Maus / Rechts wischen — Umschauen</p>
-          <p><kbd>E</kbd> / Interagieren — Spind / Ausgang</p>
+          <p><kbd>E</kbd> / Interagieren — Spind</p>
+          <p>Ausgang: offene Tür mit EXIT-Schild — reinlaufen = gewonnen</p>
           <p>Spinde: rein wenn er kommt, stillhalten.</p>
         </div>
       </div>
@@ -86,8 +87,8 @@
 
     <section class="screen end" id="winScreen" hidden aria-labelledby="winTitle">
       <div class="end-copy">
-        <h2 class="end-title" id="winTitle">Entkommen</h2>
-        <p class="end-lead">Die Nachtluft draußen. Du hast die Schule verlassen.</p>
+        <h2 class="end-title" id="winTitle">Entkommen!</h2>
+        <p class="end-lead">Du bist durch den Ausgang. Die Nachtluft draußen — gewonnen.</p>
         <button type="button" class="btn btn-primary" id="winAgain">Nochmal</button>
       </div>
     </section>

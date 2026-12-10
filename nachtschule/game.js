@@ -423,21 +423,28 @@
         }
       }
 
-      // EXIT far from spawn — opposite end of Südflügel
+      // EXIT on outer campus edge — opposite end from spawn, Südflügel vestibule
+      // (flush to perimeter wall strip; never mid-corridor clutter)
       let exit;
       if (spawnWest) {
-        paint(W - 6, hallS1, W - 2, hallS1 + 3, 1);
-        const ex = W - 3;
+        paint(W - 7, hallS0, W - 2, hallS1, 1);
+        paint(W - 5, hallS1, W - 2, Math.min(H - 3, hallS1 + 3), 1);
+        const ex = W - 2;
         const ey = hallS1 + 2;
         map[ey][ex] = 3;
         map[ey][ex - 1] = 1;
+        if (map[ey - 1]?.[ex] === 0) map[ey - 1][ex - 1] = 1;
+        if (map[ey + 1]?.[ex] === 0) map[ey + 1][ex - 1] = 1;
         exit = { x: ex, y: ey };
       } else {
-        paint(1, hallS1, 5, hallS1 + 3, 1);
-        const ex = 2;
+        paint(1, hallS0, 6, hallS1, 1);
+        paint(1, hallS1, 4, Math.min(H - 3, hallS1 + 3), 1);
+        const ex = 1;
         const ey = hallS1 + 2;
         map[ey][ex] = 3;
         map[ey][ex + 1] = 1;
+        if (map[ey - 1]?.[ex] === 0) map[ey - 1][ex + 1] = 1;
+        if (map[ey + 1]?.[ex] === 0) map[ey + 1][ex + 1] = 1;
         exit = { x: ex, y: ey };
       }
 
@@ -1049,8 +1056,31 @@
     locker: new THREE.MeshLambertMaterial({ color: 0x2a3844 }),
     lockerDoor: new THREE.MeshLambertMaterial({ map: texLocker, color: 0xffffff }),
     lockerHandle: new THREE.MeshLambertMaterial({ color: 0xb8924a, emissive: 0x6a4a20, emissiveIntensity: 0.18 }),
-    exitFrame: new THREE.MeshLambertMaterial({ color: 0x1a2014, emissive: 0x2a4818, emissiveIntensity: 0.45 }),
+    exitFrame: new THREE.MeshLambertMaterial({ color: 0x1c1c1c, emissive: 0x404040, emissiveIntensity: 0.15 }),
     exitGlow: new THREE.MeshBasicMaterial({ color: 0xc4a35a }),
+    // Solid luminous white fill — no see-through wash inside the EXIT doorway
+    exitPortal: new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    }),
+    exitPortalDeep: new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    }),
+    exitPortalBloom: new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    }),
     emergency: new THREE.MeshLambertMaterial({ color: 0x4a1010, emissive: 0xaa1818, emissiveIntensity: 0.85 }),
     door: new THREE.MeshLambertMaterial({ color: 0x3a281c }),
     doorFrame: new THREE.MeshLambertMaterial({ color: 0x1e1812 }),
@@ -1081,6 +1111,7 @@
 
   const lockerMeshes = new Map();
   const exitPulseMeshes = [];
+  const exitPortalMats = [];
   const hallwayLights = [];
   const deadFixtures = [];
   const emergencyLights = [];
@@ -1093,6 +1124,7 @@
   let ambientLight = null;
   let hemiLight = null;
   let exitLight = null;
+  let exitSignTex = null;
   let worldBuilt = false;
   let blackoutT = 0;
 
@@ -1192,8 +1224,138 @@
     return best;
   }
 
+  /** Soft proximity (hints / interact fallback). */
   function nearExit(px, py) {
-    return Math.hypot(px - (EXIT.x + 0.5), py - (EXIT.y + 0.5)) < 1.15;
+    return Math.hypot(px - (EXIT.x + 0.5), py - (EXIT.y + 0.5)) < 1.35;
+  }
+
+  /**
+   * Player AABB vs EXIT portal volume (tile 3 inset).
+   * Walking into the glowing doorway wins — no E required.
+   */
+  function inExitVolume(px, py, r = 0.26) {
+    const ex0 = EXIT.x + 0.12;
+    const ey0 = EXIT.y + 0.12;
+    const ex1 = EXIT.x + 0.88;
+    const ey1 = EXIT.y + 0.88;
+    const px0 = px - r;
+    const py0 = py - r;
+    const px1 = px + r;
+    const py1 = py + r;
+    return px0 < ex1 && px1 > ex0 && py0 < ey1 && py1 > ey0;
+  }
+
+  /** Prefer outward (perimeter / solid) face for the open EXIT doorway. */
+  function exitDoorFacing(tx, ty) {
+    const opts = [
+      { dx: 1, dy: 0, rotY: -Math.PI / 2, edge: tx >= W - 3 },
+      { dx: -1, dy: 0, rotY: Math.PI / 2, edge: tx <= 2 },
+      { dx: 0, dy: 1, rotY: Math.PI, edge: ty >= H - 4 },
+      { dx: 0, dy: -1, rotY: 0, edge: ty <= 2 },
+    ];
+    let best = opts[0];
+    let bestScore = -1e9;
+    for (const o of opts) {
+      let score = 0;
+      const nx = tx + o.dx;
+      const ny = ty + o.dy;
+      const solid = MAP[ny]?.[nx] === 0 || nx < 0 || ny < 0 || nx >= W || ny >= H;
+      if (solid) score += 8;
+      if (o.edge) score += 6;
+      const bx = tx - o.dx;
+      const by = ty - o.dy;
+      const approach = MAP[by]?.[bx];
+      if (approach === 1 || approach === 2 || approach === 3) score += 4;
+      if (score > bestScore) {
+        bestScore = score;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  function makeExitSignTexture() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 160;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#030303";
+    ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = "#f2f2f2";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, 484, 132);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 110px \"Barlow Condensed\", \"Arial Narrow\", sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("EXIT", 256, 86);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /** Open doorway: frame only (no solid door), EXIT sign above, white portal glow inside. */
+  function addExitDoorway(parent, tx, ty) {
+    const cx = tx + 0.5;
+    const cz = ty + 0.5;
+    const face = exitDoorFacing(tx, ty);
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    g.rotation.y = face.rotY;
+
+    // Local -Z = into outer wall / outside; player approaches from +Z
+    addBox(g, mats.exitFrame, 0.14, 2.45, 0.32, -0.58, 1.225, -0.38);
+    addBox(g, mats.exitFrame, 0.14, 2.45, 0.32, 0.58, 1.225, -0.38);
+    addBox(g, mats.exitFrame, 1.3, 0.16, 0.34, 0, 2.5, -0.38);
+    addBox(g, mats.propMetal, 1.18, 0.05, 0.38, 0, 0.03, -0.28);
+    // Inner reveal so the opening reads as a real door recess
+    addBox(g, mats.doorFrame, 0.08, 2.35, 0.5, -0.5, 1.2, -0.55);
+    addBox(g, mats.doorFrame, 0.08, 2.35, 0.5, 0.5, 1.2, -0.55);
+    addBox(g, mats.doorFrame, 1.08, 0.1, 0.5, 0, 2.42, -0.55);
+
+    // Opaque white slab fills the opening; deep volume + additive bloom = leuchtend weiß
+    addBox(g, mats.exitPortal, 1.02, 2.32, 0.14, 0, 1.18, -0.48);
+    addBox(g, mats.exitPortalDeep, 0.98, 2.28, 0.95, 0, 1.18, -0.95);
+    const bloom = addBox(g, mats.exitPortalBloom, 1.12, 2.42, 0.35, 0, 1.18, -0.35);
+    exitPulseMeshes.push(bloom);
+    exitPortalMats.push(mats.exitPortalBloom);
+
+    if (exitSignTex) {
+      exitSignTex.dispose();
+      exitSignTex = null;
+    }
+    exitSignTex = makeExitSignTexture();
+    const signMat = new THREE.MeshBasicMaterial({
+      map: exitSignTex,
+      transparent: true,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    });
+    // Hang the EXIT plate on the approach side of the lintel (in front of white portal)
+    addBox(g, mats.propDark, 1.05, 0.46, 0.08, 0, 2.72, 0.08);
+    const sign = new THREE.Mesh(boxGeo(0.96, 0.38, 0.05), signMat);
+    sign.position.set(0, 2.72, 0.14);
+    g.add(sign);
+    // Small white accent lights so EXIT reads even in fog
+    const signLit = new THREE.PointLight(0xffffff, 14, 4, 2);
+    signLit.position.set(0, 2.72, 0.35);
+    g.add(signLit);
+
+    exitLight = new THREE.PointLight(0xffffff, 90, 14, 1.6);
+    exitLight.position.set(0, 1.35, -0.35);
+    g.add(exitLight);
+    const spill = new THREE.PointLight(0xffffff, 42, 9, 1.8);
+    spill.position.set(0, 1.15, 0.45);
+    g.add(spill);
+    const core = new THREE.PointLight(0xffffff, 55, 5.5, 1.4);
+    core.position.set(0, 1.2, -0.7);
+    g.add(core);
+
+    parent.add(g);
+    return g;
   }
 
   function addBox(parent, mat, w, h, d, x, y, z) {
@@ -1667,12 +1829,17 @@
     }
     lockerMeshes.clear();
     exitPulseMeshes.length = 0;
+    exitPortalMats.length = 0;
     hallwayLights.length = 0;
     deadFixtures.length = 0;
     emergencyLights.length = 0;
     moonPoolLights.length = 0;
     exitLight = null;
     hemiLight = null;
+    if (exitSignTex) {
+      exitSignTex.dispose();
+      exitSignTex = null;
+    }
     blackoutT = 0;
 
     // Exterior ground slab so floors never float over void
@@ -1755,21 +1922,8 @@
         }
 
         if (tile === 3) {
-          // Local exit marker only — no corridor compass / path beacons
-          addBox(worldRoot, mats.exitFrame, 0.95, 2.4, 0.22, cx, 1.2, cz);
-          const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.95, cz + 0.12);
-          exitPulseMeshes.push(bar);
-          addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.65, cz + 0.12);
-          addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
-          addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
-          {
-            const em = wallMount(x, y, 0.48);
-            if (em) addEmergencyExitSign(worldRoot, em.x, 2.55, em.z, em.rotY);
-            else addEmergencyExitSign(worldRoot, cx, 2.55, cz - 0.48, 0);
-          }
-          exitLight = new THREE.PointLight(0xc4a35a, 22, 8.5, 2);
-          exitLight.position.set(cx, WALL_H - 0.55, cz);
-          worldRoot.add(exitLight);
+          // Open doorway + white portal + EXIT sign (win by walking in)
+          addExitDoorway(worldRoot, x, y);
         }
 
         // Classrooms — desks on floor; boards/radiators/clocks flush to walls only
@@ -2485,7 +2639,8 @@
       return;
     }
 
-    if (nearExit(p.x, p.y)) {
+    // E near EXIT still wins (walk-in is the primary path)
+    if (nearExit(p.x, p.y) || inExitVolume(p.x, p.y, p.r)) {
       winGame();
       return;
     }
@@ -2545,6 +2700,11 @@
     setTeacherVoiceLevel(0.0001);
     stopLehrerClip();
     hideTeacherBubble();
+    // Freeze Lehrer / chase — no catch after win
+    state.teacher.mode = "patrol";
+    state.tension = 0;
+    root.style.setProperty("--chase-vignette", "0");
+    hintEl.textContent = "Du bist entkommen!";
     beep(320, 0.15, 0.05);
     setTimeout(() => beep(420, 0.2, 0.05), 120);
     playScreen.hidden = true;
@@ -2760,11 +2920,17 @@
       tryMove(p, dx, dy, dt, spd);
     }
 
+    // Walk into the glowing EXIT doorway → win (AABB vs portal volume)
+    if (inExitVolume(p.x, p.y, p.r)) {
+      winGame();
+      return;
+    }
+
     const exitDist = Math.hypot(p.x - (EXIT.x + 0.5), p.y - (EXIT.y + 0.5));
     softHintT += dt;
 
     if (nearExit(p.x, p.y)) {
-      state.prompt = "Ausgang — E / Interagieren";
+      state.prompt = "Ausgang — hineinlaufen!";
       hintEl.textContent = state.prompt;
     } else {
       const L = nearestLocker(p.x, p.y);
@@ -2890,7 +3056,8 @@
       flashlight.color.setHex(blackoutT > 0 ? 0xffd8a0 : 0xffe8c0);
     }
     if (exitLight) {
-      exitLight.intensity = 18 + Math.sin(breathT * 2.2) * 10 + (blackoutT > 0 ? 8 : 0);
+      // Keep the doorway blazing white — only a tiny breath, never dim
+      exitLight.intensity = 82 + Math.sin(breathT * 2.0) * 10 + (blackoutT > 0 ? 16 : 0);
     }
     if (ambientLight) {
       ambientLight.intensity = (blackoutT > 0 ? 0.14 : 0.36) + (1 - state.tension) * 0.12;
@@ -2898,9 +3065,13 @@
     if (hemiLight) {
       hemiLight.intensity = blackoutT > 0 ? 0.18 : 0.4;
     }
-    const exitPulse = 0.75 + Math.sin(breathT * 2.8) * 0.35;
+    // Soft scale breathe on bloom only — solid portal slabs stay full size / opaque
+    const exitPulse = 1.0 + Math.sin(breathT * 2.6) * 0.04;
     for (const m of exitPulseMeshes) {
-      m.scale.set(1, exitPulse, 1);
+      m.scale.set(exitPulse, 1, exitPulse);
+    }
+    for (const mat of exitPortalMats) {
+      mat.opacity = 0.48 + Math.sin(breathT * 2.2) * 0.12;
     }
   }
 
@@ -3322,13 +3493,43 @@
     poseNearExit() {
       if (!running) resetGame();
       const p = state.player;
-      p.x = EXIT.x + 0.5;
-      p.y = EXIT.y + 0.5;
-      look.yaw = level.lookYaw;
-      look.pitch = -0.05;
+      const face = exitDoorFacing(EXIT.x, EXIT.y);
+      // Stand farther back so EXIT sign + white portal read clearly (not inside win volume)
+      let dist = 2.45;
+      p.x = EXIT.x + 0.5 - face.dx * dist;
+      p.y = EXIT.y + 0.5 - face.dy * dist;
+      if (solidAt(p.x, p.y)) {
+        dist = 1.7;
+        p.x = EXIT.x + 0.5 - face.dx * dist;
+        p.y = EXIT.y + 0.5 - face.dy * dist;
+      }
+      if (solidAt(p.x, p.y)) {
+        p.x = EXIT.x + 0.5 - face.dx * 1.2;
+        p.y = EXIT.y + 0.5 - face.dy * 1.2;
+      }
+      look.yaw = Math.atan2(-face.dx, -face.dy);
+      look.pitch = 0.12; // tip up to catch the EXIT plate above the lintel
       state.teacher.x = SPAWN.x;
       state.teacher.y = SPAWN.y;
-      return { px: p.x, py: p.y, exit: { ...EXIT } };
+      state.teacher.mode = "patrol";
+      return { px: p.x, py: p.y, exit: { ...EXIT }, facing: { ...face } };
+    },
+    /** QA: set player world position (walkable). Next frames run normal collision / EXIT win. */
+    setPlayerPos(x, y) {
+      if (!running) resetGame();
+      state.player.x = x;
+      state.player.y = y;
+      state.player.hidden = false;
+      return { x: state.player.x, y: state.player.y };
+    },
+    /** QA: step into EXIT volume and trigger win. */
+    triggerExitWin() {
+      if (!running) resetGame();
+      const p = state.player;
+      p.x = EXIT.x + 0.5;
+      p.y = EXIT.y + 0.5;
+      winGame();
+      return { won: !running, exit: { ...EXIT } };
     },
     setStamina(v) {
       state.player.stamina = Math.max(0, Math.min(1, v));
