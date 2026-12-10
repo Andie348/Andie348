@@ -8,7 +8,7 @@ Dichte Fog, flackernde/tote Neonröhren, Mondlicht durch Fenster, Notlicht-Rot, 
 
 ## Karte
 
-Pro Start / Neustart erzeugt `generateSchool()` eine andere Mittelkorridor-Schule (Klassen, WC, Quergang, Turnhalle, Spinde). Typologie und CC0-Referenz: [`docs/floorplan.md`](docs/floorplan.md).
+Pro Start / Neustart erzeugt `generateSchool()` eine große Mehrflügel-Flurschule: **drei parallele Flure** (Nord / Haupt / Süd), Quergänge, Ostflügel, viele Klassen, WC, Turnhalle, Spinde. Typologie und CC0-Referenz: [`docs/floorplan.md`](docs/floorplan.md).
 
 ## Spielen
 

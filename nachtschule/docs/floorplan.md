@@ -2,7 +2,7 @@
 
 ## Basis
 
-Playable **Erdgeschoss** layouts are generated at runtime by `generateSchool()` in `game.js` (new seed each start/restart). The generator follows a classic Prussian **Flurschule** typology (Mittelkorridor with rooms on both sides), not a fixed CAD copy.
+Playable **Erdgeschoss** layouts are generated at runtime by `generateSchool()` in `game.js` (new seed each start/restart). The generator follows a Prussian **Flurschule** typology expanded into a multi-wing campus (parallel corridors + Quergänge), not a fixed CAD copy.
 
 Primary historical reference (CC0 / public domain):
 
@@ -18,12 +18,12 @@ Thumbnail of the CC0 sheet is stored as `../floorplan-source-thumb.jpg` (museum-
 | Historic element | In-game |
 | --- | --- |
 | Vorhalle / entrance | Spawn vestibule (west **or** east end of Hauptflur) |
-| Mittelkorridor / Hauptflur (~3–4 m) | Wide E–W hall (3–4 tiles), Spinde along walls |
-| Klassenzimmer (north & south rows) | Sealed classrooms with punched doorways |
-| Abortanlagen | WC blocks (tile 5) near vestibules |
-| Lehrerzimmer | South-side classroom block (flavour) |
-| Treppenhaus / Nebeneingang | Opposite vestibule from spawn |
-| Versammlungssaal / Turnhalle wing | Large south hall (tile 6) via random Quergang |
-| Ausgang | EXIT far from spawn (player must find it; soft proximity hints only) |
+| Parallel Mittelkorridore (~3–4 m) | Three E–W halls: Nordflügel, Hauptflur, Südflügel with Spinde |
+| Quergänge | 2–3 N–S cross halls linking all three Flure |
+| Ostflügel | Short N–S wing hall with extra Klassen |
+| Klassenzimmer | Sealed classrooms off every hall (both sides where space allows) |
+| Abortanlagen | WC blocks (tile 5) near vestibules / wings |
+| Versammlungssaal / Turnhalle wing | Large south hall (tile 6) via Quergang from Südflügel |
+| Ausgang | EXIT far from spawn on Südflügel (soft proximity hints only) |
 
-Room counts, corridor placement, gym offset, and exit side vary per seed. Corridor logic still follows that Flurschule type.
+Footprint is roughly **~76–89 × 62–73** tiles (≈1 m each). Room counts, cross placement, wing offset, gym link, and exit side vary per seed.

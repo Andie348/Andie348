@@ -24,7 +24,10 @@
     return ((Math.random() * 0xffffffff) ^ (performance.now() | 0)) >>> 0;
   }
 
-  /** Procedural Flurschule: Mittelkorridor, Klassen, WC, Quergang, Turnhalle, Spinde, EXIT far from spawn. */
+  /**
+   * Procedural multi-wing Flurschule: 3 parallel E–W halls + Quergänge,
+   * Klassen off each hall, Ostflügel, WC, Turnhalle, Spinde, EXIT far from spawn.
+   */
   function generateSchool(seed) {
     const rand = mulberry32(seed);
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -32,9 +35,9 @@
     const roomTiles = new Set([4, 5, 6]);
     const walk = new Set([1, 2, 3, 4, 5, 6]);
 
-    for (let attempt = 0; attempt < 48; attempt++) {
-      const W = 48 + ((rand() * 5) | 0);
-      const H = 34 + ((rand() * 4) | 0);
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const W = 76 + ((rand() * 14) | 0); // ~76–89
+      const H = 62 + ((rand() * 12) | 0); // ~62–73
       const map = Array.from({ length: H }, () => Array(W).fill(0));
       const paint = (x0, y0, x1, y1, tile) => {
         for (let y = y0; y <= y1; y++) {
@@ -45,58 +48,157 @@
         }
       };
 
-      const hallW = rand() < 0.45 ? 3 : 4;
-      const hallY0 = 8 + ((rand() * 5) | 0);
-      const hallY1 = hallY0 + hallW - 1;
-      const spawnWest = rand() < 0.55;
+      const hallW = rand() < 0.4 ? 3 : 4;
+      const roomD = 5 + ((rand() * 2) | 0); // classroom depth
+      const bandGap = 1; // solid wall strip between facing room rows
 
-      paint(1, hallY0, W - 2, hallY1, 1);
-      paint(1, hallY0 - 1, 6, hallY1 + 1, 1);
-      paint(W - 7, hallY0 - 1, W - 2, hallY1 + 1, 1);
+      // Three parallel E–W halls: Nordflügel → Hauptflur → Südflügel
+      const hallN0 = 1 + roomD;
+      const hallN1 = hallN0 + hallW - 1;
+      const midBand0 = hallN1 + 1;
+      const midBand1 = midBand0 + roomD - 1;
+      const midBand2 = midBand1 + bandGap + 1;
+      const midBand3 = midBand2 + roomD - 1;
+      const hallM0 = midBand3 + 1;
+      const hallM1 = hallM0 + hallW - 1;
+      const southBand0 = hallM1 + 1;
+      const southBand1 = southBand0 + roomD - 1;
+      const southBand2 = southBand1 + bandGap + 1;
+      const southBand3 = southBand2 + roomD - 1;
+      const hallS0 = southBand3 + 1;
+      const hallS1 = hallS0 + hallW - 1;
+
+      if (hallS1 + 14 >= H - 2) continue;
+
+      const spawnWest = rand() < 0.55;
+      const halls = [
+        { y0: hallN0, y1: hallN1, mid: hallN0 + hallW / 2, name: "nord" },
+        { y0: hallM0, y1: hallM1, mid: hallM0 + hallW / 2, name: "haupt" },
+        { y0: hallS0, y1: hallS1, mid: hallS0 + hallW / 2, name: "sued" },
+      ];
+      const hallY0 = hallM0;
+      const hallY1 = hallM1;
+      const midY = hallM0 + hallW / 2;
+
+      // Carve the three E–W halls + vestibules
+      for (const h of halls) {
+        paint(1, h.y0, W - 2, h.y1, 1);
+        paint(1, h.y0 - 1, 7, h.y1 + 1, 1);
+        paint(W - 8, h.y0 - 1, W - 2, h.y1 + 1, 1);
+      }
 
       const spawn = spawnWest
-        ? { x: 3.5, y: hallY0 + hallW / 2 }
-        : { x: W - 3.5, y: hallY0 + hallW / 2 };
+        ? { x: 3.5, y: midY }
+        : { x: W - 3.5, y: midY };
 
       const rooms = [];
-      let x = 2;
-      while (x < W - 8) {
-        const rw = 6 + ((rand() * 4) | 0);
-        if (x + rw >= W - 2) break;
-        paint(x, 1, x + rw - 1, hallY0 - 1, 4);
-        rooms.push({ side: "n", x0: x, y0: 1, x1: x + rw - 1, y1: hallY0 - 1 });
-        x += rw + 1 + ((rand() * 2) | 0);
+      const placeRoomRow = (yAttach, side, y0, y1, xMin, xMax) => {
+        let x = xMin;
+        while (x < xMax - 5) {
+          const rw = 5 + ((rand() * 4) | 0);
+          if (x + rw >= xMax) break;
+          paint(x, y0, x + rw - 1, y1, 4);
+          rooms.push({ side, hallY: yAttach, x0: x, y0, x1: x + rw - 1, y1 });
+          x += rw + 1 + ((rand() * 2) | 0);
+        }
+      };
+
+      // Nordflügel rooms
+      placeRoomRow(hallN0, "n", 1, hallN0 - 1, 2, W - 2);
+      placeRoomRow(hallN1, "s", midBand0, midBand1, 2, W - 2);
+      // Hauptflur rooms (facing band between N and M already partly filled north side)
+      placeRoomRow(hallM0, "n", midBand2, midBand3, 2, W - 2);
+      placeRoomRow(hallM1, "s", southBand0, southBand1, 2, W - 2);
+      // Südflügel rooms
+      placeRoomRow(hallS0, "n", southBand2, southBand3, 2, W - 2);
+
+      // Quergänge connecting all three halls
+      const qw = 3 + ((rand() * 2) | 0);
+      const crossXs = [];
+      const leftCross = 9 + ((rand() * 5) | 0);
+      const midCross = Math.floor(W * 0.42) + ((rand() * 6) | 0);
+      const rightCross = W - 18 - ((rand() * 5) | 0);
+      for (const cx of [leftCross, midCross, rightCross]) {
+        if (cx + qw >= W - 3) continue;
+        if (crossXs.some((c) => Math.abs(c - cx) < qw + 6)) continue;
+        crossXs.push(cx);
+        paint(cx, hallN0, cx + qw - 1, hallS1, 1);
+      }
+      if (crossXs.length < 2) continue;
+
+      // Ostflügel: short N–S wing hall with rooms east of Hauptflur
+      const wingX0 = W - 14 - ((rand() * 3) | 0);
+      const wingX1 = wingX0 + hallW - 1;
+      const wingY0 = hallM0 - roomD - 1;
+      const wingY1 = hallS1;
+      paint(wingX0, hallN0, wingX1, wingY1, 1);
+      // Connect wing into each E–W hall
+      for (const h of halls) paint(wingX0 - 2, h.y0, W - 2, h.y1, 1);
+      // Rooms west of wing hall (between wing and main body)
+      {
+        let y = hallM0 + 1;
+        while (y < hallS0 - 2) {
+          const rh = 4 + ((rand() * 3) | 0);
+          if (y + rh >= hallS0) break;
+          const rx0 = Math.max(hallM1 > 0 ? midCross + qw + 2 : wingX0 - 8, wingX0 - 8);
+          const rx1 = wingX0 - 1;
+          if (rx1 - rx0 >= 4) {
+            paint(rx0, y, rx1, y + rh - 1, 4);
+            rooms.push({
+              side: "e", hallY: wingX0, x0: rx0, y0: y, x1: rx1, y1: y + rh - 1,
+            });
+          }
+          y += rh + 1 + ((rand() * 2) | 0);
+        }
       }
 
-      const gymTop = hallY1 + 8 + ((rand() * 4) | 0);
-      x = 2;
-      while (x < W - 10) {
-        const rw = 5 + ((rand() * 4) | 0);
-        const rh = Math.min(6, gymTop - hallY1 - 3);
-        if (rh < 4) break;
-        if (x + rw >= W - 3) break;
-        paint(x, hallY1 + 1, x + rw - 1, hallY1 + rh, 4);
-        rooms.push({ side: "s", x0: x, y0: hallY1 + 1, x1: x + rw - 1, y1: hallY1 + rh });
-        x += rw + 1 + ((rand() * 2) | 0);
-      }
-
-      const qx = 10 + ((rand() * Math.max(1, W - 24)) | 0);
-      const qw = 4 + ((rand() * 2) | 0);
-      paint(qx, hallY1, qx + qw - 1, gymTop, 1);
-
-      const gx0 = Math.max(4, qx - 8);
-      const gx1 = Math.min(W - 5, qx + qw + 10);
-      paint(gx0, gymTop, gx1, H - 3, 6);
+      // Turnhalle south of Südflügel via one Quergang
+      const gymLink = crossXs[1 + ((rand() * Math.max(1, crossXs.length - 1)) | 0)] || crossXs[0];
+      const qx = gymLink;
+      const gymTop = hallS1 + 6 + ((rand() * 3) | 0);
+      paint(qx, hallS1, qx + qw - 1, gymTop, 1);
+      const gx0 = Math.max(4, qx - 10);
+      const gx1 = Math.min(W - 5, qx + qw + 12);
+      paint(gx0, gymTop, gx1, Math.min(H - 3, gymTop + 10), 6);
       paint(qx, gymTop, qx + qw - 1, gymTop, 1);
 
-      paint(1, hallY1 + 1, 4, hallY1 + 5, 5);
-      paint(W - 6, hallY1 + 1, W - 3, hallY1 + 5, 5);
+      // Rooms south of Südflügel (beside gym linker)
+      {
+        let x = 2;
+        const maxY = Math.min(gymTop - 2, hallS1 + roomD);
+        while (x < W - 10) {
+          const rw = 5 + ((rand() * 3) | 0);
+          if (x + rw >= W - 3) break;
+          // Skip over gym linker
+          if (x <= qx + qw && x + rw >= qx) {
+            x = qx + qw + 1;
+            continue;
+          }
+          paint(x, hallS1 + 1, x + rw - 1, maxY, 4);
+          rooms.push({
+            side: "s", hallY: hallS1, x0: x, y0: hallS1 + 1, x1: x + rw - 1, y1: maxY,
+          });
+          x += rw + 1 + ((rand() * 2) | 0);
+        }
+      }
 
-      paint(1, hallY0, W - 2, hallY1, 1);
-      paint(1, hallY0 - 1, 6, hallY1 + 1, 1);
-      paint(W - 7, hallY0 - 1, W - 2, hallY1 + 1, 1);
-      paint(qx, hallY1, qx + qw - 1, gymTop, 1);
+      // WC blocks near vestibules on Haupt + Süd
+      paint(1, hallM1 + 1, 4, Math.min(hallM1 + 5, southBand1), 5);
+      paint(W - 6, hallM1 + 1, W - 3, Math.min(hallM1 + 5, southBand1), 5);
+      paint(1, hallS1 + 1, 4, Math.min(hallS1 + 5, gymTop - 1), 5);
+      paint(W - 6, hallN0 - 5, W - 3, hallN0 - 1, 5);
 
+      // Re-carve halls over rooms that may have bled
+      for (const h of halls) {
+        paint(1, h.y0, W - 2, h.y1, 1);
+        paint(1, h.y0 - 1, 7, h.y1 + 1, 1);
+        paint(W - 8, h.y0 - 1, W - 2, h.y1 + 1, 1);
+      }
+      for (const cx of crossXs) paint(cx, hallN0, cx + qw - 1, hallS1, 1);
+      paint(qx, hallS1, qx + qw - 1, gymTop, 1);
+      paint(wingX0, hallN0, wingX1, wingY1, 1);
+
+      // Seal room tiles that border halls → solid door walls
       const toSeal = [];
       for (let y = 1; y < H - 1; y++) {
         for (let xx = 1; xx < W - 1; xx++) {
@@ -113,23 +215,34 @@
       }
       for (const [sx, sy] of toSeal) map[sy][sx] = 0;
 
+      // Punch doors for each classroom
       const doors = [];
       for (const r of rooms) {
-        const mid = (r.x0 + r.x1) >> 1;
         if (r.side === "n") {
-          doors.push([mid, hallY0 - 1]);
-          if (mid + 1 <= r.x1) doors.push([mid + 1, hallY0 - 1]);
-        } else {
-          doors.push([mid, hallY1 + 1]);
-          if (mid + 1 <= r.x1) doors.push([mid + 1, hallY1 + 1]);
+          const mid = (r.x0 + r.x1) >> 1;
+          doors.push([mid, r.hallY - 1]);
+          if (mid + 1 <= r.x1) doors.push([mid + 1, r.hallY - 1]);
+        } else if (r.side === "s") {
+          const mid = (r.x0 + r.x1) >> 1;
+          doors.push([mid, r.hallY + 1]);
+          if (mid + 1 <= r.x1) doors.push([mid + 1, r.hallY + 1]);
+        } else if (r.side === "e") {
+          const mid = (r.y0 + r.y1) >> 1;
+          doors.push([r.hallY - 1, mid]);
+          if (mid + 1 <= r.y1) doors.push([r.hallY - 1, mid + 1]);
         }
       }
-      doors.push([3, hallY1], [3, hallY1 + 1], [W - 4, hallY1], [W - 4, hallY1 + 1]);
+      // Vestibule / WC / gym openings
+      for (const h of halls) {
+        doors.push([3, h.y1], [3, h.y1 + 1], [W - 4, h.y1], [W - 4, h.y1 + 1]);
+        doors.push([3, h.y0], [3, h.y0 - 1], [W - 4, h.y0], [W - 4, h.y0 - 1]);
+      }
       for (let i = 0; i < qw; i++) doors.push([qx + i, gymTop]);
       for (const [dx, dy] of doors) {
         if (dx > 0 && dy > 0 && dx < W - 1 && dy < H - 1) map[dy][dx] = 1;
       }
 
+      // Fill accidental 1-tile hall pinches
       let pruned = true;
       while (pruned) {
         pruned = false;
@@ -151,44 +264,57 @@
         }
       }
 
+      // Spinde along every E–W hall + Quergänge + Ostflügel
       const lockers = [];
-      for (let y = hallY0; y <= hallY1; y++) {
-        for (let xx = 3; xx < W - 3; xx++) {
-          if (map[y][xx] !== 1) continue;
-          const againstN = y === hallY0 && map[y - 1][xx] === 0;
-          const againstS = y === hallY1 && map[y + 1][xx] === 0;
-          if ((againstN || againstS) && xx % 4 === 0) {
-            map[y][xx] = 2;
-            lockers.push({ x: xx, y });
+      const placeLocker = (xx, yy) => {
+        if (map[yy]?.[xx] !== 1) return;
+        map[yy][xx] = 2;
+        lockers.push({ x: xx, y: yy });
+      };
+      for (const h of halls) {
+        for (let y = h.y0; y <= h.y1; y++) {
+          for (let xx = 3; xx < W - 3; xx++) {
+            if (map[y][xx] !== 1) continue;
+            const againstN = y === h.y0 && map[y - 1][xx] === 0;
+            const againstS = y === h.y1 && map[y + 1][xx] === 0;
+            if ((againstN || againstS) && xx % 4 === 0) placeLocker(xx, y);
           }
         }
       }
-      for (let y = hallY1 + 2; y < gymTop; y += 3) {
-        for (const side of [qx, qx + qw - 1]) {
-          if (map[y]?.[side] === 1) {
-            map[y][side] = 2;
-            lockers.push({ x: side, y });
-          }
+      for (const cx of crossXs) {
+        for (let y = hallN1 + 2; y < hallS0; y += 3) {
+          placeLocker(cx, y);
+          placeLocker(cx + qw - 1, y);
         }
+      }
+      for (let y = hallS1 + 2; y < gymTop; y += 3) {
+        placeLocker(qx, y);
+        placeLocker(qx + qw - 1, y);
+      }
+      for (let y = hallM0 + 2; y < hallS1; y += 4) {
+        placeLocker(wingX0, y);
+        placeLocker(wingX1, y);
       }
 
+      // EXIT far from spawn — opposite end of Südflügel
       let exit;
       if (spawnWest) {
-        paint(W - 5, hallY1, W - 2, hallY1 + 3, 1);
+        paint(W - 6, hallS1, W - 2, hallS1 + 3, 1);
         const ex = W - 3;
-        const ey = hallY1 + 2;
+        const ey = hallS1 + 2;
         map[ey][ex] = 3;
         map[ey][ex - 1] = 1;
         exit = { x: ex, y: ey };
       } else {
-        paint(1, hallY1, 5, hallY1 + 3, 1);
+        paint(1, hallS1, 5, hallS1 + 3, 1);
         const ex = 2;
-        const ey = hallY1 + 2;
+        const ey = hallS1 + 2;
         map[ey][ex] = 3;
         map[ey][ex + 1] = 1;
         exit = { x: ex, y: ey };
       }
 
+      // Reachability
       const sx = Math.floor(spawn.x);
       const sy = Math.floor(spawn.y);
       const q = [[sx, sy]];
@@ -206,18 +332,28 @@
         }
       }
       if (!seen.has(`${exit.x},${exit.y}`)) continue;
-      if (lockers.length < 8) continue;
+      if (lockers.length < 16) continue;
+      if (rooms.length < 18) continue;
 
+      // Lehrer patrol across all halls + crosses + gym
       const patrol = [];
-      const midY = hallY0 + hallW / 2;
-      for (let px = 4; px < W - 4; px += 6) {
-        const ty = Math.floor(midY);
-        if (hallish.has(map[ty][px]) || map[ty][px] === 2) {
-          patrol.push({ x: px + 0.5, y: midY });
+      for (const h of halls) {
+        for (let px = 4; px < W - 4; px += 7) {
+          const ty = Math.floor(h.mid);
+          if (hallish.has(map[ty][px]) || map[ty][px] === 2) {
+            patrol.push({ x: px + 0.5, y: h.mid });
+          }
+        }
+      }
+      for (const cx of crossXs) {
+        const qcx = cx + qw / 2;
+        for (let py = hallN1 + 2; py < hallS0; py += 5) {
+          const tx = Math.floor(qcx);
+          if (walk.has(map[py]?.[tx])) patrol.push({ x: qcx, y: py + 0.5 });
         }
       }
       const qcx = qx + qw / 2;
-      for (let py = hallY1 + 2; py <= Math.min(gymTop + 2, H - 4); py += 4) {
+      for (let py = hallS1 + 2; py <= Math.min(gymTop + 2, H - 4); py += 4) {
         const tx = Math.floor(qcx);
         if (walk.has(map[py]?.[tx])) patrol.push({ x: qcx, y: py + 0.5 });
       }
@@ -227,11 +363,11 @@
         patrol.push({ x: gx0 + 2.5, y: gymTop + 3.5 });
         patrol.push({ x: gx1 - 2.5, y: gymTop + 3.5 });
       }
-      if (patrol.length < 5) continue;
+      if (patrol.length < 10) continue;
 
       const teacher = spawnWest
-        ? { x: W - 8.5, y: midY }
-        : { x: 8.5, y: midY };
+        ? { x: W - 10.5, y: halls[0].mid }
+        : { x: 10.5, y: halls[0].mid };
 
       const doorwayProps = [];
       for (const [dx, dy] of doors) {
@@ -243,36 +379,84 @@
       }
 
       const lightSpots = [];
-      for (let px = 3; px < W - 3; px += 4) lightSpots.push([px + 0.5, midY]);
-      for (let py = hallY1 + 3; py < gymTop; py += 4) lightSpots.push([qcx, py + 0.5]);
+      for (const h of halls) {
+        for (let px = 3; px < W - 3; px += 5) lightSpots.push([px + 0.5, h.mid]);
+      }
+      for (const cx of crossXs) {
+        const ccx = cx + qw / 2;
+        for (let py = hallN1 + 3; py < hallS0; py += 5) lightSpots.push([ccx, py + 0.5]);
+      }
+      for (let py = hallS1 + 3; py < gymTop; py += 4) lightSpots.push([qcx, py + 0.5]);
+      for (let py = hallM0 + 2; py < hallS1; py += 5) {
+        lightSpots.push([wingX0 + hallW / 2, py + 0.5]);
+      }
       lightSpots.push([gymCx, gymTop + 3.5], [exit.x + 0.5, exit.y + 0.5], [spawn.x, spawn.y]);
 
       const lookYaw = spawnWest ? -Math.PI / 2 : Math.PI / 2;
+      const crosses = crossXs.map((cx) => ({ x: cx, w: qw, y0: hallN0, y1: hallS1 }));
 
       return {
         seed, W, H, map, lockers, exit, spawn, patrol, teacher,
-        doorwayProps, lightSpots, lookYaw, hallY0, hallY1, qx, qw, gymTop, midY, gymCx,
+        doorwayProps, lightSpots, lookYaw,
+        hallY0, hallY1, qx, qw, gymTop, midY, gymCx,
+        halls, crosses, wingX0, wingX1, rooms: rooms.length,
       };
     }
 
-    const W = 40;
-    const H = 28;
+    // Compact fallback (still multi-hall) if procedural retries fail
+    const W = 56;
+    const H = 48;
     const map = Array.from({ length: H }, () => Array(W).fill(0));
-    for (let y = 10; y <= 13; y++) for (let x = 1; x < W - 1; x++) map[y][x] = 1;
-    for (let x = 4; x < W - 4; x += 4) map[10][x] = 2;
-    map[12][W - 3] = 3;
+    const paintFb = (x0, y0, x1, y1, t) => {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (x > 0 && y > 0 && x < W - 1 && y < H - 1) map[y][x] = t;
+      }
+    };
+    const halls = [
+      { y0: 8, y1: 10, mid: 9, name: "nord" },
+      { y0: 20, y1: 22, mid: 21, name: "haupt" },
+      { y0: 32, y1: 34, mid: 33, name: "sued" },
+    ];
+    for (const h of halls) paintFb(1, h.y0, W - 2, h.y1, 1);
+    paintFb(12, 8, 15, 34, 1);
+    paintFb(30, 8, 33, 34, 1);
+    paintFb(44, 8, 47, 34, 1);
+    paintFb(12, 34, 15, 40, 1);
+    paintFb(8, 40, 28, H - 3, 6);
+    for (let x = 3; x < W - 4; x += 5) {
+      paintFb(x, 2, x + 3, 7, 4);
+      paintFb(x, 11, x + 3, 16, 4);
+      paintFb(x, 23, x + 3, 28, 4);
+      paintFb(x, 35, x + 3, 38, 4);
+    }
+    paintFb(2, 23, 5, 27, 5);
+    map[36][W - 3] = 3;
     const lockers = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (map[y][x] === 2) lockers.push({ x, y });
+    for (const h of halls) {
+      for (let x = 4; x < W - 4; x += 4) {
+        map[h.y0][x] = 2;
+        lockers.push({ x, y: h.y0 });
+      }
+    }
     return {
       seed, W, H, map, lockers,
-      exit: { x: W - 3, y: 12 },
-      spawn: { x: 3.5, y: 11.5 },
-      patrol: [{ x: 8, y: 11.5 }, { x: 20, y: 11.5 }, { x: 32, y: 11.5 }],
-      teacher: { x: 28, y: 11.5 },
+      exit: { x: W - 3, y: 36 },
+      spawn: { x: 3.5, y: 21 },
+      patrol: halls.flatMap((h) => [
+        { x: 8, y: h.mid }, { x: 24, y: h.mid }, { x: 40, y: h.mid },
+      ]),
+      teacher: { x: 40, y: 9 },
       doorwayProps: [],
-      lightSpots: [[8, 11.5], [20, 11.5], [32, 11.5]],
+      lightSpots: halls.flatMap((h) => [[8, h.mid], [24, h.mid], [40, h.mid]]),
       lookYaw: -Math.PI / 2,
-      hallY0: 10, hallY1: 13, qx: 15, qw: 4, gymTop: 20, midY: 11.5, gymCx: 20,
+      hallY0: 20, hallY1: 22, qx: 12, qw: 4, gymTop: 40, midY: 21, gymCx: 18,
+      halls,
+      crosses: [
+        { x: 12, w: 4, y0: 8, y1: 34 },
+        { x: 30, w: 4, y0: 8, y1: 34 },
+        { x: 44, w: 4, y0: 8, y1: 34 },
+      ],
+      wingX0: 50, wingX1: 53, rooms: 20,
     };
   }
 
@@ -397,7 +581,7 @@
   const FOG_BASE = 0.022;
   const FOG_TENSION = 0.014;
 
-  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 80);
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 110);
   camera.rotation.order = "YXZ";
 
   function makeCanvasTexture(size, draw) {
@@ -1440,7 +1624,17 @@
             MAP[y - 1]?.[x] !== 0 &&
             MAP[y + 1]?.[x] !== 0;
           if (openFloor && (x + y * 3) % 7 === 0) {
-            addDesk(worldRoot, cx, cz, y < level.hallY0 ? Math.PI : 0);
+            // Face toward nearest E–W hall centerline
+            let nearest = level.halls?.[0] || { mid: level.midY };
+            let best = Math.abs(y - nearest.mid);
+            for (const h of level.halls || []) {
+              const d = Math.abs(y - h.mid);
+              if (d < best) {
+                best = d;
+                nearest = h;
+              }
+            }
+            addDesk(worldRoot, cx, cz, y < nearest.mid ? Math.PI : 0);
           }
           if ((x * 5 + y) % 11 === 0) {
             const m =
@@ -1509,118 +1703,118 @@
       if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX);
     }
 
-    // Sparse props along the Hauptflur — wall mounts flush, floor props grounded
+    // Sparse props along every E–W Flur — wall mounts flush, floor props grounded
     const midY = level.midY;
-    const hallNorth = level.hallY0; // first walkable hall row
-    const hallSouth = level.hallY1; // last walkable hall row
-    // Snap to north/south hall wall faces (wall tiles sit just outside walkable rows)
-    // North wall tile y=hallY0-1 → south face ≈ hallY0+0.02; south wall y=hallY1+1 → north face ≈ hallY1+0.98
-    const nFace = hallNorth + 0.02;
-    const sFace = hallSouth + 0.98;
-    const boardXs = [W * 0.22, W * 0.38, W * 0.55, W * 0.72];
-    for (let bi = 0; bi < boardXs.length; bi++) {
-      const bx = boardXs[bi];
-      const onNorth = bi % 2 === 0;
-      const bz = onNorth ? nFace + 0.04 : sFace - 0.04;
-      const rot = onNorth ? 0 : Math.PI;
-      const tx = Math.floor(bx);
-      const ty = onNorth ? hallNorth : hallSouth;
-      if (MAP[ty]?.[tx] === 0) continue;
-      addNoticeBoard(worldRoot, bx, 1.7, bz, rot);
+    const hallList = level.halls?.length
+      ? level.halls
+      : [{ y0: level.hallY0, y1: level.hallY1, mid: midY }];
+    const boardXs = [W * 0.18, W * 0.35, W * 0.52, W * 0.7, W * 0.82];
+    for (const h of hallList) {
+      const hallNorth = h.y0;
+      const hallSouth = h.y1;
+      const nFace = hallNorth + 0.02;
+      const sFace = hallSouth + 0.98;
+      for (let bi = 0; bi < boardXs.length; bi++) {
+        const bx = boardXs[bi];
+        const onNorth = bi % 2 === 0;
+        const bz = onNorth ? nFace + 0.04 : sFace - 0.04;
+        const rot = onNorth ? 0 : Math.PI;
+        const tx = Math.floor(bx);
+        const ty = onNorth ? hallNorth : hallSouth;
+        if (MAP[ty]?.[tx] === 0) continue;
+        addNoticeBoard(worldRoot, bx, 1.7, bz, rot);
+      }
+      // Fire extinguishers + clocks per hall
+      const fx = W * (0.25 + (h.mid % 7) * 0.03);
+      if (MAP[hallNorth]?.[Math.floor(fx)] !== 0) addFireExt(worldRoot, fx, nFace + 0.06, 0);
+      if (MAP[hallSouth]?.[Math.floor(W * 0.6)] !== 0) {
+        addFireExt(worldRoot, W * 0.6, sFace - 0.06, Math.PI);
+      }
+      if (MAP[hallNorth]?.[Math.floor(W * 0.3)] !== 0) {
+        addClock(worldRoot, W * 0.3, 2.55, nFace + 0.04, 0);
+      }
+      if (MAP[hallSouth]?.[Math.floor(W * 0.65)] !== 0) {
+        addClock(worldRoot, W * 0.65, 2.55, sFace - 0.04, Math.PI);
+      }
+      // Radiators along corridor walls
+      for (let x = 7; x < W - 7; x += 8) {
+        if (MAP[hallNorth]?.[x] !== 0 && MAP[hallNorth - 1]?.[x] === 0) {
+          addRadiator(worldRoot, x + 0.5, nFace + 0.06, 0);
+        }
+        if (MAP[hallSouth]?.[x + 2] !== 0 && MAP[hallSouth + 1]?.[x + 2] === 0) {
+          addRadiator(worldRoot, x + 2.5, sFace - 0.06, Math.PI);
+        }
+      }
+      // Decorative wall Spinde
+      for (let x = 8; x < W - 8; x += 10) {
+        const placements = [
+          [nFace + 0.08, 0, hallNorth, hallNorth - 1],
+          [sFace - 0.08, Math.PI, hallSouth, hallSouth + 1],
+        ];
+        for (const [lz, rot, walkRow, wallRow] of placements) {
+          if (MAP[walkRow]?.[x] === 0) continue;
+          if (MAP[wallRow]?.[x] !== 0) continue;
+          const g = new THREE.Group();
+          g.position.set(x + 0.5, 0, lz);
+          g.rotation.y = rot;
+          addBox(g, mats.locker, 0.95, 2.24, 0.18, 0, 1.1, 0.02);
+          addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, -0.3, 1.03, 0.12);
+          addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0, 1.03, 0.12);
+          addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0.3, 1.03, 0.12);
+          addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.16);
+          addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.16);
+          addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.16);
+          worldRoot.add(g);
+          if (x % 20 === 8) addShoePile(worldRoot, x + 0.7, walkRow + 0.55);
+        }
+      }
+      // Overhead pipes per hall
+      for (let x = 5; x < W - 5; x += 5) {
+        if (solidAt(x + 0.5, h.mid)) continue;
+        addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.08, h.mid - 0.35);
+        addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.16, h.mid + 0.4);
+        if (x % 10 === 5) addCableHang(worldRoot, x + 1.2, h.mid + 0.15);
+        if (x % 15 === 5) addCeilingStain(worldRoot, x + 0.5, h.mid, 1.4);
+      }
+      if (!solidAt(W * 0.4, h.mid + 0.9)) addTrashCan(worldRoot, W * 0.4, h.mid + 0.95);
+      if (!solidAt(W * 0.33, h.mid + 0.4)) addWetFloor(worldRoot, W * 0.33, h.mid + 0.4);
     }
-    // Cross-corridor notice on Querflur west wall
-    {
-      const qx = level.qx;
-      const qz = (level.hallY1 + level.gymTop) / 2;
-      const qtx = Math.floor(qx + 0.5);
+    // Cross-corridor notices on Quergänge
+    for (const c of level.crosses || [{ x: level.qx, w: level.qw, y0: level.hallY0, y1: level.gymTop }]) {
+      const qz = (c.y0 + c.y1) / 2;
+      const qtx = Math.floor(c.x + 0.5);
       const qty = Math.floor(qz);
       if (MAP[qty]?.[qtx] !== 0 && MAP[qty]?.[qtx - 1] === 0) {
-        addNoticeBoard(worldRoot, qx + 0.02, 1.7, qz, Math.PI / 2);
+        addNoticeBoard(worldRoot, c.x + 0.02, 1.7, qz, Math.PI / 2);
+      }
+      for (let z = c.y0 + 2; z < c.y1; z += 4) {
+        if (solidAt(c.x + c.w / 2, z)) continue;
+        addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, c.x + c.w / 2, WALL_H - 0.1, z);
+        if (z % 8 < 4) addCableHang(worldRoot, c.x + 0.5, z);
       }
     }
     if (!solidAt(SPAWN.x, SPAWN.y - 1.2)) addTrashCan(worldRoot, SPAWN.x - 0.8, SPAWN.y - 1.1);
     if (!solidAt(level.qx + 1, level.gymTop - 1)) addTrashCan(worldRoot, level.qx + 1.2, level.gymTop - 1.2);
-    if (!solidAt(W * 0.4, midY + 1.1)) addTrashCan(worldRoot, W * 0.4, midY + 1.15);
-
-    // Fire extinguishers flush on hall walls
     {
       const fx1 = Math.min(W - 4, SPAWN.x + 4);
-      if (MAP[hallNorth]?.[Math.floor(fx1)] !== 0) addFireExt(worldRoot, fx1, nFace + 0.06, 0);
-      const fx2 = level.qx + level.qw / 2;
-      if (MAP[hallSouth]?.[Math.floor(fx2)] !== 0) addFireExt(worldRoot, fx2, sFace - 0.06, Math.PI);
-      const fx3 = W * 0.6;
-      if (MAP[hallNorth]?.[Math.floor(fx3)] !== 0) addFireExt(worldRoot, fx3, nFace + 0.06, 0);
+      const nFace = level.hallY0 + 0.02;
+      if (MAP[level.hallY0]?.[Math.floor(fx1)] !== 0) addFireExt(worldRoot, fx1, nFace + 0.06, 0);
     }
-    if (!solidAt(W * 0.33, midY + 0.4)) addWetFloor(worldRoot, W * 0.33, midY + 0.4);
     if (!solidAt(level.qx + 1, (level.hallY1 + level.gymTop) / 2)) {
       addWetFloor(worldRoot, level.qx + 1, (level.hallY1 + level.gymTop) / 2);
-    }
-
-    // Radiators along corridor walls — feet on floor, back on wall
-    for (let x = 7; x < W - 7; x += 7) {
-      if (MAP[hallNorth]?.[x] !== 0 && MAP[hallNorth - 1]?.[x] === 0) {
-        addRadiator(worldRoot, x + 0.5, nFace + 0.06, 0);
-      }
-      if (MAP[hallSouth]?.[x + 2] !== 0 && MAP[hallSouth + 1]?.[x + 2] === 0) {
-        addRadiator(worldRoot, x + 2.5, sFace - 0.06, Math.PI);
-      }
-    }
-
-    // Clocks + emergency signs flush on hall walls
-    if (MAP[hallNorth]?.[Math.floor(W * 0.3)] !== 0) {
-      addClock(worldRoot, W * 0.3, 2.55, nFace + 0.04, 0);
-    }
-    if (MAP[hallSouth]?.[Math.floor(W * 0.65)] !== 0) {
-      addClock(worldRoot, W * 0.65, 2.55, sFace - 0.04, Math.PI);
     }
     {
       const ex = SPAWN.x + (level.lookYaw < 0 ? 2 : -2);
       const ey = midY;
       const em = wallMount(Math.floor(ex), Math.floor(ey), 0.48);
       if (em) addEmergencyExitSign(worldRoot, em.x, 2.5, em.z, em.rotY);
-      else addEmergencyExitSign(worldRoot, ex, 2.5, nFace, 0);
+      else addEmergencyExitSign(worldRoot, ex, 2.5, level.hallY0 + 0.02, 0);
     }
     {
       const gx = level.qx + level.qw / 2;
       const gy = level.gymTop - 1;
       const gm = wallMount(Math.floor(gx), Math.floor(gy), 0.48);
       if (gm) addEmergencyExitSign(worldRoot, gm.x, 2.5, gm.z, gm.rotY);
-    }
-
-    // Decorative wall Spinde flush on flur wall faces — sit on floor
-    for (let x = 8; x < W - 8; x += 9) {
-      const placements = [
-        [nFace + 0.08, 0, hallNorth, hallNorth - 1],
-        [sFace - 0.08, Math.PI, hallSouth, hallSouth + 1],
-      ];
-      for (const [lz, rot, walkRow, wallRow] of placements) {
-        if (MAP[walkRow]?.[x] === 0) continue;
-        if (MAP[wallRow]?.[x] !== 0) continue;
-        const g = new THREE.Group();
-        g.position.set(x + 0.5, 0, lz);
-        g.rotation.y = rot;
-        // Decorative Spinde: body + doors sunk slightly into floor
-        addBox(g, mats.locker, 0.95, 2.24, 0.18, 0, 1.1, 0.02);
-        addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, -0.3, 1.03, 0.12);
-        addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0, 1.03, 0.12);
-        addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0.3, 1.03, 0.12);
-        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.16);
-        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.16);
-        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.16);
-        worldRoot.add(g);
-        if (x % 18 === 8) {
-          addShoePile(worldRoot, x + 0.7, walkRow + 0.55);
-        }
-      }
-    }
-
-    // Overhead pipes flush under ceiling + hanging dead cables
-    for (let x = 5; x < W - 5; x += 4) {
-      if (solidAt(x + 0.5, midY)) continue;
-      addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.08, midY - 0.35);
-      addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.16, midY + 0.4);
-      if (x % 8 === 5) addCableHang(worldRoot, x + 1.2, midY + 0.15);
-      if (x % 12 === 5) addCeilingStain(worldRoot, x + 0.5, midY, 1.4);
     }
     for (let z = level.hallY1 + 2; z < level.gymTop; z += 3) {
       if (solidAt(level.qx + level.qw / 2, z)) continue;
@@ -1650,19 +1844,19 @@
       }
       lightI++;
     }
-    // Extra dark gaps — isolated class / gym fixtures
-    for (let x = 4; x < W - 4; x += 6) {
-      for (let y = 2; y < level.hallY0 - 1; y += 4) {
-        if (MAP[y]?.[x] === 4 && !solidAt(x + 0.5, y + 0.5)) {
-          const dead = (x + y) % 5 === 0;
-          addFluorescentFixture(worldRoot, x + 0.5, y + 0.5, !dead);
-          if (!dead) {
-            const pl = new THREE.PointLight(0xb8a878, 8, 7, 2);
-            pl.position.set(x + 0.5, WALL_H - 0.5, y + 0.5);
-            pl.userData = { base: 8, sick: true, phase: x * 0.3 };
-            worldRoot.add(pl);
-            hallwayLights.push(pl);
-          }
+    // Sparse class fixtures across wings (keep light count sane on large maps)
+    for (let x = 5; x < W - 5; x += 9) {
+      for (let y = 3; y < H - 4; y += 7) {
+        if (MAP[y]?.[x] !== 4) continue;
+        if (solidAt(x + 0.5, y + 0.5)) continue;
+        const dead = (x + y) % 5 === 0;
+        addFluorescentFixture(worldRoot, x + 0.5, y + 0.5, !dead);
+        if (!dead) {
+          const pl = new THREE.PointLight(0xb8a878, 8, 7, 2);
+          pl.position.set(x + 0.5, WALL_H - 0.5, y + 0.5);
+          pl.userData = { base: 8, sick: true, phase: x * 0.3 };
+          worldRoot.add(pl);
+          hallwayLights.push(pl);
         }
       }
     }
@@ -2707,10 +2901,10 @@
       const p = state.player;
       if (!L) return null;
       p.x = L.x + 0.5;
-      p.y = level.midY;
+      p.y = L.y + 0.5;
       p.hidden = false;
       p.locker = null;
-      look.yaw = L.y <= level.hallY0 ? Math.PI : 0;
+      look.yaw = MAP[L.y - 1]?.[L.x] === 0 ? Math.PI : 0;
       look.pitch = -0.08;
       state.teacher.x = level.teacher.x;
       state.teacher.y = level.teacher.y;
@@ -2741,7 +2935,7 @@
       // Prefer a class tile that actually has a wall-mounted blackboard spawn
       let found = null;
       let faceYaw = 0;
-      for (let y = 2; y < level.hallY0 - 1; y++) {
+      for (let y = 2; y < H - 3; y++) {
         for (let x = 3; x < W - 3; x++) {
           if (MAP[y][x] !== 4) continue;
           if ((x * 5 + y) % 11 !== 0) continue;
@@ -2761,7 +2955,7 @@
         if (found) break;
       }
       if (!found) {
-        for (let y = 3; y < level.hallY0 - 1; y++) {
+        for (let y = 3; y < H - 3; y++) {
           for (let x = 5; x < W - 5; x++) {
             if (MAP[y][x] !== 4) continue;
             if (MAP[y - 1]?.[x] === 0) {
