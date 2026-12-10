@@ -1,6 +1,6 @@
 # Nachtschule
 
-Browser-Horror in der Egoperspektive: große alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und finde den Ausgang.
+Browser-Horror in der Egoperspektive: große alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und folge den goldenen EXIT-Zeichen zum Ost-Nebeneingang.
 
 ## Karte / Bauplan
 

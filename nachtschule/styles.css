@@ -16,6 +16,7 @@
   --font-ui: "Barlow Condensed", "Helvetica Neue", sans-serif;
   --flicker-opacity: 0;
   --breath-scale: 1;
+  --chase-vignette: 0;
 }
 
 *,
@@ -78,7 +79,9 @@ kbd {
   position: fixed;
   inset: -8%;
   z-index: 34;
-  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.35) 82%, rgba(0, 0, 0, 0.72) 100%);
+  background:
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.35) 82%, rgba(0, 0, 0, 0.72) 100%),
+    radial-gradient(ellipse at center, transparent 48%, rgba(120, 18, 18, calc(var(--chase-vignette) * 0.42)) 100%);
   transform: scale(var(--breath-scale));
   transition: transform 1.8s ease-in-out;
 }
@@ -500,9 +503,9 @@ body:has(#playScreen:not([hidden])) .breath {
   max-width: min(70vw, 28rem);
   font-size: 1rem;
   letter-spacing: 0.04em;
-  color: var(--text-dim);
+  color: #e8e4dc;
   background: rgba(5, 7, 8, 0.55);
-  border-left: 2px solid rgba(196, 163, 90, 0.4);
+  border-left: 2px solid rgba(196, 163, 90, 0.55);
 }
 
 .hud-meters {
