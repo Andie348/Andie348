@@ -1058,19 +1058,28 @@
     lockerHandle: new THREE.MeshLambertMaterial({ color: 0xb8924a, emissive: 0x6a4a20, emissiveIntensity: 0.18 }),
     exitFrame: new THREE.MeshLambertMaterial({ color: 0x1c1c1c, emissive: 0x404040, emissiveIntensity: 0.15 }),
     exitGlow: new THREE.MeshBasicMaterial({ color: 0xc4a35a }),
+    // Solid luminous white fill — no see-through wash inside the EXIT doorway
     exitPortal: new THREE.MeshBasicMaterial({
       color: 0xffffff,
-      transparent: true,
-      opacity: 0.98,
       side: THREE.DoubleSide,
-      depthWrite: false,
+      fog: false,
+      toneMapped: false,
     }),
     exitPortalDeep: new THREE.MeshBasicMaterial({
       color: 0xffffff,
-      transparent: true,
-      opacity: 0.88,
       side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    }),
+    exitPortalBloom: new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
     }),
     emergency: new THREE.MeshLambertMaterial({ color: 0x4a1010, emissive: 0xaa1818, emissiveIntensity: 0.85 }),
     door: new THREE.MeshLambertMaterial({ color: 0x3a281c }),
@@ -1306,11 +1315,12 @@
     addBox(g, mats.doorFrame, 0.08, 2.35, 0.5, 0.5, 1.2, -0.55);
     addBox(g, mats.doorFrame, 1.08, 0.1, 0.5, 0, 2.42, -0.55);
 
-    const portal = addBox(g, mats.exitPortal, 0.96, 2.25, 0.06, 0, 1.18, -0.52);
-    exitPulseMeshes.push(portal);
-    const deep = addBox(g, mats.exitPortalDeep, 0.9, 2.15, 0.7, 0, 1.18, -0.88);
-    exitPulseMeshes.push(deep);
-    exitPortalMats.push(mats.exitPortal, mats.exitPortalDeep);
+    // Opaque white slab fills the opening; deep volume + additive bloom = leuchtend weiß
+    addBox(g, mats.exitPortal, 1.02, 2.32, 0.14, 0, 1.18, -0.48);
+    addBox(g, mats.exitPortalDeep, 0.98, 2.28, 0.95, 0, 1.18, -0.95);
+    const bloom = addBox(g, mats.exitPortalBloom, 1.12, 2.42, 0.35, 0, 1.18, -0.35);
+    exitPulseMeshes.push(bloom);
+    exitPortalMats.push(mats.exitPortalBloom);
 
     if (exitSignTex) {
       exitSignTex.dispose();
@@ -1321,6 +1331,8 @@
       map: exitSignTex,
       transparent: true,
       side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
     });
     // Hang the EXIT plate on the approach side of the lintel (in front of white portal)
     addBox(g, mats.propDark, 1.05, 0.46, 0.08, 0, 2.72, 0.08);
@@ -1328,16 +1340,19 @@
     sign.position.set(0, 2.72, 0.14);
     g.add(sign);
     // Small white accent lights so EXIT reads even in fog
-    const signLit = new THREE.PointLight(0xffffff, 10, 3.5, 2);
+    const signLit = new THREE.PointLight(0xffffff, 14, 4, 2);
     signLit.position.set(0, 2.72, 0.35);
     g.add(signLit);
 
-    exitLight = new THREE.PointLight(0xffffff, 48, 11, 2);
-    exitLight.position.set(0, 1.35, -0.45);
+    exitLight = new THREE.PointLight(0xffffff, 90, 14, 1.6);
+    exitLight.position.set(0, 1.35, -0.35);
     g.add(exitLight);
-    const spill = new THREE.PointLight(0xffffff, 18, 7, 2);
-    spill.position.set(0, 1.1, 0.35);
+    const spill = new THREE.PointLight(0xffffff, 42, 9, 1.8);
+    spill.position.set(0, 1.15, 0.45);
     g.add(spill);
+    const core = new THREE.PointLight(0xffffff, 55, 5.5, 1.4);
+    core.position.set(0, 1.2, -0.7);
+    g.add(core);
 
     parent.add(g);
     return g;
@@ -3041,7 +3056,8 @@
       flashlight.color.setHex(blackoutT > 0 ? 0xffd8a0 : 0xffe8c0);
     }
     if (exitLight) {
-      exitLight.intensity = 38 + Math.sin(breathT * 2.2) * 14 + (blackoutT > 0 ? 12 : 0);
+      // Keep the doorway blazing white — only a tiny breath, never dim
+      exitLight.intensity = 82 + Math.sin(breathT * 2.0) * 10 + (blackoutT > 0 ? 16 : 0);
     }
     if (ambientLight) {
       ambientLight.intensity = (blackoutT > 0 ? 0.14 : 0.36) + (1 - state.tension) * 0.12;
@@ -3049,13 +3065,13 @@
     if (hemiLight) {
       hemiLight.intensity = blackoutT > 0 ? 0.18 : 0.4;
     }
-    const exitPulse = 0.82 + Math.sin(breathT * 2.8) * 0.18;
+    // Soft scale breathe on bloom only — solid portal slabs stay full size / opaque
+    const exitPulse = 1.0 + Math.sin(breathT * 2.6) * 0.04;
     for (const m of exitPulseMeshes) {
-      // Soft breathe on the white portal — keep scale near 1 so the opening stays readable
-      m.scale.set(1, exitPulse, 1);
+      m.scale.set(exitPulse, 1, exitPulse);
     }
     for (const mat of exitPortalMats) {
-      mat.opacity = 0.78 + Math.sin(breathT * 2.4) * 0.18;
+      mat.opacity = 0.48 + Math.sin(breathT * 2.2) * 0.12;
     }
   }
 
