@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#050708" />
+  <meta name="description" content="Nachtschule – Versteck dich vor dem Lehrer in den dunklen Gängen einer alten Schule." />
+  <title>Nachtschule</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Barlow+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23050708'/%3E%3Cpath d='M6 26V10l10-6 10 6v16H6z' fill='%231a2420' stroke='%23c4a35a' stroke-width='1'/%3E%3Crect x='13' y='16' width='6' height='10' fill='%232a3540'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="flicker" id="flicker" aria-hidden="true"></div>
+  <div class="breath" id="breath" aria-hidden="true"></div>
+
+  <main class="shell" id="shell">
+    <!-- Start screen -->
+    <section class="screen start" id="startScreen" aria-labelledby="gameTitle">
+      <div class="hero-plane" aria-hidden="true">
+        <div class="hero-corridor"></div>
+        <div class="hero-lockers"></div>
+        <div class="hero-vignette"></div>
+      </div>
+      <div class="hero-copy">
+        <p class="hero-kicker">Eine alte Schule · Mitternacht</p>
+        <h1 class="hero-title" id="gameTitle">Nachtschule</h1>
+        <p class="hero-lead">
+          Der Lehrer sucht dich in den Gängen. Versteck dich in den Spinden – und finde den Ausgang.
+        </p>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" id="startBtn">Spiel starten</button>
+          <button type="button" class="btn btn-ghost" id="howBtn" aria-expanded="false" aria-controls="howPanel">Steuerung</button>
+        </div>
+        <div class="how-panel" id="howPanel" hidden>
+          <p><kbd>WASD</kbd> / Pfeile / Stick — Bewegen</p>
+          <p><kbd>E</kbd> / Interagieren — Spind / Ausgang</p>
+          <p>Im Spind bleiben und stillhalten, bis er vorbei ist.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game -->
+    <section class="screen play" id="playScreen" hidden>
+      <canvas id="game" width="960" height="640" aria-label="Spielfeld Nachtschule"></canvas>
+
+      <div class="hud" id="hud">
+        <p class="hud-hint" id="hint">Finde den Ausgang. Spinde: E</p>
+        <div class="hud-meters">
+          <span class="tension" id="tension" aria-live="polite"></span>
+        </div>
+        <button type="button" class="btn btn-icon" id="muteBtn" aria-pressed="false" title="Stumm">♪</button>
+      </div>
+
+      <div class="touch" id="touchControls" aria-hidden="true">
+        <div class="stick-wrap" id="stickWrap">
+          <div class="stick-base">
+            <div class="stick-knob" id="stickKnob"></div>
+          </div>
+        </div>
+        <button type="button" class="btn touch-act" id="actBtn">Interagieren</button>
+      </div>
+    </section>
+
+    <!-- End screens -->
+    <section class="screen end" id="winScreen" hidden aria-labelledby="winTitle">
+      <div class="end-copy">
+        <h2 class="end-title" id="winTitle">Entkommen</h2>
+        <p class="end-lead">Die Nachtluft draußen. Du hast die Schule verlassen.</p>
+        <button type="button" class="btn btn-primary" id="winAgain">Nochmal</button>
+      </div>
+    </section>
+
+    <section class="screen end lose" id="loseScreen" hidden aria-labelledby="loseTitle">
+      <div class="end-copy">
+        <h2 class="end-title" id="loseTitle">Erwischt</h2>
+        <p class="end-lead">Der Lehrer hat dich gefunden. Die Gänge bleiben dunkel.</p>
+        <button type="button" class="btn btn-primary" id="loseAgain">Nochmal versuchen</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
