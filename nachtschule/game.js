@@ -928,6 +928,28 @@
   const DEATH_SCREAM_URL = "audio/death-scream.mp3";
   const DEATH_SCREAM_GAIN = 1.45;
 
+  // Footsteps — short loops; rate/gain scale with walk vs sprint
+  const FOOTSTEP_URLS = [
+    "audio/footstep-0.mp3",
+    "audio/footstep-1.mp3",
+    "audio/footstep-2.mp3",
+    "audio/footstep-3.mp3",
+  ];
+  const FOOTSTEP_WALK_INTERVAL = 0.48;
+  const FOOTSTEP_SPRINT_INTERVAL = 0.30;
+  const FOOTSTEP_WALK_GAIN = 0.16;
+  const FOOTSTEP_SPRINT_GAIN = 0.30;
+
+  // Looping eerie BGM (separate bus; mute silences without stopping the source)
+  const BGM_URL = "audio/bgm-eerie-loop.mp3";
+  const BGM_GAIN = 0.11;
+
+  // Timed horror events — lights-out lasts ~3 minutes; hall dims, EXIT/Lehrer still work
+  const LIGHTS_OUT_DURATION = 180;
+  const LIGHTS_OUT_FIRST_MIN = 55;
+  const LIGHTS_OUT_FIRST_MAX = 95;
+  const EVENT_COOLDOWN = 28;
+
   // Classic FPS input — track KeyboardEvent.code only; wipe on blur/unlock/restart
   const pressed = new Set();
   const stick = { x: 0, y: 0, active: false };
@@ -948,6 +970,15 @@
   let deathScreamLoadPromise = null;
   let deathScreamGain = null;
   let deathScreamSource = null;
+  let footstepBuffers = null;
+  let footstepLoadPromise = null;
+  let footstepGain = null;
+  let footstepLastIdx = -1;
+  let footstepAccum = 0;
+  let bgmBuffer = null;
+  let bgmLoadPromise = null;
+  let bgmGain = null;
+  let bgmSource = null;
   let running = false;
   let lastTs = 0;
   let flickerT = 0;
@@ -957,6 +988,13 @@
   let reduceMotion = false;
   let softHintT = 0;
   let endStickFn = null;
+  let lightsOutT = 0;
+  let lightsOutDuration = LIGHTS_OUT_DURATION;
+  let eventClock = 0;
+  let nextEventAt = LIGHTS_OUT_FIRST_MIN + Math.random() * (LIGHTS_OUT_FIRST_MAX - LIGHTS_OUT_FIRST_MIN);
+  let eventCooldownT = 0;
+  let activeEvent = null; // "lightsOut" | "flickerStorm" | "lockerSlam" | null
+  let flickerStormT = 0;
 
   try {
     reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2975,8 +3013,14 @@
     ensureTeacherVoice();
     ensureLehrerClipGain();
     ensureDeathScreamGain();
+    ensureFootstepGain();
+    ensureBgmGain();
     preloadLehrerVoices();
     preloadDeathScream();
+    preloadFootsteps();
+    preloadBgm().then((buf) => {
+      if (buf && running && !muted) startBgmLoop();
+    });
   }
 
   function ensureTeacherVoice() {
@@ -3386,6 +3430,274 @@
     o.stop(audioCtx.currentTime + dur + 0.02);
   }
 
+  function ensureFootstepGain() {
+    if (!audioCtx) return null;
+    if (!footstepGain) {
+      footstepGain = audioCtx.createGain();
+      footstepGain.gain.value = 0.0001;
+      footstepGain.connect(audioCtx.destination);
+    }
+    return footstepGain;
+  }
+
+  function preloadFootsteps() {
+    if (!audioCtx) return Promise.resolve(null);
+    if (footstepBuffers) return Promise.resolve(footstepBuffers);
+    if (footstepLoadPromise) return footstepLoadPromise;
+    footstepLoadPromise = Promise.all(
+      FOOTSTEP_URLS.map(async (url) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Footstep HTTP ${res.status}: ${url}`);
+        const ab = await res.arrayBuffer();
+        return audioCtx.decodeAudioData(ab.slice(0));
+      })
+    )
+      .then((bufs) => {
+        footstepBuffers = bufs;
+        return bufs;
+      })
+      .catch((err) => {
+        console.warn("Footsteps failed to load", err);
+        footstepLoadPromise = null;
+        return null;
+      });
+    return footstepLoadPromise;
+  }
+
+  function playFootstep(sprinting) {
+    if (muted || !running) return;
+    ensureAudio();
+    if (!audioCtx || !footstepGain) return;
+    const bufs = footstepBuffers;
+    if (!bufs || !bufs.length) {
+      preloadFootsteps();
+      return;
+    }
+    let idx = (Math.random() * bufs.length) | 0;
+    if (bufs.length > 1 && idx === footstepLastIdx) {
+      idx = (idx + 1) % bufs.length;
+    }
+    footstepLastIdx = idx;
+    const src = audioCtx.createBufferSource();
+    src.buffer = bufs[idx];
+    const rate = sprinting ? 1.12 + Math.random() * 0.08 : 0.92 + Math.random() * 0.1;
+    src.playbackRate.value = rate;
+    const g = audioCtx.createGain();
+    const peak = sprinting ? FOOTSTEP_SPRINT_GAIN : FOOTSTEP_WALK_GAIN;
+    const t0 = audioCtx.currentTime;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+    src.connect(g);
+    g.connect(footstepGain);
+    footstepGain.gain.setTargetAtTime(1, t0, 0.02);
+    try {
+      src.start();
+    } catch (_) { /* ignore */ }
+  }
+
+  /** Advance footstep cadence from movement; silent while hidden / muted. */
+  function updateFootsteps(dt, moving, sprinting) {
+    if (!running || muted || state.player.hidden || !moving) {
+      footstepAccum = 0;
+      return;
+    }
+    const interval = sprinting ? FOOTSTEP_SPRINT_INTERVAL : FOOTSTEP_WALK_INTERVAL;
+    footstepAccum += dt;
+    if (footstepAccum >= interval) {
+      footstepAccum %= interval;
+      playFootstep(sprinting);
+    }
+  }
+
+  function ensureBgmGain() {
+    if (!audioCtx) return null;
+    if (!bgmGain) {
+      bgmGain = audioCtx.createGain();
+      bgmGain.gain.value = 0.0001;
+      bgmGain.connect(audioCtx.destination);
+    }
+    return bgmGain;
+  }
+
+  function preloadBgm() {
+    if (!audioCtx) return Promise.resolve(null);
+    if (bgmBuffer) return Promise.resolve(bgmBuffer);
+    if (bgmLoadPromise) return bgmLoadPromise;
+    bgmLoadPromise = fetch(BGM_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`BGM HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((ab) => audioCtx.decodeAudioData(ab.slice(0)))
+      .then((buf) => {
+        bgmBuffer = buf;
+        return buf;
+      })
+      .catch((err) => {
+        console.warn("BGM failed to load", err);
+        bgmLoadPromise = null;
+        return null;
+      });
+    return bgmLoadPromise;
+  }
+
+  function stopBgmLoop() {
+    if (bgmSource) {
+      try {
+        bgmSource.onended = null;
+        bgmSource.stop();
+      } catch (_) { /* already stopped */ }
+      bgmSource = null;
+    }
+    if (bgmGain && audioCtx) {
+      bgmGain.gain.cancelScheduledValues(audioCtx.currentTime);
+      bgmGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
+    }
+  }
+
+  function setBgmMuted(isMuted) {
+    if (!bgmGain || !audioCtx) return;
+    const target = isMuted || !running ? 0.0001 : BGM_GAIN;
+    bgmGain.gain.cancelScheduledValues(audioCtx.currentTime);
+    bgmGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.08);
+  }
+
+  function startBgmLoop() {
+    if (!audioCtx || muted || !running) return;
+    ensureBgmGain();
+    if (!bgmGain) return;
+    const bumpGain = () => {
+      if (!bgmGain || muted || !running) return;
+      const t0 = audioCtx.currentTime;
+      bgmGain.gain.cancelScheduledValues(t0);
+      const cur = Math.max(0.0001, bgmGain.gain.value || 0.0001);
+      bgmGain.gain.setValueAtTime(cur, t0);
+      bgmGain.gain.exponentialRampToValueAtTime(BGM_GAIN, t0 + 0.8);
+    };
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().then(() => {
+        if (running && !muted) bumpGain();
+      }).catch(() => { /* ignore */ });
+    }
+    if (bgmSource) {
+      bumpGain();
+      return;
+    }
+    const start = (buf) => {
+      if (!buf || muted || !running || !bgmGain || bgmSource) return;
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(bgmGain);
+      bgmSource = src;
+      bumpGain();
+      try {
+        src.start();
+      } catch (_) {
+        bgmSource = null;
+      }
+    };
+    if (bgmBuffer) start(bgmBuffer);
+    else preloadBgm().then(start);
+  }
+
+  function scheduleNextEvent(minGap = EVENT_COOLDOWN) {
+    const span = 40 + Math.random() * 55;
+    nextEventAt = eventClock + minGap + span;
+  }
+
+  function triggerLightsOut(duration = LIGHTS_OUT_DURATION) {
+    const dur = Math.max(3, Number(duration) || LIGHTS_OUT_DURATION);
+    lightsOutDuration = dur;
+    lightsOutT = Math.max(lightsOutT, dur);
+    activeEvent = "lightsOut";
+    eventCooldownT = EVENT_COOLDOWN;
+    scheduleNextEvent(EVENT_COOLDOWN + 20);
+    if (hintEl && running) {
+      hintEl.textContent = "Licht aus… Notlicht · EXIT finden";
+    }
+    // Soft thump — not Lehrer / death buses
+    if (!muted) beep(55, 0.35, 0.05);
+  }
+
+  function triggerFlickerStorm() {
+    flickerStormT = 2.4 + Math.random() * 1.8;
+    activeEvent = "flickerStorm";
+    eventCooldownT = EVENT_COOLDOWN * 0.55;
+    scheduleNextEvent();
+    blackoutT = Math.max(blackoutT, 0.45);
+    if (hintEl && running && !state.prompt) {
+      hintEl.textContent = "Neon flackert…";
+    }
+  }
+
+  function triggerLockerSlam() {
+    nearbyLockerRattle = Math.max(nearbyLockerRattle, 1.35);
+    activeEvent = "lockerSlam";
+    eventCooldownT = EVENT_COOLDOWN * 0.4;
+    scheduleNextEvent();
+    if (!muted) {
+      beep(90, 0.08, 0.045);
+      setTimeout(() => {
+        if (!muted) beep(70, 0.12, 0.04);
+      }, 90);
+    }
+    if (hintEl && running && !state.prompt) {
+      hintEl.textContent = "Irgendwo knallt ein Spind…";
+    }
+  }
+
+  function pickRandomEvent() {
+    // Prefer lights-out when it hasn't fired yet this run; otherwise mix
+    if (lightsOutT <= 0 && eventClock > LIGHTS_OUT_FIRST_MIN * 0.85 && Math.random() < 0.55) {
+      triggerLightsOut();
+      return;
+    }
+    const roll = Math.random();
+    if (roll < 0.38) triggerFlickerStorm();
+    else if (roll < 0.62) triggerLockerSlam();
+    else if (lightsOutT <= 0) triggerLightsOut();
+    else triggerFlickerStorm();
+  }
+
+  function updateHorrorEvents(dt) {
+    if (!running) return;
+    eventClock += dt;
+    eventCooldownT = Math.max(0, eventCooldownT - dt);
+
+    const wasLightsOut = lightsOutT > 0;
+    lightsOutT = Math.max(0, lightsOutT - dt);
+    if (wasLightsOut && lightsOutT <= 0) {
+      activeEvent = null;
+      if (hintEl && !state.prompt) {
+        hintEl.textContent = "Licht wieder da… vorsichtig";
+      }
+    }
+
+    flickerStormT = Math.max(0, flickerStormT - dt);
+    if (flickerStormT > 0 && Math.random() < 0.18) {
+      blackoutT = Math.max(blackoutT, 0.12 + Math.random() * 0.28);
+    }
+    if (flickerStormT <= 0 && activeEvent === "flickerStorm") activeEvent = null;
+    if (activeEvent === "lockerSlam" && nearbyLockerRattle <= 0) activeEvent = null;
+
+    if (eventCooldownT <= 0 && eventClock >= nextEventAt) {
+      pickRandomEvent();
+    }
+  }
+
+  function lightsOutFactor() {
+    if (lightsOutT <= 0) return 0;
+    const total = Math.max(3, lightsOutDuration || LIGHTS_OUT_DURATION);
+    const elapsed = total - lightsOutT;
+    const fade = Math.min(2.5, total * 0.2);
+    let f = 1;
+    if (elapsed < fade) f = elapsed / fade;
+    if (lightsOutT < fade) f = Math.min(f, lightsOutT / fade);
+    return Math.max(0, Math.min(1, f));
+  }
+
   function clearInputState() {
     pressed.clear();
     stick.x = 0;
@@ -3501,6 +3813,7 @@
     stopLehrerClip();
     hideTeacherBubble();
     playDeathScream();
+    setBgmMuted(true);
     if (mpActive() && window.NachtschuleMP) {
       window.NachtschuleMP.announce("caught");
       window.NachtschuleMP.leavePlay();
@@ -3522,6 +3835,7 @@
     setTeacherVoiceLevel(0.0001);
     stopLehrerClip();
     hideTeacherBubble();
+    setBgmMuted(true);
     // Freeze Lehrer / chase — no catch after win
     state.teacher.mode = "patrol";
     state.tension = 0;
@@ -3534,7 +3848,9 @@
     mpSession = null;
     clearRemoteMeshes();
     beep(320, 0.15, 0.05);
-    setTimeout(() => beep(420, 0.2, 0.05), 120);
+    setTimeout(() => {
+      if (!muted) beep(420, 0.2, 0.05);
+    }, 120);
     playScreen.hidden = true;
     winScreen.hidden = false;
     winScreen.querySelector(".btn").focus();
@@ -3620,6 +3936,14 @@
     softHintT = 0;
     stopLehrerClip();
     stopDeathScream();
+    footstepAccum = 0;
+    lightsOutT = 0;
+    lightsOutDuration = LIGHTS_OUT_DURATION;
+    flickerStormT = 0;
+    activeEvent = null;
+    eventClock = 0;
+    eventCooldownT = 0;
+    nextEventAt = LIGHTS_OUT_FIRST_MIN + Math.random() * (LIGHTS_OUT_FIRST_MAX - LIGHTS_OUT_FIRST_MIN);
     teacherBarkT = 0.55;
     teacherBubbleVisibleUntil = 0;
     if (teacherBubble) {
@@ -3649,6 +3973,7 @@
     lastTs = 0;
     ensureAudio();
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    startBgmLoop();
     setLehrerClipVolumeFromDist(teacherDistToPlayer());
     setTeacherVoiceLevel(0.01 * lehrerProximityFactor(teacherDistToPlayer()));
     pointerHint.hidden = false;
@@ -3785,6 +4110,7 @@
       p.stamina = Math.min(1, p.stamina + STAMINA_REGEN * dt);
       if (p.stamina >= STAMINA_MIN) p.staminaLocked = false;
       syncStaminaUI();
+      updateFootsteps(dt, false, false);
       return;
     }
 
@@ -3810,6 +4136,7 @@
       const spd = p.sprinting ? p.speed * SPRINT_MULT : p.speed;
       tryMove(p, dx, dy, dt, spd);
     }
+    updateFootsteps(dt, wish.moving, p.sprinting);
 
     // Walk into the glowing EXIT doorway → win (AABB vs portal volume)
     if (inExitVolume(p.x, p.y, p.r)) {
@@ -3889,15 +4216,17 @@
     flickerT += dt;
     breathT += dt;
     blackoutT = Math.max(0, blackoutT - dt);
+    updateHorrorEvents(dt);
+    const out = lightsOutFactor();
 
     let f = 0;
     const pulse = Math.sin(flickerT * 1.7) * 0.5 + 0.5;
-    if (Math.random() < 0.04 + state.tension * 0.07) f = 0.65 + Math.random() * 0.35;
-    else f = 0.1 + pulse * 0.14 + state.tension * 0.18;
+    if (Math.random() < 0.04 + state.tension * 0.07 + out * 0.05) f = 0.65 + Math.random() * 0.35;
+    else f = 0.1 + pulse * 0.14 + state.tension * 0.18 + out * 0.22;
     root.style.setProperty("--flicker-opacity", String(f * 0.62));
 
-    // Occasional corridor blackout (horror beat)
-    if (blackoutT <= 0 && Math.random() < 0.004 + state.tension * 0.012) {
+    // Occasional short corridor flicker (horror beat) — separate from timed lights-out
+    if (blackoutT <= 0 && out < 0.85 && Math.random() < 0.004 + state.tension * 0.012) {
       blackoutT = 0.18 + Math.random() * 0.35;
     }
 
@@ -3908,13 +4237,16 @@
 
     // Fog thickens when tension rises — corridor eats the distance
     if (scene.fog) {
-      const fogTarget = FOG_BASE + state.tension * FOG_TENSION + (blackoutT > 0 ? 0.012 : 0);
+      const fogTarget = FOG_BASE + state.tension * FOG_TENSION
+        + (blackoutT > 0 ? 0.012 : 0)
+        + out * 0.018;
       scene.fog.density += (fogTarget - scene.fog.density) * Math.min(1, dt * 2.2);
     }
 
     renderer.toneMappingExposure = 0.95 + (1 - state.tension) * 0.16
       + Math.sin(breathT * 0.9) * 0.025
-      - (blackoutT > 0 ? 0.28 : 0);
+      - (blackoutT > 0 ? 0.28 : 0)
+      - out * 0.42;
 
     if (!reduceMotion) {
       const fov = BASE_FOV + state.tension * 9 + Math.sin(breathT * 1.4) * (0.7 + state.tension * 1.3);
@@ -3931,30 +4263,36 @@
       let wave = 0.72 + Math.sin(flickerT * (sick ? 7.5 : 2.4) + phase) * (sick ? 0.28 : 0.12);
       if (Math.random() < 0.035 + state.tension * 0.05) wave *= 0.25 + Math.random() * 0.35;
       if (blackoutT > 0) wave *= 0.08;
+      // Timed lights-out: kill hall fluorescents hard (Notlicht / EXIT stay up)
+      wave *= 1 - out * 0.97;
       pl.intensity = base * wave * (1 + state.tension * 0.15);
     }
     for (const pl of emergencyLights) {
-      pl.intensity = (blackoutT > 0 ? 10 : 5.5) + Math.sin(breathT * 5.5) * 2.5;
+      pl.intensity = (blackoutT > 0 || out > 0.2 ? 10 + out * 6 : 5.5) + Math.sin(breathT * 5.5) * 2.5;
     }
     for (const pl of moonPoolLights) {
-      pl.intensity = 3.8 + Math.sin(breathT * 0.55) * 0.8;
+      pl.intensity = (3.8 + out * 1.6) + Math.sin(breathT * 0.55) * 0.8;
     }
     if (flashlight) {
       flashlight.intensity = state.player.hidden
         ? 6
-        : (48 + state.tension * 16 + (blackoutT > 0 ? 22 : 0));
+        : (48 + state.tension * 16 + (blackoutT > 0 ? 22 : 0) + out * 28);
       flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 4.2;
-      flashlight.color.setHex(blackoutT > 0 ? 0xffd8a0 : 0xffe8c0);
+      flashlight.color.setHex(blackoutT > 0 || out > 0.35 ? 0xffd8a0 : 0xffe8c0);
     }
     if (exitLight) {
-      // Keep the doorway blazing white — only a tiny breath, never dim
-      exitLight.intensity = 82 + Math.sin(breathT * 2.0) * 10 + (blackoutT > 0 ? 16 : 0);
+      // Keep the doorway blazing white — brighter in blackout so EXIT stays findable
+      exitLight.intensity = 82 + Math.sin(breathT * 2.0) * 10
+        + (blackoutT > 0 ? 16 : 0)
+        + out * 28;
     }
     if (ambientLight) {
-      ambientLight.intensity = (blackoutT > 0 ? 0.14 : 0.36) + (1 - state.tension) * 0.12;
+      ambientLight.intensity = (blackoutT > 0 || out > 0.5 ? 0.14 : 0.36)
+        + (1 - state.tension) * 0.12
+        - out * 0.12;
     }
     if (hemiLight) {
-      hemiLight.intensity = blackoutT > 0 ? 0.18 : 0.4;
+      hemiLight.intensity = blackoutT > 0 || out > 0.5 ? 0.18 : 0.4;
     }
     // Soft scale breathe on bloom only — solid portal slabs stay full size / opaque
     const exitPulse = 1.0 + Math.sin(breathT * 2.6) * 0.04;
@@ -4169,6 +4507,7 @@
     lockerSlats.hidden = true;
     setAmbience(0);
     setTeacherVoiceLevel(0.0001);
+    setBgmMuted(true);
     stopLehrerClip();
     stopDeathScream();
     const panel = document.getElementById("mpPanel");
@@ -4254,6 +4593,7 @@
       setTeacherVoiceLevel(0.0001);
       // Silence MP3s via gain — do not stop mid-clip so unmute can resume level
       setLehrerClipVolumeFromDist(teacherDistToPlayer());
+      setBgmMuted(true);
       // TTS has no live gain — cancel so mute is immediate
       cancelLehrerSpeech();
       stopDeathScream();
@@ -4263,6 +4603,8 @@
       if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
       setAmbience(state.tension);
       if (running) {
+        startBgmLoop();
+        setBgmMuted(false);
         const dist = teacherDistToPlayer();
         const prox = lehrerProximityFactor(dist);
         setTeacherVoiceLevel((0.01 + state.tension * 0.028) * prox);
@@ -4644,7 +4986,39 @@
         look: { ...look },
         pressed: [...pressed],
         stick: { ...stick },
+        muted,
+        lightsOutT,
+        lightsOutDuration,
+        activeEvent,
+        eventClock,
+        nextEventAt,
         map: { W, H, exit: { ...EXIT }, spawn: { ...SPAWN }, lockers: LOCKERS.length },
+      };
+    },
+    /** QA: force timed lights-out (default ~3 min). Gameplay stays playable. */
+    triggerLightsOut(duration = LIGHTS_OUT_DURATION) {
+      if (!running) resetGame();
+      triggerLightsOut(duration);
+      return {
+        lightsOutT,
+        duration: lightsOutDuration,
+        exitLit: !!exitLight,
+        hallLights: hallwayLights.length,
+      };
+    },
+    triggerFlickerStorm() {
+      if (!running) resetGame();
+      triggerFlickerStorm();
+      return { flickerStormT, blackoutT };
+    },
+    audioBuses() {
+      return {
+        muted,
+        hasBgm: !!bgmSource,
+        hasFootsteps: !!(footstepBuffers && footstepBuffers.length),
+        hasDeath: !!deathScreamBuffer || !!deathScreamLoadPromise,
+        hasLehrer: !!(lehrerVoiceBuffers && lehrerVoiceBuffers.length),
+        bgmGain: bgmGain?.gain?.value ?? null,
       };
     },
     /** QA: list meshes whose AABB bottom is clearly above the floor (likely floaters). */
