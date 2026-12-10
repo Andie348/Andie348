@@ -215,29 +215,135 @@
       }
       for (const [sx, sy] of toSeal) map[sy][sx] = 0;
 
-      // Punch doors for each classroom
+      // Punch doors ONLY at wall-segment ends — never mid-wall in an open stretch.
+      // After vestibule/cross carving + sealing, find the real hall-facing wall runs
+      // (same adjacency spirit as placeLockerAgainst) and open only their termini.
       const doors = [];
+      const placeDoorAtWallEnd = (x, y, hallDx, hallDy) => {
+        if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) return false;
+        if (map[y][x] !== 0) return false;
+        const towardHall = map[y + hallDy]?.[x + hallDx];
+        const towardRoom = map[y - hallDy]?.[x - hallDx];
+        if (!hallish.has(towardHall)) return false;
+        if (towardRoom === 0 || towardRoom == null) return false;
+        doors.push([x, y]);
+        return true;
+      };
+
+      const uniqCells = (cells) => {
+        const seen = new Set();
+        const out = [];
+        for (const c of cells) {
+          const k = `${c.x},${c.y}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          out.push(c);
+        }
+        return out;
+      };
+
+      /** Open up to two tiles at one end of a contiguous wall segment. */
+      const punchSegmentEnds = (seg) => {
+        if (!seg.length) return;
+        const preferLow = rand() < 0.5;
+        const lo = seg[0];
+        const hi = seg[seg.length - 1];
+        const lo2 = seg[Math.min(1, seg.length - 1)];
+        const hi2 = seg[Math.max(0, seg.length - 2)];
+        const order = uniqCells(
+          preferLow ? [lo, lo2, hi, hi2] : [hi, hi2, lo, lo2]
+        );
+        let placed = 0;
+        for (const c of order) {
+          if (placeDoorAtWallEnd(c.x, c.y, c.hallDx, c.hallDy)) {
+            placed += 1;
+            if (placed >= 2) return;
+          }
+        }
+        if (placed === 0) {
+          const f = order[0];
+          if (f && map[f.y]?.[f.x] === 0) doors.push([f.x, f.y]);
+        }
+      };
+
+      /** Group collinear face walls into contiguous runs, punch only run ends. */
+      const punchWallRuns = (cells, alongX) => {
+        if (!cells.length) return;
+        const groups = new Map();
+        for (const c of cells) {
+          const key = alongX ? c.y : c.x;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(c);
+        }
+        for (const list of groups.values()) {
+          list.sort((a, b) => (alongX ? a.x - b.x : a.y - b.y));
+          let seg = [list[0]];
+          for (let i = 1; i < list.length; i++) {
+            const prev = list[i - 1];
+            const cur = list[i];
+            const cont = alongX ? cur.x === prev.x + 1 : cur.y === prev.y + 1;
+            if (!cont) {
+              punchSegmentEnds(seg);
+              seg = [cur];
+            } else {
+              seg.push(cur);
+            }
+          }
+          punchSegmentEnds(seg);
+        }
+      };
+
       for (const r of rooms) {
+        const cells = [];
         if (r.side === "n") {
-          const mid = (r.x0 + r.x1) >> 1;
-          doors.push([mid, r.hallY - 1]);
-          if (mid + 1 <= r.x1) doors.push([mid + 1, r.hallY - 1]);
+          // Hall south of room — scan room footprint for sealed face walls
+          for (let x = r.x0; x <= r.x1; x++) {
+            for (let y = r.y0; y <= r.y1; y++) {
+              if (map[y][x] !== 0) continue;
+              if (!hallish.has(map[y + 1]?.[x])) continue;
+              if (!roomTiles.has(map[y - 1]?.[x])) continue;
+              cells.push({ x, y, hallDx: 0, hallDy: 1 });
+            }
+          }
+          punchWallRuns(cells, true);
         } else if (r.side === "s") {
-          const mid = (r.x0 + r.x1) >> 1;
-          doors.push([mid, r.hallY + 1]);
-          if (mid + 1 <= r.x1) doors.push([mid + 1, r.hallY + 1]);
+          for (let x = r.x0; x <= r.x1; x++) {
+            for (let y = r.y0; y <= r.y1; y++) {
+              if (map[y][x] !== 0) continue;
+              if (!hallish.has(map[y - 1]?.[x])) continue;
+              if (!roomTiles.has(map[y + 1]?.[x])) continue;
+              cells.push({ x, y, hallDx: 0, hallDy: -1 });
+            }
+          }
+          punchWallRuns(cells, true);
         } else if (r.side === "e") {
-          const mid = (r.y0 + r.y1) >> 1;
-          doors.push([r.hallY - 1, mid]);
-          if (mid + 1 <= r.y1) doors.push([r.hallY - 1, mid + 1]);
+          for (let y = r.y0; y <= r.y1; y++) {
+            for (let x = r.x0; x <= r.x1; x++) {
+              if (map[y][x] !== 0) continue;
+              if (!hallish.has(map[y]?.[x + 1])) continue;
+              if (!roomTiles.has(map[y]?.[x - 1])) continue;
+              cells.push({ x, y, hallDx: 1, hallDy: 0 });
+            }
+          }
+          punchWallRuns(cells, false);
         }
       }
-      // Vestibule / WC / gym openings
+
+      // Vestibule / WC openings near hall ends (wall tiles only — skip if already open)
       for (const h of halls) {
-        doors.push([3, h.y1], [3, h.y1 + 1], [W - 4, h.y1], [W - 4, h.y1 + 1]);
-        doors.push([3, h.y0], [3, h.y0 - 1], [W - 4, h.y0], [W - 4, h.y0 - 1]);
+        placeDoorAtWallEnd(3, h.y1 + 1, 0, -1);
+        placeDoorAtWallEnd(W - 4, h.y1 + 1, 0, -1);
+        placeDoorAtWallEnd(3, h.y0 - 1, 0, 1);
+        placeDoorAtWallEnd(W - 4, h.y0 - 1, 0, 1);
       }
-      for (let i = 0; i < qw; i++) doors.push([qx + i, gymTop]);
+      // Gym linker mouth: doorway props only at the opening's ends
+      // (full qw span is already hall via paint — no mid-run door mesh).
+      if (qw <= 2) {
+        for (let i = 0; i < qw; i++) doors.push([qx + i, gymTop]);
+      } else {
+        doors.push([qx, gymTop], [qx + qw - 1, gymTop]);
+      }
+
       for (const [dx, dy] of doors) {
         if (dx > 0 && dy > 0 && dx < W - 1 && dy < H - 1) map[dy][dx] = 1;
       }
