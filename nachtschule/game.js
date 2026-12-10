@@ -1,192 +1,303 @@
 (() => {
   "use strict";
 
-  // Flurschule footprint (tiles ≈ 1 m). Hauptflur is 4 tiles (~4 m) wide.
-  // Layout: docs/floorplan.md — inspired by Gemeindeschulhaus Kurfürstenstraße
-  // (Berlin 1869, Architekturmuseum TU Berlin, CC0), adapted for gameplay.
-  const W = 50;
-  const H = 36;
+  // Nachtschule — classic FPS + random Flurschule each run.
+  // Tiles ≈ 1 m. 0 wall, 1 hall, 2 locker, 3 exit, 4 class, 5 WC, 6 gym.
   const WALL_H = 3.15;
   const EYE = 1.55;
   const BASE_FOV = 68;
   const LOOK_SENS = 0.0022;
   const TOUCH_LOOK = 0.0034;
 
-  // 0 wall, 1 hall, 2 locker, 3 exit, 4 classroom, 5 WC, 6 Turnhalle/Aula
-  function makeSchoolMap() {
-    const map = Array.from({ length: H }, () => Array(W).fill(0));
-    const paint = (x0, y0, x1, y1, tile) => {
-      for (let y = y0; y <= y1; y++) {
-        for (let x = x0; x <= x1; x++) {
-          if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) continue;
-          map[y][x] = tile;
-        }
-      }
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+  }
 
-    // —— Vorhalle (west) + Mittelkorridor / Hauptflur (4 wide) + Ost-Vorhalle ——
-    paint(1, 9, 6, 13, 1);     // west vestibule / spawn
-    paint(7, 9, 43, 12, 1);    // Hauptflur E–W
-    paint(44, 8, 48, 14, 1);   // east Treppenhaus / Nebeneingang
-    paint(45, 14, 48, 16, 1);  // EXIT approach alcove
+  function newSeed() {
+    return ((Math.random() * 0xffffffff) ^ (performance.now() | 0)) >>> 0;
+  }
 
-    // —— Quergang → Turnhalle (south wing) ——
-    paint(13, 13, 18, 24, 1);  // N–S cross from flur into gym
-    paint(19, 21, 22, 24, 1);  // short side stub
-    paint(10, 16, 12, 17, 1);  // link K6 ↔ Quergang
-
-    // —— North Klassenzimmer (flush against flur; sealed below) ——
-    paint(2, 1, 9, 8, 4);     // K1
-    paint(11, 1, 18, 8, 4);   // K2
-    paint(20, 1, 27, 8, 4);   // K3
-    paint(29, 1, 36, 8, 4);   // K4
-    paint(38, 1, 45, 8, 4);   // K5
-
-    // —— South Klassenzimmer / Lehrerzimmer ——
-    paint(2, 13, 9, 20, 4);     // K6
-    paint(20, 13, 26, 20, 4);   // K7 (east of Quergang)
-    paint(28, 13, 33, 20, 4);   // Lehrerzimmer
-    paint(35, 13, 40, 20, 4);   // K8
-
-    // —— Abortanlagen (WC) — keep clear of EXIT alcove ——
-    paint(1, 15, 5, 20, 5);     // west WC off vestibule
-    paint(41, 15, 44, 20, 5);   // east WC (west of EXIT alcove)
-
-    // Re-assert halls that rooms must not overwrite
-    paint(13, 13, 18, 24, 1);
-    paint(10, 16, 12, 17, 1);
-    paint(45, 14, 48, 16, 1);
-    paint(44, 8, 48, 14, 1);
-    paint(7, 9, 43, 12, 1);
-    paint(1, 9, 6, 13, 1);
-
-    // —— Turnhalle / Versammlungssaal ——
-    paint(6, 25, 34, 33, 6);
-    paint(13, 24, 18, 24, 1); // keep gym door strip as hall before seal
-
-    // Door openings (punched after seal)
-    const doors = [
-      // north Klassen → Hauptflur
-      [5, 8], [6, 8],
-      [14, 8], [15, 8],
-      [23, 8], [24, 8],
-      [32, 8], [33, 8],
-      [41, 8], [42, 8],
-      // south Klassen / Lehrer → flur
-      [5, 13], [6, 13],
-      [22, 13], [23, 13],
-      [30, 13], [31, 13],
-      [37, 13], [38, 13],
-      // west WC ↔ vestibule
-      [3, 14], [3, 15],
-      // east WC ↔ Nebeneingang
-      [44, 14], [43, 15],
-      // Quergang → Turnhalle (through sealed gym lip)
-      [15, 25], [16, 25], [17, 25],
-      // K6 ↔ side link to Quergang
-      [9, 16], [9, 17],
-    ];
-
-    // Seal room tiles that touch halls into solid walls (closed rooms)
-    const roomTiles = new Set([4, 5, 6]);
-    const hallish = new Set([1, 2, 3]);
+  /** Procedural Flurschule: Mittelkorridor, Klassen, WC, Quergang, Turnhalle, Spinde, EXIT far from spawn. */
+  function generateSchool(seed) {
+    const rand = mulberry32(seed);
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    const toSeal = [];
-    for (let y = 1; y < H - 1; y++) {
-      for (let x = 1; x < W - 1; x++) {
-        if (!roomTiles.has(map[y][x])) continue;
-        let bordersHall = false;
-        for (const [dx, dy] of dirs) {
-          if (hallish.has(map[y + dy][x + dx])) {
-            bordersHall = true;
-            break;
+    const hallish = new Set([1, 2, 3]);
+    const roomTiles = new Set([4, 5, 6]);
+    const walk = new Set([1, 2, 3, 4, 5, 6]);
+
+    for (let attempt = 0; attempt < 48; attempt++) {
+      const W = 48 + ((rand() * 5) | 0);
+      const H = 34 + ((rand() * 4) | 0);
+      const map = Array.from({ length: H }, () => Array(W).fill(0));
+      const paint = (x0, y0, x1, y1, tile) => {
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) continue;
+            map[y][x] = tile;
           }
         }
-        if (bordersHall) toSeal.push([x, y]);
+      };
+
+      const hallW = rand() < 0.45 ? 3 : 4;
+      const hallY0 = 8 + ((rand() * 5) | 0);
+      const hallY1 = hallY0 + hallW - 1;
+      const spawnWest = rand() < 0.55;
+
+      paint(1, hallY0, W - 2, hallY1, 1);
+      paint(1, hallY0 - 1, 6, hallY1 + 1, 1);
+      paint(W - 7, hallY0 - 1, W - 2, hallY1 + 1, 1);
+
+      const spawn = spawnWest
+        ? { x: 3.5, y: hallY0 + hallW / 2 }
+        : { x: W - 3.5, y: hallY0 + hallW / 2 };
+
+      const rooms = [];
+      let x = 2;
+      while (x < W - 8) {
+        const rw = 6 + ((rand() * 4) | 0);
+        if (x + rw >= W - 2) break;
+        paint(x, 1, x + rw - 1, hallY0 - 1, 4);
+        rooms.push({ side: "n", x0: x, y0: 1, x1: x + rw - 1, y1: hallY0 - 1 });
+        x += rw + 1 + ((rand() * 2) | 0);
       }
-    }
-    for (const [x, y] of toSeal) map[y][x] = 0;
 
-    for (const [x, y] of doors) {
-      if (x > 0 && y > 0 && x < W - 1 && y < H - 1) map[y][x] = 1;
-    }
+      const gymTop = hallY1 + 8 + ((rand() * 4) | 0);
+      x = 2;
+      while (x < W - 10) {
+        const rw = 5 + ((rand() * 4) | 0);
+        const rh = Math.min(6, gymTop - hallY1 - 3);
+        if (rh < 4) break;
+        if (x + rw >= W - 3) break;
+        paint(x, hallY1 + 1, x + rw - 1, hallY1 + rh, 4);
+        rooms.push({ side: "s", x0: x, y0: hallY1 + 1, x1: x + rw - 1, y1: hallY1 + rh });
+        x += rw + 1 + ((rand() * 2) | 0);
+      }
 
-    // Prune stray thin/orphan wall stubs (hall-surrounded 1-tile walls at edges)
-    // Keep real door jambs that still touch a room interior.
-    let pruned = true;
-    while (pruned) {
-      pruned = false;
+      const qx = 10 + ((rand() * Math.max(1, W - 24)) | 0);
+      const qw = 4 + ((rand() * 2) | 0);
+      paint(qx, hallY1, qx + qw - 1, gymTop, 1);
+
+      const gx0 = Math.max(4, qx - 8);
+      const gx1 = Math.min(W - 5, qx + qw + 10);
+      paint(gx0, gymTop, gx1, H - 3, 6);
+      paint(qx, gymTop, qx + qw - 1, gymTop, 1);
+
+      paint(1, hallY1 + 1, 4, hallY1 + 5, 5);
+      paint(W - 6, hallY1 + 1, W - 3, hallY1 + 5, 5);
+
+      paint(1, hallY0, W - 2, hallY1, 1);
+      paint(1, hallY0 - 1, 6, hallY1 + 1, 1);
+      paint(W - 7, hallY0 - 1, W - 2, hallY1 + 1, 1);
+      paint(qx, hallY1, qx + qw - 1, gymTop, 1);
+
+      const toSeal = [];
       for (let y = 1; y < H - 1; y++) {
-        for (let x = 1; x < W - 1; x++) {
-          if (map[y][x] !== 0) continue;
-          let hallN = 0;
-          let wallN = 0;
+        for (let xx = 1; xx < W - 1; xx++) {
+          if (!roomTiles.has(map[y][xx])) continue;
+          let bordersHall = false;
           for (const [dx, dy] of dirs) {
-            const t = map[y + dy][x + dx];
-            if (t === 0) wallN += 1;
-            else if (hallish.has(t)) hallN += 1;
+            if (hallish.has(map[y + dy][xx + dx])) {
+              bordersHall = true;
+              break;
+            }
           }
-          // 3+ hall neighbors = thin stub into corridor (incl. room-lip orphans)
-          if (hallN >= 3 && wallN <= 1) {
-            map[y][x] = 1;
-            pruned = true;
+          if (bordersHall) toSeal.push([xx, y]);
+        }
+      }
+      for (const [sx, sy] of toSeal) map[sy][sx] = 0;
+
+      const doors = [];
+      for (const r of rooms) {
+        const mid = (r.x0 + r.x1) >> 1;
+        if (r.side === "n") {
+          doors.push([mid, hallY0 - 1]);
+          if (mid + 1 <= r.x1) doors.push([mid + 1, hallY0 - 1]);
+        } else {
+          doors.push([mid, hallY1 + 1]);
+          if (mid + 1 <= r.x1) doors.push([mid + 1, hallY1 + 1]);
+        }
+      }
+      doors.push([3, hallY1], [3, hallY1 + 1], [W - 4, hallY1], [W - 4, hallY1 + 1]);
+      for (let i = 0; i < qw; i++) doors.push([qx + i, gymTop]);
+      for (const [dx, dy] of doors) {
+        if (dx > 0 && dy > 0 && dx < W - 1 && dy < H - 1) map[dy][dx] = 1;
+      }
+
+      let pruned = true;
+      while (pruned) {
+        pruned = false;
+        for (let y = 1; y < H - 1; y++) {
+          for (let xx = 1; xx < W - 1; xx++) {
+            if (map[y][xx] !== 0) continue;
+            let hallN = 0;
+            let wallN = 0;
+            for (const [dx, dy] of dirs) {
+              const t = map[y + dy][xx + dx];
+              if (t === 0) wallN += 1;
+              else if (hallish.has(t)) hallN += 1;
+            }
+            if (hallN >= 3 && wallN <= 1) {
+              map[y][xx] = 1;
+              pruned = true;
+            }
           }
         }
       }
+
+      const lockers = [];
+      for (let y = hallY0; y <= hallY1; y++) {
+        for (let xx = 3; xx < W - 3; xx++) {
+          if (map[y][xx] !== 1) continue;
+          const againstN = y === hallY0 && map[y - 1][xx] === 0;
+          const againstS = y === hallY1 && map[y + 1][xx] === 0;
+          if ((againstN || againstS) && xx % 4 === 0) {
+            map[y][xx] = 2;
+            lockers.push({ x: xx, y });
+          }
+        }
+      }
+      for (let y = hallY1 + 2; y < gymTop; y += 3) {
+        for (const side of [qx, qx + qw - 1]) {
+          if (map[y]?.[side] === 1) {
+            map[y][side] = 2;
+            lockers.push({ x: side, y });
+          }
+        }
+      }
+
+      let exit;
+      if (spawnWest) {
+        paint(W - 5, hallY1, W - 2, hallY1 + 3, 1);
+        const ex = W - 3;
+        const ey = hallY1 + 2;
+        map[ey][ex] = 3;
+        map[ey][ex - 1] = 1;
+        exit = { x: ex, y: ey };
+      } else {
+        paint(1, hallY1, 5, hallY1 + 3, 1);
+        const ex = 2;
+        const ey = hallY1 + 2;
+        map[ey][ex] = 3;
+        map[ey][ex + 1] = 1;
+        exit = { x: ex, y: ey };
+      }
+
+      const sx = Math.floor(spawn.x);
+      const sy = Math.floor(spawn.y);
+      const q = [[sx, sy]];
+      const seen = new Set([`${sx},${sy}`]);
+      while (q.length) {
+        const [cx, cy] = q.shift();
+        for (const [dx, dy] of dirs) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          const key = `${nx},${ny}`;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H || seen.has(key)) continue;
+          if (!walk.has(map[ny][nx])) continue;
+          seen.add(key);
+          q.push([nx, ny]);
+        }
+      }
+      if (!seen.has(`${exit.x},${exit.y}`)) continue;
+      if (lockers.length < 8) continue;
+
+      const patrol = [];
+      const midY = hallY0 + hallW / 2;
+      for (let px = 4; px < W - 4; px += 6) {
+        const ty = Math.floor(midY);
+        if (hallish.has(map[ty][px]) || map[ty][px] === 2) {
+          patrol.push({ x: px + 0.5, y: midY });
+        }
+      }
+      const qcx = qx + qw / 2;
+      for (let py = hallY1 + 2; py <= Math.min(gymTop + 2, H - 4); py += 4) {
+        const tx = Math.floor(qcx);
+        if (walk.has(map[py]?.[tx])) patrol.push({ x: qcx, y: py + 0.5 });
+      }
+      const gymCx = (gx0 + gx1) / 2;
+      if (walk.has(map[Math.min(H - 4, gymTop + 3)]?.[Math.floor(gymCx)])) {
+        patrol.push({ x: gymCx, y: gymTop + 3.5 });
+        patrol.push({ x: gx0 + 2.5, y: gymTop + 3.5 });
+        patrol.push({ x: gx1 - 2.5, y: gymTop + 3.5 });
+      }
+      if (patrol.length < 5) continue;
+
+      const teacher = spawnWest
+        ? { x: W - 8.5, y: midY }
+        : { x: 8.5, y: midY };
+
+      const doorwayProps = [];
+      for (const [dx, dy] of doors) {
+        if (!walk.has(map[dy]?.[dx])) continue;
+        const openNS = walk.has(map[dy - 1]?.[dx]) || walk.has(map[dy + 1]?.[dx]);
+        const openEW = walk.has(map[dy]?.[dx - 1]) || walk.has(map[dy]?.[dx + 1]);
+        const facingX = openEW && !openNS;
+        doorwayProps.push([dx + 0.5, dy + 0.5, facingX]);
+      }
+
+      const lightSpots = [];
+      for (let px = 3; px < W - 3; px += 4) lightSpots.push([px + 0.5, midY]);
+      for (let py = hallY1 + 3; py < gymTop; py += 4) lightSpots.push([qcx, py + 0.5]);
+      lightSpots.push([gymCx, gymTop + 3.5], [exit.x + 0.5, exit.y + 0.5], [spawn.x, spawn.y]);
+
+      const lookYaw = spawnWest ? -Math.PI / 2 : Math.PI / 2;
+
+      return {
+        seed, W, H, map, lockers, exit, spawn, patrol, teacher,
+        doorwayProps, lightSpots, lookYaw, hallY0, hallY1, qx, qw, gymTop, midY, gymCx,
+      };
     }
 
-    // —— Spinde flush along hall walls (doors face corridor) ——
-    const lockers = [
-      // Hauptflur north wall → doors face south into flur (avoid door columns)
-      [8, 9], [12, 9], [16, 9], [26, 9], [28, 9], [30, 9], [36, 9], [40, 9],
-      // Hauptflur south wall → doors face north into flur
-      [8, 12], [12, 12], [20, 12], [24, 12], [28, 12], [32, 12], [36, 12], [40, 12],
-      // Vestibules against outer walls
-      [1, 11], [48, 11],
-      // Quergang against side walls
-      [13, 18], [13, 20], [18, 18], [18, 20],
-      // EXIT approach against alcove walls
-      [45, 16], [48, 15],
-    ];
-    for (const [x, y] of lockers) {
-      if (map[y]?.[x] === 1) map[y][x] = 2;
-    }
-
-    // EXIT — east Nebeneingang
-    map[15][47] = 3;
-    map[16][47] = 1;
-    map[15][46] = 1;
-
-    return map;
+    const W = 40;
+    const H = 28;
+    const map = Array.from({ length: H }, () => Array(W).fill(0));
+    for (let y = 10; y <= 13; y++) for (let x = 1; x < W - 1; x++) map[y][x] = 1;
+    for (let x = 4; x < W - 4; x += 4) map[10][x] = 2;
+    map[12][W - 3] = 3;
+    const lockers = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (map[y][x] === 2) lockers.push({ x, y });
+    return {
+      seed, W, H, map, lockers,
+      exit: { x: W - 3, y: 12 },
+      spawn: { x: 3.5, y: 11.5 },
+      patrol: [{ x: 8, y: 11.5 }, { x: 20, y: 11.5 }, { x: 32, y: 11.5 }],
+      teacher: { x: 28, y: 11.5 },
+      doorwayProps: [],
+      lightSpots: [[8, 11.5], [20, 11.5], [32, 11.5]],
+      lookYaw: -Math.PI / 2,
+      hallY0: 10, hallY1: 13, qx: 15, qw: 4, gymTop: 20, midY: 11.5, gymCx: 20,
+    };
   }
 
-  const MAP = makeSchoolMap();
+  let level = null;
+  let W = 50;
+  let H = 36;
+  let MAP = null;
+  let LOCKERS = [];
+  let EXIT = { x: 0, y: 0 };
+  let SPAWN = { x: 0, y: 0 };
+  let PATROL = [];
 
-  const LOCKERS = [];
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (MAP[y][x] === 2) LOCKERS.push({ x, y });
-    }
+  function applyLevel(L) {
+    level = L;
+    W = L.W;
+    H = L.H;
+    MAP = L.map;
+    LOCKERS = L.lockers;
+    EXIT = L.exit;
+    SPAWN = L.spawn;
+    PATROL = L.patrol;
   }
 
-  const EXIT = { x: 47, y: 15 };
-  const SPAWN = { x: 3.5, y: 11.0 };
+  applyLevel(generateSchool(newSeed()));
 
-  const PATROL = [
-    { x: 5.5, y: 11.0 },
-    { x: 16.0, y: 10.5 },
-    { x: 28.0, y: 10.5 },
-    { x: 40.0, y: 10.5 },
-    { x: 46.0, y: 11.0 },
-    { x: 46.0, y: 13.5 },
-    { x: 16.0, y: 16.0 },
-    { x: 16.0, y: 22.5 },
-    { x: 20.0, y: 28.5 },
-    { x: 12.0, y: 28.5 },
-    { x: 16.0, y: 22.5 },
-    { x: 16.0, y: 13.0 },
-    { x: 10.0, y: 10.5 },
-  ];
 
   const canvas = document.getElementById("game");
   const startScreen = document.getElementById("startScreen");
@@ -206,9 +317,10 @@
 
   const TEACHER_LINE = "raus raus raus ich muss nach abudabi";
 
-  const keys = Object.create(null);
+  // Classic FPS input — track KeyboardEvent.code only; wipe on blur/unlock/restart
+  const pressed = new Set();
   const stick = { x: 0, y: 0, active: false };
-  const look = { yaw: 0, pitch: 0 };
+  const look = { yaw: level.lookYaw, pitch: -0.1 };
   let muted = false;
   let audioCtx = null;
   let ambienceNode = null;
@@ -221,7 +333,8 @@
   let nearbyLockerRattle = 0;
   let pointerLocked = false;
   let reduceMotion = false;
-  let inputEpoch = 0;
+  let softHintT = 0;
+  let endStickFn = null;
 
   try {
     reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -246,8 +359,8 @@
       staminaLocked: false,
     },
     teacher: {
-      x: 40.0,
-      y: 10.5,
+      x: level.teacher.x,
+      y: level.teacher.y,
       r: 0.38,
       speed: 2.05,
       chaseSpeed: 3.35,
@@ -261,8 +374,6 @@
     prompt: "",
     tension: 0,
     caughtGrace: 0,
-    objective: "Ausgang",
-    exitHintT: 0,
     safeStreak: 0,
     spindLoot: 0,
   };
@@ -871,16 +982,14 @@
         }
 
         if (tile === 3) {
+          // Local exit marker only — no corridor compass / path beacons
           addBox(worldRoot, mats.exitFrame, 0.95, 2.4, 0.22, cx, 1.2, cz);
           const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.95, cz + 0.12);
           exitPulseMeshes.push(bar);
           addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.65, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
-          // Ceiling EXIT plaque readable from the flur
-          addBox(worldRoot, mats.exitFrame, 0.7, 0.28, 0.06, cx, 2.55, cz - 0.35);
-          addBox(worldRoot, mats.exitGlow, 0.55, 0.14, 0.04, cx, 2.55, cz - 0.3);
-          exitLight = new THREE.PointLight(0xc4a35a, 42, 14, 2);
+          exitLight = new THREE.PointLight(0xc4a35a, 28, 7.5, 2);
           exitLight.position.set(cx, 2.3, cz);
           worldRoot.add(exitLight);
         }
@@ -904,84 +1013,55 @@
       }
     }
 
-    // Classroom / WC / gym doorframes along Hauptflur & Quergang
-    const doorwayProps = [
-      [5.5, 8.5, false], [14.5, 8.5, false], [23.5, 8.5, false], [32.5, 8.5, false], [41.5, 8.5, false],
-      [5.5, 13.5, false], [22.5, 13.5, false], [30.5, 13.5, false], [37.5, 13.5, false],
-      [3.5, 14.5, true], [43.5, 14.5, true],
-      // Turnhalle uses a wide open Quergang (no single door leaf)
-      [9.5, 16.5, true],
-    ];
-    for (const [dx, dz, facingX] of doorwayProps) {
+    // Doorframes from generated door punches
+    for (const [dx, dz, facingX] of level.doorwayProps) {
       if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX);
     }
 
-    addNoticeBoard(worldRoot, 10.5, 1.7, 8.85, Math.PI);
-    addNoticeBoard(worldRoot, 25.5, 1.7, 8.85, Math.PI);
-    addNoticeBoard(worldRoot, 34.5, 1.7, 12.85, 0);
-    addNoticeBoard(worldRoot, 15.85, 1.7, 18.0, -Math.PI / 2);
-
-    addTrashCan(worldRoot, 2.4, 9.4);
-    addTrashCan(worldRoot, 43.5, 9.2);
-    addTrashCan(worldRoot, 15.5, 23.4);
-    addFireExt(worldRoot, 7.2, 8.7, Math.PI);
-    addFireExt(worldRoot, 34.8, 12.3, 0);
-
-    // EXIT path beacons along Hauptflur (point east toward Nebeneingang)
-    const exitBeacons = [
-      [12.5, 10.5], [22.5, 10.5], [32.5, 10.5], [42.5, 11.0], [46.5, 14.2],
+    // Sparse props along the Hauptflur (no EXIT compass / path beacons)
+    const midY = level.midY;
+    const boards = [
+      [W * 0.22, level.hallY0 - 0.15, Math.PI],
+      [W * 0.48, level.hallY0 - 0.15, Math.PI],
+      [W * 0.7, level.hallY1 + 0.15, 0],
+      [level.qx - 0.15, (level.hallY1 + level.gymTop) / 2, Math.PI / 2],
     ];
-    for (const [bx, bz] of exitBeacons) {
-      if (solidAt(bx, bz)) continue;
-      const g = new THREE.Group();
-      g.position.set(bx, 2.42, bz);
-      addBox(g, mats.exitFrame, 0.55, 0.28, 0.06, 0, 0, 0);
-      const glow = addBox(g, mats.exitGlow, 0.4, 0.14, 0.05, 0, 0, 0.05);
-      // Chevron pointing +X (east toward EXIT)
-      addBox(g, mats.exitGlow, 0.14, 0.05, 0.05, 0.2, 0, 0.06);
-      addBox(g, mats.exitGlow, 0.14, 0.05, 0.05, 0.2, 0.07, 0.06);
-      const beaconLight = new THREE.PointLight(0xc4a35a, 10, 5.5, 2);
-      beaconLight.position.set(0, -0.15, 0);
-      g.add(beaconLight);
-      exitPulseMeshes.push(glow);
-      worldRoot.add(g);
+    for (const [bx, bz, rot] of boards) {
+      if (!solidAt(bx, bz)) addNoticeBoard(worldRoot, bx, 1.7, bz, rot);
+    }
+    if (!solidAt(SPAWN.x, SPAWN.y - 1.2)) addTrashCan(worldRoot, SPAWN.x - 0.8, SPAWN.y - 1.1);
+    if (!solidAt(level.qx + 1, level.gymTop - 1)) addTrashCan(worldRoot, level.qx + 1.2, level.gymTop - 1.2);
+    addFireExt(worldRoot, Math.min(W - 4, SPAWN.x + 4), level.hallY0 - 0.35, Math.PI);
+    addFireExt(worldRoot, level.qx + level.qw / 2, level.hallY1 + 0.35, 0);
+
+    // Decorative wall Spinde along flur edges
+    for (let x = 8; x < W - 8; x += 9) {
+      const nZ = level.hallY0 - 0.28;
+      const sZ = level.hallY1 + 0.28;
+      for (const [lz, rot] of [[nZ, 0], [sZ, Math.PI]]) {
+        if (solidAt(x + 0.5, midY)) continue;
+        const g = new THREE.Group();
+        g.position.set(x + 0.5, 0, lz);
+        g.rotation.y = rot;
+        addBox(g, mats.locker, 0.95, 2.15, 0.18, 0, 1.08, -0.02);
+        addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.1);
+        addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.1);
+        addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.1);
+        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.14);
+        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
+        addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
+        worldRoot.add(g);
+      }
     }
 
-    // Wall-mounted Spind banks (decorative) — flush to flur walls, doors face corridor
-    // North wall: rot 0 → doors +Z (south into flur). South wall: rot PI → doors -Z.
-    const decoLockers = [
-      [10.5, 8.72, 0], [19.5, 8.72, 0], [30.5, 8.72, 0], [38.5, 8.72, 0],
-      [10.5, 12.98, Math.PI], [19.5, 12.98, Math.PI], [30.5, 12.98, Math.PI], [38.5, 12.98, Math.PI],
-    ];
-    for (const [lx, lz, rot] of decoLockers) {
-      const g = new THREE.Group();
-      g.position.set(lx, 0, lz);
-      g.rotation.y = rot;
-      addBox(g, mats.locker, 0.95, 2.15, 0.18, 0, 1.08, -0.02);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.1);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.1);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.1);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.14);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
-      worldRoot.add(g);
+    for (let x = 6; x < W - 6; x += 5) {
+      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, midY);
+    }
+    for (let z = level.gymTop + 1; z < H - 4; z += 3) {
+      addBox(worldRoot, mats.pipe, 8.0, 0.07, 0.07, level.gymCx, WALL_H - 0.25, z);
     }
 
-    for (let x = 6; x < 42; x += 4) {
-      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, 10.5);
-    }
-    for (let z = 26; z < 32; z += 3) {
-      addBox(worldRoot, mats.pipe, 8.0, 0.07, 0.07, 20.0, WALL_H - 0.25, z);
-    }
-
-    const lightSpots = [
-      [3.5, 11.0], [8.5, 10.5], [14.5, 10.5], [22.0, 10.5], [30.5, 10.5], [38.5, 10.5], [46.0, 11.0],
-      [15.5, 16.0], [15.5, 22.0], [20.0, 28.5], [12.0, 28.5], [28.0, 28.5],
-      [5.5, 4.5], [14.5, 4.5], [23.5, 4.5], [32.5, 4.5], [41.5, 4.5],
-      [5.5, 17.0], [23.5, 17.0], [30.5, 17.0], [37.5, 17.0],
-      [3.0, 17.5], [45.0, 17.5], [47.0, 15.5],
-    ];
-    for (const [lx, lz] of lightSpots) {
+    for (const [lx, lz] of level.lightSpots) {
       if (solidAt(lx, lz)) continue;
       const pl = new THREE.PointLight(0xd8c090, 18, 11, 2);
       pl.position.set(lx, 2.65, lz);
@@ -1198,19 +1278,52 @@
   }
 
   function clearInputState() {
-    inputEpoch += 1;
-    for (const k of Object.keys(keys)) delete keys[k];
+    pressed.clear();
     stick.x = 0;
     stick.y = 0;
     stick.active = false;
     sprintHeld = false;
     lookTouchId = null;
-    // stick knob / id cleared via endStick when available
-    try {
-      if (typeof endStick === "function") endStick();
-    } catch (_) { /* defined later in boot */ }
+    stickId = null;
+    if (typeof endStickFn === "function") endStickFn();
+    else if (typeof endStick === "function") endStick();
     const sprintBtn = document.getElementById("sprintBtn");
-    if (sprintBtn) sprintBtn.classList.remove("is-held");
+    if (sprintBtn) {
+      sprintBtn.classList.remove("is-held");
+      sprintBtn.setAttribute("aria-pressed", "false");
+    }
+  }
+
+  function keyDown(code) {
+    return pressed.has(code);
+  }
+
+  /** Classic FPS wish: +fwd = W, +right = D. Stick up = forward. */
+  function readMoveWish() {
+    let fwd = 0;
+    let right = 0;
+    if (keyDown("KeyW") || keyDown("ArrowUp")) fwd += 1;
+    if (keyDown("KeyS") || keyDown("ArrowDown")) fwd -= 1;
+    if (keyDown("KeyD") || keyDown("ArrowRight")) right += 1;
+    if (keyDown("KeyA") || keyDown("ArrowLeft")) right -= 1;
+    fwd += -stick.y;
+    right += stick.x;
+    const len = Math.hypot(fwd, right);
+    if (len > 1) {
+      fwd /= len;
+      right /= len;
+    }
+    return { fwd, right, moving: len > 0.001 };
+  }
+
+  /** World delta from look yaw (Three.js YXZ). forward=(-sin,-cos), right=(cos,-sin). */
+  function wishToWorld(fwd, right, yaw) {
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    return {
+      dx: -fwd * sin + right * cos,
+      dy: -fwd * cos - right * sin,
+    };
   }
 
   function interact() {
@@ -1246,10 +1359,10 @@
       p.hideStill = 0;
       state.safeStreak = 0;
       lockerSlats.hidden = false;
-      // First Spind gives a clear EXIT hint (loot / objective clarity)
+      // Soft hint only — no compass / cardinal direction
       if (state.spindLoot === 0) {
         state.spindLoot = 1;
-        hintEl.textContent = "Versteckt. Zettel: Ausgang = Ost-Nebeneingang.";
+        hintEl.textContent = "Versteckt. Zettel: „Der Ausgang ist irgendwo…“";
         beep(160, 0.1, 0.04);
         setTimeout(() => beep(240, 0.08, 0.03), 90);
       } else {
@@ -1317,7 +1430,9 @@
 
   function resetGame() {
     clearInputState();
-    if (!worldBuilt) buildWorld();
+    // New random school every start / restart
+    applyLevel(generateSchool(newSeed()));
+    buildWorld();
     resize();
 
     state.player.x = SPAWN.x;
@@ -1329,28 +1444,28 @@
     state.player.sprinting = false;
     state.player.staminaLocked = false;
     syncStaminaUI();
-    state.teacher.x = 40.0;
-    state.teacher.y = 10.5;
+    state.teacher.x = level.teacher.x;
+    state.teacher.y = level.teacher.y;
     state.teacher.mode = "patrol";
     state.teacher.patrolIdx = 0;
     state.teacher.searchT = 0;
     state.teacher.lastSeen = null;
-    state.teacher.facing = Math.PI;
+    state.teacher.facing = spawnFacingTeacher();
     state.tension = 0;
     state.caughtGrace = 0.55;
     state.prompt = "";
     state.spindLoot = 0;
     state.safeStreak = 0;
-    state.exitHintT = 2.5;
+    softHintT = 0;
     teacherBarkT = 0.55;
     teacherBubbleVisibleUntil = 0;
     if (teacherBubble) {
       teacherBubble.hidden = true;
       teacherBubble.classList.remove("is-speaking", "is-muted");
     }
-    look.yaw = -Math.PI / 2;
+    look.yaw = level.lookYaw;
     look.pitch = -0.1;
-    hintEl.textContent = "Ziel: Ausgang Osten. Spinde: E · Lehrer meiden";
+    hintEl.textContent = "Finde den Ausgang. Spinde: E · Lehrer meiden";
     tensionEl.textContent = "";
     root.style.setProperty("--chase-vignette", "0");
     lockerSlats.hidden = true;
@@ -1371,6 +1486,10 @@
         requestPointerLock();
       }
     }, 120);
+  }
+
+  function spawnFacingTeacher() {
+    return Math.atan2(SPAWN.y - level.teacher.y, SPAWN.x - level.teacher.x);
   }
 
   function updateTeacher(dt) {
@@ -1446,17 +1565,8 @@
     }
   }
 
-  function moveKey(code, letter) {
-    return !!(keys[code] || keys[letter] || keys[letter.toUpperCase()]);
-  }
-
   function wantsSprint() {
-    return !!(
-      sprintHeld ||
-      keys.ShiftLeft ||
-      keys.ShiftRight ||
-      keys.Shift
-    );
+    return !!(sprintHeld || keyDown("ShiftLeft") || keyDown("ShiftRight"));
   }
 
   function syncStaminaUI() {
@@ -1485,18 +1595,9 @@
       return;
     }
 
-    let mx = 0;
-    let mz = 0;
-    if (moveKey("ArrowLeft", "a") || keys.KeyA) mx -= 1;
-    if (moveKey("ArrowRight", "d") || keys.KeyD) mx += 1;
-    if (moveKey("ArrowUp", "w") || keys.KeyW) mz -= 1;
-    if (moveKey("ArrowDown", "s") || keys.KeyS) mz += 1;
-    mx += stick.x;
-    mz += stick.y;
-
-    const moving = !!(mx || mz);
+    const wish = readMoveWish();
     const canSprint = !p.staminaLocked && p.stamina > 0.001;
-    p.sprinting = moving && wantsSprint() && canSprint;
+    p.sprinting = wish.moving && wantsSprint() && canSprint;
 
     if (p.sprinting) {
       p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN * dt);
@@ -1511,22 +1612,17 @@
     }
     syncStaminaUI();
 
-    if (moving) {
-      const forward = -mz;
-      const right = mx;
-      const sin = Math.sin(look.yaw);
-      const cos = Math.cos(look.yaw);
-      const dx = -forward * sin + right * cos;
-      const dy = -forward * cos - right * sin;
+    if (wish.moving) {
+      const { dx, dy } = wishToWorld(wish.fwd, wish.right, look.yaw);
       const spd = p.sprinting ? p.speed * SPRINT_MULT : p.speed;
       tryMove(p, dx, dy, dt, spd);
     }
 
     const exitDist = Math.hypot(p.x - (EXIT.x + 0.5), p.y - (EXIT.y + 0.5));
-    state.exitHintT += dt;
+    softHintT += dt;
 
     if (nearExit(p.x, p.y)) {
-      state.prompt = "AUSGANG — E / Interagieren";
+      state.prompt = "Ausgang — E / Interagieren";
       hintEl.textContent = state.prompt;
     } else {
       const L = nearestLocker(p.x, p.y);
@@ -1540,14 +1636,12 @@
         hintEl.textContent = state.prompt;
       } else {
         state.prompt = "";
-        // Periodic compass toward EXIT so the goal stays clear
-        if (state.exitHintT > 4.5 || exitDist < 12) {
-          const east = p.x < EXIT.x - 1;
-          const dir = east ? "→ Osten" : (p.y < EXIT.y - 1 ? "→ Südosten" : "→ Ausgang");
-          hintEl.textContent = exitDist < 8
-            ? `Ausgang nah ${dir}`
-            : `Ziel: Ausgang Ost-Nebeneingang ${dir}`;
-          if (state.exitHintT > 4.5) state.exitHintT = 0;
+        // Soft proximity hints only — no compass / cardinal directions
+        if (exitDist < 5.5) {
+          hintEl.textContent = exitDist < 3.2 ? "Zugluft… der Ausgang ist nah" : "Kühler hier…";
+        } else if (softHintT > 9) {
+          softHintT = 0;
+          hintEl.textContent = "Finde den Ausgang. Spinde: E";
         }
       }
     }
@@ -1583,8 +1677,6 @@
       tensionEl.textContent = "Ganz nah… still!";
     } else if (state.tension > 0.4) {
       tensionEl.textContent = "Schritte… raus raus…";
-    } else if (state.spindLoot > 0) {
-      tensionEl.textContent = "Hinweis: Ausgang Osten";
     } else {
       tensionEl.textContent = "";
     }
@@ -1642,8 +1734,7 @@
     const p = state.player;
     const t = state.teacher;
 
-    const moving =
-      moveKey("ArrowUp", "w") || keys.KeyW || stick.y < -0.2;
+    const moving = keyDown("KeyW") || keyDown("ArrowUp") || stick.y < -0.2;
     const bob = p.hidden || reduceMotion
       ? 0
       : Math.sin(breathT * (moving ? 9 : 2.2)) * 0.025;
@@ -1731,20 +1822,17 @@
     requestAnimationFrame(frame);
   }
 
-  // —— Input ——
+  // —— Input (rebuilt classic FPS) ——
   function onKeyDown(e) {
-    // Ignore auto-repeat so a stuck physical key after respawn doesn't re-latch forever
     if (e.repeat) return;
-    keys[e.code] = true;
-    keys[e.key] = true;
-    if (e.code === "KeyE" || e.key === "e" || e.key === "E" || e.key === " ") {
+    pressed.add(e.code);
+    if (e.code === "KeyE" || e.code === "Space") {
       e.preventDefault();
-      interact();
+      if (running) interact();
     }
   }
   function onKeyUp(e) {
-    keys[e.code] = false;
-    keys[e.key] = false;
+    pressed.delete(e.code);
   }
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
@@ -1756,10 +1844,8 @@
   document.addEventListener("pointerlockchange", () => {
     pointerLocked = document.pointerLockElement === canvas;
     if (pointerHint) pointerHint.hidden = !running || pointerLocked || ("ontouchstart" in window);
-    // Losing pointer lock mid-run often drops keyup — clear motion so we don't skate
-    if (!pointerLocked && running) {
-      // keep look; only clear keys/stick if focus left the page edge cases
-    }
+    // Unlock often drops keyup — wipe sticky movement keys, keep look
+    if (!pointerLocked) clearInputState();
   });
 
   document.addEventListener("mousemove", (e) => {
@@ -1884,6 +1970,7 @@
     stickId = null;
     stickKnob.style.transform = "translate(0,0)";
   }
+  endStickFn = endStick;
 
   stickWrap.addEventListener("pointerdown", (e) => {
     stickId = e.pointerId;
@@ -1918,84 +2005,91 @@
   window.__nachtschule = {
     start: resetGame,
     clearInput: clearInputState,
+    seed: () => level?.seed,
     placeTeacherInView() {
       if (!running) resetGame();
       const p = state.player;
       const t = state.teacher;
-      // Hauptflur: classroom doorway left, full sticker Lehrer centered ahead
-      p.x = 14.5;
-      p.y = 10.85;
-      look.yaw = -1.05;
+      p.x = SPAWN.x + (level.lookYaw < 0 ? 4 : -4);
+      p.y = level.midY;
+      look.yaw = level.lookYaw;
       look.pitch = 0.05;
-      t.x = 18.0;
-      t.y = 10.9;
+      t.x = p.x + (level.lookYaw < 0 ? 4 : -4);
+      t.y = p.y;
       t.mode = "chase";
       t.searchT = 8;
       t.lastSeen = { x: p.x, y: p.y };
-      t.facing = Math.PI;
+      t.facing = Math.atan2(p.y - t.y, p.x - t.x);
       t.bob = 0;
       p.stamina = 0.48;
       p.sprinting = false;
       p.staminaLocked = false;
       syncStaminaUI();
       showTeacherBubble(5000);
-      return { px: p.x, py: p.y, tx: t.x, ty: t.y, yaw: look.yaw };
+      return { px: p.x, py: p.y, tx: t.x, ty: t.y, yaw: look.yaw, seed: level.seed };
     },
-    /** Demo: look east down the wide Hauptflur (Spinde + depth). */
     poseLongHall() {
       if (!running) resetGame();
       const p = state.player;
       const t = state.teacher;
-      p.x = 8.5;
-      p.y = 10.7;
+      p.x = SPAWN.x + (level.lookYaw < 0 ? 5 : -5);
+      p.y = level.midY;
       p.hidden = false;
       p.locker = null;
-      look.yaw = -Math.PI / 2; // face +X (east along flur)
+      look.yaw = level.lookYaw;
       look.pitch = -0.05;
-      t.x = 34.0;
-      t.y = 10.7;
+      t.x = level.teacher.x;
+      t.y = level.teacher.y;
       t.mode = "patrol";
-      t.patrolIdx = 3;
-      t.facing = Math.PI;
+      t.patrolIdx = Math.min(2, PATROL.length - 1);
       p.stamina = 0.72;
       p.sprinting = false;
       p.staminaLocked = false;
       syncStaminaUI();
-      return { px: p.x, py: p.y, yaw: look.yaw };
+      return { px: p.x, py: p.y, yaw: look.yaw, seed: level.seed };
     },
-    /** Demo: face a south-wall Spind so doors clearly face the corridor. */
     poseSpinde() {
       if (!running) resetGame();
+      const L = LOCKERS[Math.floor(LOCKERS.length / 2)] || LOCKERS[0];
       const p = state.player;
-      const t = state.teacher;
-      p.x = 12.5;
-      p.y = 11.15;
+      if (!L) return null;
+      p.x = L.x + 0.5;
+      p.y = level.midY;
       p.hidden = false;
       p.locker = null;
-      look.yaw = Math.PI; // face +Z (south) toward Spinde doors
+      look.yaw = L.y <= level.hallY0 ? Math.PI : 0;
       look.pitch = -0.08;
-      t.x = 28.0;
-      t.y = 10.5;
-      t.mode = "patrol";
-      t.patrolIdx = 2;
+      state.teacher.x = level.teacher.x;
+      state.teacher.y = level.teacher.y;
+      state.teacher.mode = "patrol";
       p.stamina = 0.7;
       syncStaminaUI();
-      return { px: p.x, py: p.y, yaw: look.yaw };
+      return { px: p.x, py: p.y, yaw: look.yaw, locker: L };
     },
-    /** Demo: Turnhalle / Quergang view. */
     poseGym() {
       if (!running) resetGame();
       const p = state.player;
-      p.x = 16.0;
-      p.y = 23.2;
+      p.x = level.qx + level.qw / 2;
+      p.y = level.gymTop - 1.5;
       p.hidden = false;
-      look.yaw = Math.PI; // face +Y (south) into Turnhalle
+      look.yaw = Math.PI;
       look.pitch = -0.08;
-      state.teacher.x = 10.0;
-      state.teacher.y = 10.5;
+      state.teacher.x = level.teacher.x;
+      state.teacher.y = level.teacher.y;
       state.teacher.mode = "patrol";
       hideTeacherBubble();
       return { px: p.x, py: p.y, yaw: look.yaw };
+    },
+    poseNearExit() {
+      if (!running) resetGame();
+      const p = state.player;
+      p.x = EXIT.x + 0.5;
+      p.y = EXIT.y + 0.5;
+      look.yaw = level.lookYaw;
+      look.pitch = -0.05;
+      state.teacher.x = SPAWN.x;
+      state.teacher.y = SPAWN.y;
+      return { px: p.x, py: p.y, exit: { ...EXIT } };
     },
     setStamina(v) {
       state.player.stamina = Math.max(0, Math.min(1, v));
@@ -2006,12 +2100,13 @@
     snapshot() {
       return {
         running,
+        seed: level?.seed,
         player: { ...state.player },
         teacher: { ...state.teacher },
         look: { ...look },
-        keys: { ...keys },
+        pressed: [...pressed],
         stick: { ...stick },
-        map: { W, H },
+        map: { W, H, exit: { ...EXIT }, spawn: { ...SPAWN }, lockers: LOCKERS.length },
       };
     },
   };
