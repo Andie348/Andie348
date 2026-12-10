@@ -632,6 +632,9 @@
   const root = document.documentElement;
   let sprintHeld = false;
 
+  // Standard bubble / TTS spruch (kept alongside recorded MP3s)
+  const TEACHER_LINE = "raus raus raus ich muss nach abudabi";
+
   // Recorded Lehrer lines — play one at a time, volume by player distance
   const LEHRER_VOICE_URLS = [
     "audio/emanuel-raus.mp3",
@@ -639,9 +642,11 @@
     "audio/raus.mp3",
     "audio/ich-muss-raus.mp3",
   ];
-  const LEHRER_VOICE_NEAR = 1.5;   // full volume at/under this distance
-  const LEHRER_VOICE_FAR = 15;     // mute beyond chase hearing range
+  // Wider hear range: full loudness nearby, smooth fade out across the campus
+  const LEHRER_VOICE_NEAR = 2.5;   // full volume at/under this distance
+  const LEHRER_VOICE_FAR = 28;     // near-mute beyond this (was 15)
   const LEHRER_VOICE_MAX_GAIN = 0.92;
+  const LEHRER_SPRUCH_CHANCE = 0.45; // share of barks that use the classic TTS line
 
   // Classic FPS input — track KeyboardEvent.code only; wipe on blur/unlock/restart
   const pressed = new Set();
@@ -657,6 +662,7 @@
   let lehrerClipGain = null;
   let lehrerClipSource = null;
   let lehrerClipPlaying = false;
+  let lehrerSpeechPlaying = false;
   let lehrerLastClipIdx = -1;
   let running = false;
   let lastTs = 0;
@@ -2180,12 +2186,25 @@
     return Math.hypot(state.player.x - state.teacher.x, state.player.y - state.teacher.y);
   }
 
-  /** Smooth falloff 1 (near) → 0 (beyond chase hearing range). */
+  /** Smooth falloff 1 (near) → 0 (beyond hear range). Uses smoothstep for a gradual fade. */
   function lehrerProximityFactor(dist) {
     if (dist >= LEHRER_VOICE_FAR) return 0;
     if (dist <= LEHRER_VOICE_NEAR) return 1;
     const t = 1 - (dist - LEHRER_VOICE_NEAR) / (LEHRER_VOICE_FAR - LEHRER_VOICE_NEAR);
-    return t * t * (3 - 2 * t);
+    // smoothstep, then ease a bit more so mid-range stays audible
+    const s = t * t * (3 - 2 * t);
+    return Math.sqrt(s);
+  }
+
+  function lehrerLineBusy() {
+    return lehrerClipPlaying || lehrerSpeechPlaying;
+  }
+
+  function cancelLehrerSpeech() {
+    lehrerSpeechPlaying = false;
+    try {
+      window.speechSynthesis?.cancel();
+    } catch (_) { /* ignore */ }
   }
 
   function ensureLehrerClipGain() {
@@ -2246,6 +2265,7 @@
       lehrerClipGain.gain.cancelScheduledValues(audioCtx.currentTime);
       lehrerClipGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.04);
     }
+    cancelLehrerSpeech();
   }
 
   function nextLehrerBarkGap() {
@@ -2262,29 +2282,69 @@
     teacherBubbleVisibleUntil = performance.now() + (ms || 3200);
   }
 
-  function barkRaus() {
-    if (!running) return;
-    // Never interrupt a clip mid-playback
-    if (lehrerClipPlaying) return;
+  /** Classic TTS spruch + short harsh blurt (pre-#44 path), proximity volume at start. */
+  function playStandardLehrerSpruch(dist) {
+    const prox = lehrerProximityFactor(dist);
+    showTeacherBubble(3800);
+    lehrerSpeechPlaying = true;
 
-    // Bubble always (dims when muted); hold bark timer until clip ends / mute gap
-    teacherBarkT = 99;
-    showTeacherBubble(2800);
-
-    if (muted) {
-      teacherBarkT = nextLehrerBarkGap() + 1.2;
-      return;
+    // Harsh layered blurt under the spoken line
+    if (audioCtx) {
+      const t0 = audioCtx.currentTime;
+      const o = audioCtx.createOscillator();
+      const nGain = audioCtx.createGain();
+      const filt = audioCtx.createBiquadFilter();
+      o.type = "square";
+      o.frequency.setValueAtTime(175, t0);
+      o.frequency.exponentialRampToValueAtTime(72, t0 + 0.55);
+      filt.type = "bandpass";
+      filt.frequency.value = 640;
+      filt.Q.value = 2.8;
+      const blurtVol = Math.max(0.0001, prox * 0.065);
+      nGain.gain.setValueAtTime(0.0001, t0);
+      nGain.gain.exponentialRampToValueAtTime(blurtVol, t0 + 0.04);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+      o.connect(filt);
+      filt.connect(nGain);
+      nGain.connect(audioCtx.destination);
+      o.start(t0);
+      o.stop(t0 + 0.75);
     }
 
-    ensureAudio();
-    if (!audioCtx) {
-      teacherBarkT = nextLehrerBarkGap();
-      return;
-    }
+    let finished = false;
+    const finishSpeech = () => {
+      if (finished) return;
+      finished = true;
+      lehrerSpeechPlaying = false;
+      if (running) teacherBarkT = nextLehrerBarkGap();
+    };
+
+    try {
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(TEACHER_LINE);
+        u.lang = "de-DE";
+        u.rate = 0.95;
+        u.pitch = 0.35;
+        // TTS volume is set at start from distance (API has no continuous gain)
+        u.volume = Math.max(0.04, Math.min(1, prox * 0.95));
+        u.onend = finishSpeech;
+        u.onerror = finishSpeech;
+        window.speechSynthesis.speak(u);
+        // Fallback if onend never fires in some browsers
+        setTimeout(finishSpeech, 6500);
+        return;
+      }
+    } catch (_) { /* fall through */ }
+    // No TTS available — still count as a short bark beat
+    setTimeout(finishSpeech, 900);
+  }
+
+  function playLehrerMp3Clip() {
     ensureLehrerClipGain();
     preloadLehrerVoices().then((bufs) => {
-      if (!bufs || !bufs.length || !running || muted || lehrerClipPlaying) {
-        if (running) teacherBarkT = nextLehrerBarkGap();
+      if (!bufs || !bufs.length || !running || muted || lehrerLineBusy()) {
+        if (running && !lehrerLineBusy()) teacherBarkT = nextLehrerBarkGap();
         return;
       }
       let idx = Math.floor(Math.random() * bufs.length);
@@ -2315,6 +2375,30 @@
         if (running) teacherBarkT = nextLehrerBarkGap();
       }
     });
+  }
+
+  function barkRaus() {
+    if (!running) return;
+    // Never interrupt MP3 or TTS mid-playback
+    if (lehrerLineBusy()) return;
+
+    // Bubble always (dims when muted); hold bark timer until line ends / mute gap
+    teacherBarkT = 99;
+    showTeacherBubble(2800);
+
+    if (muted) {
+      teacherBarkT = nextLehrerBarkGap() + 1.2;
+      return;
+    }
+
+    ensureAudio();
+    const dist = teacherDistToPlayer();
+    // Mix classic spruch with recorded Raus clips so both stay present
+    if (Math.random() < LEHRER_SPRUCH_CHANCE || !audioCtx) {
+      playStandardLehrerSpruch(dist);
+      return;
+    }
+    playLehrerMp3Clip();
   }
 
   function beep(freq, dur, vol) {
@@ -2725,7 +2809,7 @@
     setLehrerClipVolumeFromDist(dist);
 
     teacherBarkT -= dt;
-    if (teacherBarkT <= 0 && !lehrerClipPlaying) {
+    if (teacherBarkT <= 0 && !lehrerLineBusy()) {
       barkRaus();
     }
 
@@ -3001,8 +3085,11 @@
     if (muted) {
       if (ambienceNode && audioCtx) ambienceNode.gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
       setTeacherVoiceLevel(0.0001);
-      // Silence clips via gain — do not stop mid-clip so unmute can resume level
+      // Silence MP3s via gain — do not stop mid-clip so unmute can resume level
       setLehrerClipVolumeFromDist(teacherDistToPlayer());
+      // TTS has no live gain — cancel so mute is immediate
+      cancelLehrerSpeech();
+      if (running && !lehrerClipPlaying) teacherBarkT = nextLehrerBarkGap();
     } else {
       ensureAudio();
       if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
