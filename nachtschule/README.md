@@ -8,7 +8,7 @@ Dichte Fog, flackernde/tote Neonröhren, Mondlicht durch Fenster, Notlicht-Rot, 
 
 ## Karte
 
-Pro Start / Neustart erzeugt `generateSchool()` eine große verzweigte Mehrflügel-Flurschule: **drei parallele Flure** (Nord / Haupt / Süd), viele Quergänge + Stichäste, West- und Ostflügel, Klassen, WC, Turnhalle, Spinde. Typologie und CC0-Referenz: [`docs/floorplan.md`](docs/floorplan.md).
+Pro Solo-**Spiel starten** / **Nochmal** würfelt `resetGame()` einen **neuen Seed** (nie den letzten) und `generateSchool()` baut daraus eine große verzweigte Mehrflügel-Flurschule: **drei parallele Flure** (Nord / Haupt / Süd), viele Quergänge + Stichäste, West- und Ostflügel, Klassen, WC, Turnhalle, Spinde. Im Mehrspieler teilt der Host **einen** Seed pro Runde; Gäste behalten denselben. Typologie und CC0-Referenz: [`docs/floorplan.md`](docs/floorplan.md).
 
 ## Spielen
 

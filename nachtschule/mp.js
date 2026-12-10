@@ -885,7 +885,16 @@
       return;
     }
     const roster = rosterList();
-    const s = (Math.random() * 0xffffffff) | 0;
+    // Fresh shared round seed each host "Spiel starten" (guests receive this; never reuse last)
+    let s = 0;
+    try {
+      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+        const buf = new Uint32Array(1);
+        crypto.getRandomValues(buf);
+        s = buf[0] >>> 0;
+      }
+    } catch (_) { /* fall through */ }
+    if (!s) s = ((Math.random() * 0xffffffff) ^ (Date.now() | 0)) >>> 0;
     netSend({ k: "go", s, roster });
     relayClose();
     mpStart(s, roster);
