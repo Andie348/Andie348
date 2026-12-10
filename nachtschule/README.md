@@ -1,6 +1,6 @@
 # Nachtschule
 
-Browser-Horrorspiel: alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer und finde den Ausgang.
+Browser-Horror in der Egoperspektive: alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer und finde den Ausgang.
 
 ## Spielen
 
@@ -15,10 +15,11 @@ Dann `http://127.0.0.1:8765` öffnen.
 ### Steuerung
 
 - **Bewegen:** WASD / Pfeiltasten / Touch-Stick
+- **Umschauen:** Maus (Pointer Lock) / auf dem Bildschirm wischen (Touch)
 - **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind oder Ausgang)
 - Im Spind stillhalten, bis der Lehrer vorbei ist
 - ♪ = Stumm
 
 ## Technik
 
-Statisches HTML/CSS/Canvas-JS, kein Backend.
+Statisches HTML/CSS/JS mit **Three.js** (CDN). Kein Backend, kein Build-Schritt. Geeignet für Static Hosting unter `nachtschule/`.
