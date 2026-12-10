@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="gauges-space-v29">
+<meta name="himmels-build" content="gauges-space-v30">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -2122,10 +2122,10 @@ function drawHud(){
   const touchUI=isTouch, shortUI=touchUI&&h<480;
   const gMin=touchUI?(shortUI?196:238):w*.14, gMax=touchUI?(shortUI?w-228:w-268):w*.86;
   const gSpan=Math.max(220,gMax-gMin);
-  let gaugeR=touchUI?(shortUI?42:52):58;
-  let gGap=(gaugeR+8)*2+(touchUI?16:14);
-  /* Passt der Cluster nicht in die freie Mitte: erst Lücke halten, dann Scheiben verkleinern */
-  while(3*gGap>gSpan&&gaugeR>34){gaugeR-=1;gGap=(gaugeR+8)*2+(touchUI?14:12);}
+  let gaugeR=touchUI?(shortUI?40:50):56;
+  /* ATT ist 2 px größer – Abstand mindestens Summe der Radien inkl. Rand + Luft */
+  let gGap=(gaugeR+8)+(gaugeR+10)+(touchUI?22:18);
+  while(3*gGap>gSpan&&gaugeR>32){gaugeR-=1;gGap=(gaugeR+8)+(gaugeR+10)+(touchUI?20:16);}
   gGap=Math.min(gGap,gSpan/3);
   const clusterY=h-(touchUI?(shortUI?gaugeR+8:gaugeR+12):72);
   const gx0=w/2-1.5*gGap, gx1=w/2-0.5*gGap, gx2=w/2+0.5*gGap, gx3=w/2+1.5*gGap;
