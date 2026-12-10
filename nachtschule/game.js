@@ -8,6 +8,12 @@
   const BASE_FOV = 68;
   const LOOK_SENS = 0.0022;
   const TOUCH_LOOK = 0.0034;
+  // Interactive Spinde — taller/wider/deeper so they read as real lockers in the hall
+  const LOCKER_W = 1.12;
+  const LOCKER_H = 2.55;
+  const LOCKER_D = 0.55;
+  // Nudge toward wall so the deep body sits flush; doors stay on the corridor face
+  const LOCKER_WALL_NUDGE = 0.28;
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -1124,6 +1130,8 @@
   const deadFixtures = [];
   const emergencyLights = [];
   const moonPoolLights = [];
+  /** QA log of wall-mounted deco (boards/clocks/extinguishers/signs/deco-Spinde). */
+  const wallDecorLog = [];
   let teacherMesh = null;
   let teacherMat = null;
   let teacherBubbleVisibleUntil = 0;
@@ -1219,7 +1227,8 @@
 
   function nearestLocker(px, py) {
     let best = null;
-    let bestD = 1.15;
+    // Slightly larger grab radius so deeper/wider Spinde stay easy to enter
+    let bestD = 1.35;
     for (const L of LOCKERS) {
       const cx = L.x + 0.5;
       const cy = L.y + 0.5;
@@ -1446,24 +1455,38 @@
     const c = tileCenter(tx, ty);
     const face = lockerFacing(tx, ty);
     // Sit flush on the wall face; doors stay on the corridor side
-    const nudge = 0.36;
-    g.position.set(c.x + face.bx * nudge, 0, c.z + face.by * nudge);
+    g.position.set(c.x + face.bx * LOCKER_WALL_NUDGE, 0, c.z + face.by * LOCKER_WALL_NUDGE);
     g.rotation.y = face.rot;
     // Body + doors share floor contact (bottom slightly into floor plane)
-    addBox(g, mats.locker, 0.92, 2.28, 0.3, 0, 1.12, -0.04);
-    const door = addBox(g, mats.lockerDoor, 0.28, 2.16, 0.05, -0.28, 1.06, 0.13);
-    addBox(g, mats.lockerDoor, 0.28, 2.16, 0.05, 0, 1.06, 0.13);
-    addBox(g, mats.lockerDoor, 0.28, 2.16, 0.05, 0.28, 1.06, 0.13);
-    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, -0.18, 1.1, 0.19);
-    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, 1.1, 0.19);
-    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.38, 1.1, 0.19);
-    for (let col = -1; col <= 1; col++) {
+    const bodyY = LOCKER_H * 0.5 - 0.02;
+    const bodyZ = -0.05;
+    const doorZ = bodyZ + LOCKER_D * 0.5 + 0.03;
+    const handleZ = doorZ + 0.05;
+    const doorW = LOCKER_W / 3 - 0.04;
+    const doorH = LOCKER_H - 0.16;
+    const col = LOCKER_W / 3;
+    addBox(g, mats.locker, LOCKER_W, LOCKER_H, LOCKER_D, 0, bodyY, bodyZ);
+    const door = addBox(g, mats.lockerDoor, doorW, doorH, 0.05, -col, bodyY - 0.02, doorZ);
+    addBox(g, mats.lockerDoor, doorW, doorH, 0.05, 0, bodyY - 0.02, doorZ);
+    addBox(g, mats.lockerDoor, doorW, doorH, 0.05, col, bodyY - 0.02, doorZ);
+    addBox(g, mats.lockerHandle, 0.03, 0.12, 0.05, -col + 0.1, bodyY, handleZ);
+    addBox(g, mats.lockerHandle, 0.03, 0.12, 0.05, 0.1, bodyY, handleZ);
+    addBox(g, mats.lockerHandle, 0.03, 0.12, 0.05, col + 0.1, bodyY, handleZ);
+    for (let cIdx = -1; cIdx <= 1; cIdx++) {
       for (let i = 0; i < 3; i++) {
-        addBox(g, mats.wallTrim, 0.2, 0.025, 0.03, col * 0.28, 1.85 - i * 0.07, 0.16);
+        addBox(g, mats.wallTrim, 0.24, 0.025, 0.03, cIdx * col, LOCKER_H - 0.35 - i * 0.08, doorZ + 0.02);
       }
     }
-    addBox(g, mats.propMetal, 0.16, 0.08, 0.02, 0, 1.95, 0.17);
-    g.userData = { door, baseX: g.position.x, baseZ: g.position.z, tx, ty, face };
+    addBox(g, mats.propMetal, 0.18, 0.09, 0.02, 0, LOCKER_H - 0.22, doorZ + 0.03);
+    g.userData = {
+      door,
+      baseX: g.position.x,
+      baseZ: g.position.z,
+      tx,
+      ty,
+      face,
+      size: { w: LOCKER_W, h: LOCKER_H, d: LOCKER_D },
+    };
     return g;
   }
 
@@ -1517,6 +1540,16 @@
     if (side === "N" && MAP[ty - 1]?.[tx] === 0) return { x: cx, z: cz - inset, rotY: 0 };
     if (side === "S" && MAP[ty + 1]?.[tx] === 0) return { x: cx, z: cz + inset, rotY: Math.PI };
     return null;
+  }
+
+  /** Place wall deco only when a solid wall backs the tile; skip freestanding mid-hall spots. */
+  function placeFlushWallDecor(kind, tx, ty, side, inset, placeFn) {
+    if (MAP[ty]?.[tx] === 0 || MAP[ty]?.[tx] == null) return false;
+    const m = wallMountSide(tx, ty, side, inset);
+    if (!m) return false;
+    placeFn(m);
+    wallDecorLog.push({ kind, tx, ty, side, x: m.x, z: m.z, rotY: m.rotY });
+    return true;
   }
 
   function addTrashCan(parent, x, z) {
@@ -1841,6 +1874,7 @@
     exitPortalMats.length = 0;
     hallwayLights.length = 0;
     deadFixtures.length = 0;
+    wallDecorLog.length = 0;
     emergencyLights.length = 0;
     moonPoolLights.length = 0;
     exitLight = null;
@@ -2022,7 +2056,7 @@
       if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX);
     }
 
-    // Sparse props along every E–W Flur — wall mounts flush, floor props grounded
+    // Sparse props along every E–W Flur — wall mounts ONLY flush to solid walls
     const midY = level.midY;
     const hallList = level.halls?.length
       ? level.halls
@@ -2031,60 +2065,70 @@
     for (const h of hallList) {
       const hallNorth = h.y0;
       const hallSouth = h.y1;
-      const nFace = hallNorth + 0.02;
-      const sFace = hallSouth + 0.98;
       for (let bi = 0; bi < boardXs.length; bi++) {
         const bx = boardXs[bi];
         const onNorth = bi % 2 === 0;
-        const bz = onNorth ? nFace + 0.04 : sFace - 0.04;
-        const rot = onNorth ? 0 : Math.PI;
         const tx = Math.floor(bx);
         const ty = onNorth ? hallNorth : hallSouth;
-        if (MAP[ty]?.[tx] === 0) continue;
-        addNoticeBoard(worldRoot, bx, 1.7, bz, rot);
+        const side = onNorth ? "N" : "S";
+        placeFlushWallDecor("notice-board", tx, ty, side, 0.48, (m) => {
+          addNoticeBoard(worldRoot, m.x, 1.7, m.z, m.rotY);
+        });
       }
-      // Fire extinguishers + clocks per hall
-      const fx = W * (0.25 + (h.mid % 7) * 0.03);
-      if (MAP[hallNorth]?.[Math.floor(fx)] !== 0) addFireExt(worldRoot, fx, nFace + 0.06, 0);
-      if (MAP[hallSouth]?.[Math.floor(W * 0.6)] !== 0) {
-        addFireExt(worldRoot, W * 0.6, sFace - 0.06, Math.PI);
-      }
-      if (MAP[hallNorth]?.[Math.floor(W * 0.3)] !== 0) {
-        addClock(worldRoot, W * 0.3, 2.55, nFace + 0.04, 0);
-      }
-      if (MAP[hallSouth]?.[Math.floor(W * 0.65)] !== 0) {
-        addClock(worldRoot, W * 0.65, 2.55, sFace - 0.04, Math.PI);
-      }
+      // Fire extinguishers + clocks per hall — skip openings / mid-hall crossings
+      const fx = Math.floor(W * (0.25 + (h.mid % 7) * 0.03));
+      placeFlushWallDecor("fire-ext", fx, hallNorth, "N", 0.46, (m) => {
+        addFireExt(worldRoot, m.x, m.z, m.rotY);
+      });
+      placeFlushWallDecor("fire-ext", Math.floor(W * 0.6), hallSouth, "S", 0.46, (m) => {
+        addFireExt(worldRoot, m.x, m.z, m.rotY);
+      });
+      placeFlushWallDecor("clock", Math.floor(W * 0.3), hallNorth, "N", 0.48, (m) => {
+        addClock(worldRoot, m.x, 2.55, m.z, m.rotY);
+      });
+      placeFlushWallDecor("clock", Math.floor(W * 0.65), hallSouth, "S", 0.48, (m) => {
+        addClock(worldRoot, m.x, 2.55, m.z, m.rotY);
+      });
       // Radiators along corridor walls
       for (let x = 7; x < W - 7; x += 8) {
-        if (MAP[hallNorth]?.[x] !== 0 && MAP[hallNorth - 1]?.[x] === 0) {
-          addRadiator(worldRoot, x + 0.5, nFace + 0.06, 0);
-        }
-        if (MAP[hallSouth]?.[x + 2] !== 0 && MAP[hallSouth + 1]?.[x + 2] === 0) {
-          addRadiator(worldRoot, x + 2.5, sFace - 0.06, Math.PI);
-        }
+        placeFlushWallDecor("radiator", x, hallNorth, "N", 0.46, (m) => {
+          addRadiator(worldRoot, m.x, m.z, m.rotY);
+        });
+        placeFlushWallDecor("radiator", x + 2, hallSouth, "S", 0.46, (m) => {
+          addRadiator(worldRoot, m.x, m.z, m.rotY);
+        });
       }
-      // Decorative wall Spinde
+      // Decorative wall Spinde — same wall-only rule as interactive Spinde
       for (let x = 8; x < W - 8; x += 10) {
-        const placements = [
-          [nFace + 0.08, 0, hallNorth, hallNorth - 1],
-          [sFace - 0.08, Math.PI, hallSouth, hallSouth + 1],
+        const decoSides = [
+          [hallNorth, "N"],
+          [hallSouth, "S"],
         ];
-        for (const [lz, rot, walkRow, wallRow] of placements) {
-          if (MAP[walkRow]?.[x] === 0) continue;
-          if (MAP[wallRow]?.[x] !== 0) continue;
-          const g = new THREE.Group();
-          g.position.set(x + 0.5, 0, lz);
-          g.rotation.y = rot;
-          addBox(g, mats.locker, 0.95, 2.24, 0.18, 0, 1.1, 0.02);
-          addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, -0.3, 1.03, 0.12);
-          addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0, 1.03, 0.12);
-          addBox(g, mats.lockerDoor, 0.28, 2.1, 0.04, 0.3, 1.03, 0.12);
-          addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.16);
-          addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.16);
-          addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.16);
-          worldRoot.add(g);
-          if (x % 20 === 8) addShoePile(worldRoot, x + 0.7, walkRow + 0.55);
+        for (const [walkRow, side] of decoSides) {
+          // Don't stack deco bodies on interactive Spind / EXIT tiles
+          const t = MAP[walkRow]?.[x];
+          if (t === 2 || t === 3) continue;
+          placeFlushWallDecor("deco-spind", x, walkRow, side, LOCKER_WALL_NUDGE, (m) => {
+            const g = new THREE.Group();
+            g.position.set(m.x, 0, m.z);
+            g.rotation.y = m.rotY;
+            const bodyY = LOCKER_H * 0.5 - 0.02;
+            const bodyZ = -0.05;
+            const doorZ = bodyZ + LOCKER_D * 0.5 + 0.03;
+            const handleZ = doorZ + 0.05;
+            const doorW = LOCKER_W / 3 - 0.04;
+            const doorH = LOCKER_H - 0.16;
+            const col = LOCKER_W / 3;
+            addBox(g, mats.locker, LOCKER_W, LOCKER_H, LOCKER_D, 0, bodyY, bodyZ);
+            addBox(g, mats.lockerDoor, doorW, doorH, 0.05, -col, bodyY - 0.02, doorZ);
+            addBox(g, mats.lockerDoor, doorW, doorH, 0.05, 0, bodyY - 0.02, doorZ);
+            addBox(g, mats.lockerDoor, doorW, doorH, 0.05, col, bodyY - 0.02, doorZ);
+            addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, -col + 0.1, bodyY, handleZ);
+            addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, bodyY, handleZ);
+            addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, col + 0.1, bodyY, handleZ);
+            worldRoot.add(g);
+            if (x % 20 === 8) addShoePile(worldRoot, m.x + 0.35, walkRow + 0.55);
+          });
         }
       }
       // Overhead pipes per hall
@@ -2098,14 +2142,14 @@
       if (!solidAt(W * 0.4, h.mid + 0.9)) addTrashCan(worldRoot, W * 0.4, h.mid + 0.95);
       if (!solidAt(W * 0.33, h.mid + 0.4)) addWetFloor(worldRoot, W * 0.33, h.mid + 0.4);
     }
-    // Cross-corridor notices on Quergänge
+    // Cross-corridor notices on Quergänge — west wall only when solid
     for (const c of level.crosses || [{ x: level.qx, w: level.qw, y0: level.hallY0, y1: level.gymTop }]) {
       const qz = (c.y0 + c.y1) / 2;
       const qtx = Math.floor(c.x + 0.5);
       const qty = Math.floor(qz);
-      if (MAP[qty]?.[qtx] !== 0 && MAP[qty]?.[qtx - 1] === 0) {
-        addNoticeBoard(worldRoot, c.x + 0.02, 1.7, qz, Math.PI / 2);
-      }
+      placeFlushWallDecor("notice-board", qtx, qty, "W", 0.48, (m) => {
+        addNoticeBoard(worldRoot, m.x, 1.7, m.z, m.rotY);
+      });
       for (let z = c.y0 + 2; z < c.y1; z += 4) {
         if (solidAt(c.x + c.w / 2, z)) continue;
         addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, c.x + c.w / 2, WALL_H - 0.1, z);
@@ -2115,25 +2159,42 @@
     if (!solidAt(SPAWN.x, SPAWN.y - 1.2)) addTrashCan(worldRoot, SPAWN.x - 0.8, SPAWN.y - 1.1);
     if (!solidAt(level.qx + 1, level.gymTop - 1)) addTrashCan(worldRoot, level.qx + 1.2, level.gymTop - 1.2);
     {
-      const fx1 = Math.min(W - 4, SPAWN.x + 4);
-      const nFace = level.hallY0 + 0.02;
-      if (MAP[level.hallY0]?.[Math.floor(fx1)] !== 0) addFireExt(worldRoot, fx1, nFace + 0.06, 0);
+      const fx1 = Math.min(W - 4, Math.floor(SPAWN.x + 4));
+      placeFlushWallDecor("fire-ext", fx1, level.hallY0, "N", 0.46, (m) => {
+        addFireExt(worldRoot, m.x, m.z, m.rotY);
+      });
     }
     if (!solidAt(level.qx + 1, (level.hallY1 + level.gymTop) / 2)) {
       addWetFloor(worldRoot, level.qx + 1, (level.hallY1 + level.gymTop) / 2);
     }
     {
-      const ex = SPAWN.x + (level.lookYaw < 0 ? 2 : -2);
-      const ey = midY;
-      const em = wallMount(Math.floor(ex), Math.floor(ey), 0.48);
-      if (em) addEmergencyExitSign(worldRoot, em.x, 2.5, em.z, em.rotY);
-      else addEmergencyExitSign(worldRoot, ex, 2.5, level.hallY0 + 0.02, 0);
+      const ex = Math.floor(SPAWN.x + (level.lookYaw < 0 ? 2 : -2));
+      const ey = Math.floor(midY);
+      placeFlushWallDecor("exit-sign", ex, ey, "N", 0.48, (m) => {
+        addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+      }) ||
+        placeFlushWallDecor("exit-sign", ex, ey, "S", 0.48, (m) => {
+          addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+        }) ||
+        placeFlushWallDecor("exit-sign", ex, ey, "W", 0.48, (m) => {
+          addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+        }) ||
+        placeFlushWallDecor("exit-sign", ex, ey, "E", 0.48, (m) => {
+          addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+        });
     }
     {
-      const gx = level.qx + level.qw / 2;
-      const gy = level.gymTop - 1;
-      const gm = wallMount(Math.floor(gx), Math.floor(gy), 0.48);
-      if (gm) addEmergencyExitSign(worldRoot, gm.x, 2.5, gm.z, gm.rotY);
+      const gx = Math.floor(level.qx + level.qw / 2);
+      const gy = Math.floor(level.gymTop - 1);
+      placeFlushWallDecor("exit-sign", gx, gy, "N", 0.48, (m) => {
+        addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+      }) ||
+        placeFlushWallDecor("exit-sign", gx, gy, "W", 0.48, (m) => {
+          addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+        }) ||
+        placeFlushWallDecor("exit-sign", gx, gy, "E", 0.48, (m) => {
+          addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
+        });
     }
     for (let z = level.hallY1 + 2; z < level.gymTop; z += 3) {
       if (solidAt(level.qx + level.qw / 2, z)) continue;
@@ -2830,10 +2891,11 @@
     }
   }
 
-  function resetGame() {
+  function resetGame(seedOpt) {
     clearInputState();
-    // New random school every start / restart
-    applyLevel(generateSchool(newSeed()));
+    // New random school every start / restart (optional fixed seed for QA)
+    const seed = seedOpt == null ? newSeed() : (seedOpt >>> 0);
+    applyLevel(generateSchool(seed));
     buildWorld();
     resize();
 
@@ -3459,11 +3521,57 @@
 
   document.getElementById("startBtn").focus();
 
+  function sideHasWall(tx, ty, side) {
+    if (side === "N") return MAP[ty - 1]?.[tx] === 0;
+    if (side === "S") return MAP[ty + 1]?.[tx] === 0;
+    if (side === "W") return MAP[ty]?.[tx - 1] === 0;
+    if (side === "E") return MAP[ty]?.[tx + 1] === 0;
+    return false;
+  }
+
   // Demo / QA helpers (no gameplay effect unless called)
   window.__nachtschule = {
     start: resetGame,
     clearInput: clearInputState,
     seed: () => level?.seed,
+    lockerSize: () => ({ w: LOCKER_W, h: LOCKER_H, d: LOCKER_D, nudge: LOCKER_WALL_NUDGE }),
+    /** QA: every logged wall deco must still have a solid wall on its mount side. */
+    wallDecorAudit() {
+      if (!worldBuilt) resetGame();
+      const freestanding = [];
+      for (const p of wallDecorLog) {
+        if (!sideHasWall(p.tx, p.ty, p.side)) freestanding.push(p);
+      }
+      const byKind = {};
+      for (const p of wallDecorLog) byKind[p.kind] = (byKind[p.kind] || 0) + 1;
+      return {
+        seed: level.seed,
+        placed: wallDecorLog.length,
+        freestanding: freestanding.length,
+        samples: freestanding.slice(0, 12),
+        byKind,
+      };
+    },
+    /** QA: interactive Spinde must have an orthogonal solid wall neighbor. */
+    spindWallAudit() {
+      if (!worldBuilt) resetGame();
+      const freestanding = [];
+      for (const L of LOCKERS) {
+        const hasWall =
+          MAP[L.y - 1]?.[L.x] === 0 ||
+          MAP[L.y + 1]?.[L.x] === 0 ||
+          MAP[L.y]?.[L.x - 1] === 0 ||
+          MAP[L.y]?.[L.x + 1] === 0;
+        if (!hasWall) freestanding.push(L);
+      }
+      return {
+        seed: level.seed,
+        lockers: LOCKERS.length,
+        freestanding: freestanding.length,
+        samples: freestanding.slice(0, 12),
+        size: { w: LOCKER_W, h: LOCKER_H, d: LOCKER_D },
+      };
+    },
     placeTeacherInView() {
       if (!running) resetGame();
       const p = state.player;
