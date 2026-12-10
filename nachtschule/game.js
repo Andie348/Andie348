@@ -655,6 +655,10 @@
   const LEHRER_VOICE_MAX_GAIN = 0.92;
   const LEHRER_SPRUCH_CHANCE = 0.45; // share of barks that use the classic TTS line
 
+  // Death scream — own bus, high gain; never routed through Lehrer clip gain
+  const DEATH_SCREAM_URL = "audio/death-scream.mp3";
+  const DEATH_SCREAM_GAIN = 1.45;
+
   // Classic FPS input — track KeyboardEvent.code only; wipe on blur/unlock/restart
   const pressed = new Set();
   const stick = { x: 0, y: 0, active: false };
@@ -671,6 +675,10 @@
   let lehrerClipPlaying = false;
   let lehrerSpeechPlaying = false;
   let lehrerLastClipIdx = -1;
+  let deathScreamBuffer = null;
+  let deathScreamLoadPromise = null;
+  let deathScreamGain = null;
+  let deathScreamSource = null;
   let running = false;
   let lastTs = 0;
   let flickerT = 0;
@@ -2252,7 +2260,9 @@
     }
     ensureTeacherVoice();
     ensureLehrerClipGain();
+    ensureDeathScreamGain();
     preloadLehrerVoices();
+    preloadDeathScream();
   }
 
   function ensureTeacherVoice() {
@@ -2421,6 +2431,96 @@
       lehrerClipGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.04);
     }
     cancelLehrerSpeech();
+  }
+
+  function ensureDeathScreamGain() {
+    if (!audioCtx) return null;
+    if (!deathScreamGain) {
+      deathScreamGain = audioCtx.createGain();
+      deathScreamGain.gain.value = 0.0001;
+      deathScreamGain.connect(audioCtx.destination);
+    }
+    return deathScreamGain;
+  }
+
+  function preloadDeathScream() {
+    if (!audioCtx) return Promise.resolve(null);
+    if (deathScreamBuffer) return Promise.resolve(deathScreamBuffer);
+    if (deathScreamLoadPromise) return deathScreamLoadPromise;
+    deathScreamLoadPromise = fetch(DEATH_SCREAM_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`Death scream HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((ab) => audioCtx.decodeAudioData(ab.slice(0)))
+      .then((buf) => {
+        deathScreamBuffer = buf;
+        return buf;
+      })
+      .catch((err) => {
+        console.warn("Death scream failed to load", err);
+        deathScreamLoadPromise = null;
+        return null;
+      });
+    return deathScreamLoadPromise;
+  }
+
+  function stopDeathScream() {
+    if (deathScreamSource) {
+      try {
+        deathScreamSource.onended = null;
+        deathScreamSource.stop();
+      } catch (_) { /* already stopped */ }
+      deathScreamSource = null;
+    }
+    if (deathScreamGain && audioCtx) {
+      deathScreamGain.gain.cancelScheduledValues(audioCtx.currentTime);
+      deathScreamGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.04);
+    }
+  }
+
+  /** Loud player scream on Lehrer catch — separate bus from Lehrer MP3/TTS. */
+  function playDeathScream() {
+    if (muted) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    if (audioCtx.state === "suspended") {
+      try {
+        audioCtx.resume();
+      } catch (_) { /* ignore */ }
+    }
+    ensureDeathScreamGain();
+    stopDeathScream();
+
+    const startLoud = (buf) => {
+      if (!buf || muted || !deathScreamGain) return;
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(deathScreamGain);
+      deathScreamSource = src;
+      const t0 = audioCtx.currentTime;
+      deathScreamGain.gain.cancelScheduledValues(t0);
+      deathScreamGain.gain.setValueAtTime(0.0001, t0);
+      deathScreamGain.gain.exponentialRampToValueAtTime(DEATH_SCREAM_GAIN, t0 + 0.02);
+      deathScreamGain.gain.setValueAtTime(DEATH_SCREAM_GAIN, t0 + Math.max(0.05, buf.duration - 0.22));
+      deathScreamGain.gain.exponentialRampToValueAtTime(0.0001, t0 + buf.duration + 0.02);
+      src.onended = () => {
+        if (deathScreamSource === src) deathScreamSource = null;
+      };
+      try {
+        src.start(0);
+      } catch (_) {
+        deathScreamSource = null;
+      }
+    };
+
+    if (deathScreamBuffer) {
+      startLoud(deathScreamBuffer);
+      return;
+    }
+    preloadDeathScream().then((buf) => {
+      if (buf) startLoud(buf);
+    });
   }
 
   function nextLehrerBarkGap() {
@@ -2682,10 +2782,11 @@
     running = false;
     clearInputState();
     exitPointerLock();
+    // Duck continuous growl / end-state stop of Lehrer lines (mid-chase still never cut)
     setTeacherVoiceLevel(0.0001);
     stopLehrerClip();
     hideTeacherBubble();
-    beep(70, 0.45, 0.08);
+    playDeathScream();
     playScreen.hidden = true;
     loseScreen.hidden = false;
     loseScreen.querySelector(".btn").focus();
@@ -2759,6 +2860,7 @@
     state.safeStreak = 0;
     softHintT = 0;
     stopLehrerClip();
+    stopDeathScream();
     teacherBarkT = 0.55;
     teacherBubbleVisibleUntil = 0;
     if (teacherBubble) {
@@ -3261,6 +3363,7 @@
       setLehrerClipVolumeFromDist(teacherDistToPlayer());
       // TTS has no live gain — cancel so mute is immediate
       cancelLehrerSpeech();
+      stopDeathScream();
       if (running && !lehrerClipPlaying) teacherBarkT = nextLehrerBarkGap();
     } else {
       ensureAudio();
