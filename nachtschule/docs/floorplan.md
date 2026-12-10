@@ -18,7 +18,7 @@ Thumbnail of the CC0 sheet is stored as `../floorplan-source-thumb.jpg` (museum-
 | Historic element | In-game |
 | --- | --- |
 | Vorhalle / entrance | Spawn vestibule (west **or** east end of Hauptflur) |
-| Parallel Mittelkorridore (~3–4 m) | Three E–W halls: Nordflügel, Hauptflur, Südflügel with Spinde |
+| Parallel Mittelkorridore (~3–4 m) | Three E–W halls: Nordflügel, Hauptflur, Südflügel with Spinde **only flush to walls** (never freestanding) |
 | Quergänge | 2–3 N–S cross halls linking all three Flure |
 | Ostflügel | Short N–S wing hall with extra Klassen |
 | Klassenzimmer | Sealed classrooms off every hall (both sides where space allows) |

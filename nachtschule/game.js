@@ -264,36 +264,57 @@
         }
       }
 
-      // Spinde along every E–W hall + Quergänge + Ostflügel
+      // Spinde ONLY against solid walls — never freestanding in open hall space.
+      // placeLockerAgainst requires the named neighbor to be wall (tile 0).
       const lockers = [];
-      const placeLocker = (xx, yy) => {
-        if (map[yy]?.[xx] !== 1) return;
+      const placeLockerAgainst = (xx, yy, wallDx, wallDy) => {
+        if (map[yy]?.[xx] !== 1) return false;
+        if (map[yy + wallDy]?.[xx + wallDx] !== 0) return false;
+        // Refuse island / intersection tiles: need a wall behind, open walk space in front
+        const front = map[yy - wallDy]?.[xx - wallDx];
+        if (front === 0 || front == null) return false;
         map[yy][xx] = 2;
         lockers.push({ x: xx, y: yy });
+        return true;
       };
       for (const h of halls) {
-        for (let y = h.y0; y <= h.y1; y++) {
-          for (let xx = 3; xx < W - 3; xx++) {
-            if (map[y][xx] !== 1) continue;
-            const againstN = y === h.y0 && map[y - 1][xx] === 0;
-            const againstS = y === h.y1 && map[y + 1][xx] === 0;
-            if ((againstN || againstS) && xx % 4 === 0) placeLocker(xx, y);
-          }
+        for (let xx = 3; xx < W - 3; xx++) {
+          if (xx % 4 !== 0) continue;
+          // North / south hall edges only — flush to the wall strip
+          placeLockerAgainst(xx, h.y0, 0, -1);
+          placeLockerAgainst(xx, h.y1, 0, 1);
         }
       }
       for (const cx of crossXs) {
         for (let y = hallN1 + 2; y < hallS0; y += 3) {
-          placeLocker(cx, y);
-          placeLocker(cx + qw - 1, y);
+          // Skip E–W hall bands (open intersections) — wall check also rejects these
+          if (halls.some((h) => y >= h.y0 && y <= h.y1)) continue;
+          placeLockerAgainst(cx, y, -1, 0);
+          placeLockerAgainst(cx + qw - 1, y, 1, 0);
         }
       }
       for (let y = hallS1 + 2; y < gymTop; y += 3) {
-        placeLocker(qx, y);
-        placeLocker(qx + qw - 1, y);
+        placeLockerAgainst(qx, y, -1, 0);
+        placeLockerAgainst(qx + qw - 1, y, 1, 0);
       }
-      for (let y = hallM0 + 2; y < hallS1; y += 4) {
-        placeLocker(wingX0, y);
-        placeLocker(wingX1, y);
+      for (let y = hallN0 + 1; y < hallS1; y += 4) {
+        // Ostflügel edges: only where a real wall flanks the wing (not hall crossings)
+        if (halls.some((h) => y >= h.y0 && y <= h.y1)) continue;
+        placeLockerAgainst(wingX0, y, -1, 0);
+        placeLockerAgainst(wingX1, y, 1, 0);
+      }
+      // Final sweep: cull any Spind that lost its wall (belt-and-suspenders)
+      for (let i = lockers.length - 1; i >= 0; i--) {
+        const { x: lx, y: ly } = lockers[i];
+        const hasWall =
+          map[ly - 1]?.[lx] === 0 ||
+          map[ly + 1]?.[lx] === 0 ||
+          map[ly]?.[lx - 1] === 0 ||
+          map[ly]?.[lx + 1] === 0;
+        if (!hasWall) {
+          map[ly][lx] = 1;
+          lockers.splice(i, 1);
+        }
       }
 
       // EXIT far from spawn — opposite end of Südflügel
@@ -434,8 +455,14 @@
     const lockers = [];
     for (const h of halls) {
       for (let x = 4; x < W - 4; x += 4) {
+        // Fallback Spinde also require a solid wall behind the hall edge
+        if (map[h.y0 - 1]?.[x] !== 0) continue;
         map[h.y0][x] = 2;
         lockers.push({ x, y: h.y0 });
+        if (map[h.y1 + 1]?.[x] === 0) {
+          map[h.y1][x] = 2;
+          lockers.push({ x, y: h.y1 });
+        }
       }
     }
     return {
@@ -1103,7 +1130,9 @@
     let bestScore = -1e9;
     for (const o of opts) {
       let score = 0;
-      if (isSolid(tx + o.bx, ty + o.by)) score += 4;
+      // Wall behind is mandatory for a valid Spind pose
+      if (isSolid(tx + o.bx, ty + o.by)) score += 10;
+      else score -= 20;
       if (isOpen(tx + o.fx, ty + o.fy)) score += 3;
       if (isSolid(tx + o.fx, ty + o.fy)) score -= 5;
       if (score > bestScore) {
