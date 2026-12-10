@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="minimap-corners-v20">
+<meta name="himmels-build" content="mp-code-v21">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -199,10 +199,19 @@ body.touch #ammoHud{left:14px;top:100px;font-size:10px}
 .io .btns{margin-top:12px}
 .io .btns button{padding:10px 16px;font-size:14px}
 .io b{color:var(--t1)}
-.io .code{margin-top:6px;font:800 40px/1.15 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.14em;color:var(--gold);
-  user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+.io .code{margin-top:8px;font:800 56px/1.1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;color:var(--gold);
+  user-select:text;-webkit-user-select:text;-webkit-touch-callout:default;text-align:center}
 .io input.codeIn{max-width:300px;font:700 22px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase}
 .io input.codeIn::placeholder{letter-spacing:0;text-transform:none;font-weight:400;font-size:16px}
+#mpCodeHud{position:fixed;top:12px;right:12px;z-index:8;min-width:160px;padding:10px 16px 12px;text-align:center;
+  background:linear-gradient(180deg,rgba(15,23,42,.92),rgba(8,12,22,.94));border:1px solid rgba(148,163,184,.35);border-radius:16px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.4);pointer-events:auto;cursor:pointer}
+#mpCodeHud .lbl{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--t3);font-weight:700}
+#mpCodeHud .code{margin-top:4px;font:800 34px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;color:var(--gold);
+  user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+body.touch #mpCodeHud{top:52px;right:10px;padding:8px 12px}
+body.touch #mpCodeHud .code{font-size:26px;letter-spacing:.12em}
+#ui.dead #mpCodeHud{opacity:.35}
 .optb{padding:8px 14px;font-size:14px;font-weight:600;border-radius:10px}
 .card .note{margin-top:10px;font-size:13px;color:var(--t2)}
 .card .note.err{color:var(--red)}
@@ -241,6 +250,10 @@ body.touch #ammoHud{left:14px;top:100px;font-size:10px}
     <button id="tPause">II</button>
   </div>
   <div id="ammoHud" class="hidden"></div>
+  <div id="mpCodeHud" class="hidden" title="Tippen zum Kopieren">
+    <div class="lbl">Spiel-Code</div>
+    <div class="code" id="mpCodeVal"></div>
+  </div>
 </div>
 
 <div id="menu" class="overlay">
@@ -1919,8 +1932,8 @@ function rebuildMinimap(cx,cz,range,viewSize){
 function drawMinimap(w,h,P){
   if(state!=='play'&&state!=='pause')return;
   const touchUI=isTouch, size=Math.round(Math.min(touchUI?Math.min(230,w*.48):Math.min(340,w*.34),h*(touchUI?.38:.48)));
-  const range=mmap.range, pad=12;
-  const mx=w-size-pad, my=pad+(touchUI?48:12);
+  const range=mmap.range, pad=12, codeHud=MP&&NET.room;
+  const mx=w-size-pad, my=pad+(touchUI?48:12)+(codeHud?(touchUI?58:64):0);
   const now=performance.now(), cx0=mx+size/2, cy0=my+size/2;
   if(!mmap.cvs||mmap.size!==size||Math.hypot(P.p[0]-mmap.cx,P.p[2]-mmap.cz)>220||now-mmap.t>900){
     rebuildMinimap(P.p[0],P.p[2],range,size);mmap.t=now;
@@ -3096,11 +3109,17 @@ function mpOver(){
 
 /* Lobby */
 function copyText(t,b){
-  const ok=()=>{b.textContent='Kopiert';},fb=()=>{
+  const ok=()=>{if(b)b.textContent='Kopiert';},fb=()=>{
     const a=mk('textarea');a.value=t;a.style.cssText='position:fixed;top:0;opacity:0;user-select:text;-webkit-user-select:text';document.body.append(a);
     a.select();a.setSelectionRange(0,t.length);let r=false;try{r=document.execCommand('copy');}catch(e){}
-    a.remove();if(r)ok();else b.textContent='Bitte von Hand kopieren';};
+    a.remove();if(r)ok();else if(b)b.textContent='Bitte von Hand kopieren';};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();
+}
+function syncMpCodeHud(){
+  const el=$('mpCodeHud'), code=NET.room||'';
+  const on=!!(code&&MP&&(state==='play'||state==='pause'||state==='over'));
+  show('mpCodeHud',on);
+  if(on){const v=$('mpCodeVal');if(v)v.textContent=code;}
 }
 function buildMp(){
   const E=$('pane_mp'),S=NET.step;E.textContent='';
@@ -3129,9 +3148,11 @@ function buildMp(){
       p('Weitere Spieler können beitreten, bis du startest. Aktuell verbunden: '+(peerList().length+1)+' / '+MAXP+'.','note');
     }else{p('Spiel wird vorbereitet …');cancel(row());}
   }else if(S==='r2'){
+    if(NET.room){p('Spiel-Code:');E.append(mk('div','code',NET.room));}
     p('Mitspieler wird verbunden … ('+(peerList().length+1)+' / '+MAXP+')');
-    const r=row();btn(r,'Weiter warten',()=>{NET.step='r1';buildMp();});cancel(r);
+    const r=row();if(NET.room)share(r,NET.room);btn(r,'Weiter warten',()=>{NET.step='r1';buildMp();});cancel(r);
   }else if(S==='r3'){
+    if(NET.room){p('Spiel-Code:');E.append(mk('div','code',NET.room));}
     p(NET.pc?'Spiel gefunden – Verbindung wird aufgebaut …':'Suche das Spiel '+NET.room+' …');cancel(row());
   }else if(S==='h1'){
     p('1. Schicke diesen Einladungs-Code an deinen Mitspieler:');
@@ -3151,6 +3172,10 @@ function buildMp(){
     p('Verbindung wird aufgebaut …');cancel(row());
   }else{
     const md=MODES.find(m=>m[0]===NET.mode)||MODES[0],ros=rosterList(),pg=mk('span','',NET.ping+' ms');pg.id='mpPing';
+    if(NET.room){
+      p('Spiel-Code – immer teilen:');E.append(mk('div','code',NET.room));
+      const cr=row();share(cr,NET.room);
+    }
     const h=p('Lobby · '+(ros.length)+' / '+MAXP+' · Verzögerung ');h.append(pg);
     lbl('Piloten');
     const list=mk('div','chips');E.append(list);
@@ -3163,13 +3188,13 @@ function buildMp(){
       for(const m of MODES){const b=mk('button','chip'+(m[0]===md[0]?' on':''),m[1]);b.onclick=()=>{NET.mode=m[0];sfx('click');cfg();};c.append(b);}
       p(md[2],'note');lbl('Flugplatz');E.append(d);
       AIRPORTS.forEach((A,i)=>{const b=mk('button','chip'+(i===NET.ap?' on':''),A.name);b.onclick=()=>{NET.ap=i;sfx('click');cfg();};d.append(b);});
-      if(NET.room&&NET.es)p('Spiel-Code noch offen: '+NET.room+' ('+(ros.length)+' / '+MAXP+')','note');
       const r=row();btn(r,'Spiel starten',mpGo,1);cancel(r);
     }else{
       p(md[1]+' · Flugplatz '+AIRPORTS[NET.ap].name);p(md[2],'note');cancel(row());
     }
   }
   if(NET.err)p(NET.err,'note'+(NET.up?'':' err'));
+  syncMpCodeHud();
 }
 
 /* ---------- Ablauf ---------- */
@@ -3217,6 +3242,8 @@ function setTab(t){
   if(t!=='han'&&viewPlane!==curPlane){viewPlane=curPlane;reset('ground',null,viewPlane);buildMenu();}
 }
 for(const b of document.querySelectorAll('.tab'))b.onclick=()=>{setTab(b.dataset.tab);sfx('click');};
+$('mpCodeHud').onclick=()=>{if(!NET.room)return;copyText(NET.room,null);sfx('click');toast('Code kopiert: '+NET.room);};
+
 function startGame(mode,md,keep){
   if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
   if(!keep)MP=null;
@@ -3226,7 +3253,7 @@ function startGame(mode,md,keep){
   show('menu',false);show('over',false);show('pause',false);show('save',false);show('gift',false);show('ui',true);
   const armed=gunOn();show('tFire',armed);show('tRkt',armed);show('tFlr',armed);show('ammoHud',armed);
   $('keys').textContent='C Kamera (Rundum) · ziehen/LOOK schauen · P Pause · M Ton'+(armed?' · X Kanone · V Rakete · Z Flares':'');
-syncLookPad();
+  syncLookPad();syncMpCodeHud();
   $('pTxt').textContent=MP?'Achtung: Im Mehrspieler-Spiel fliegt dein Flugzeug währenddessen weiter!':'Durchatmen. Das Flugzeug wartet auf dich.';
   $('bMenu').textContent=MP?'Runde beenden':'Hauptmenü';
   sfx('start');
@@ -3237,7 +3264,7 @@ function setPause(on){
   if(MP){if(state==='play')show('pause',on);}
   else if(on&&state==='play'){state='pause';show('pause',true);}
   else if(!on&&state==='pause'){state='play';show('pause',false);lastT=0;}
-  syncLookPad();
+  syncLookPad();syncMpCodeHud();
 }
 function toMenu(){
   bank();
@@ -3246,10 +3273,10 @@ function toMenu(){
     MP=null;menuTab='mp';
   }
   state='menu';viewPlane=curPlane;reset('ground',null,viewPlane);
-  show('pause',false);show('over',false);show('ui',false);show('ammoHud',false);show('menu',true);buildMenu();setTab(menuTab);syncLookPad();
+  show('pause',false);show('over',false);show('ui',false);show('ammoHud',false);show('mpCodeHud',false);show('menu',true);buildMenu();setTab(menuTab);syncLookPad();syncMpCodeHud();
 }
 function gameOver(){
-  state='over';syncLookPad();
+  state='over';syncLookPad();syncMpCodeHud();
   const P=plane,M=mis,st=[],isNew=!M&&score>bestStart&&score>0;
   const crashT=P.cause==='water'?'Platsch – im Wasser gelandet!':P.cause==='building'?'Ins Gebäude gekracht!':P.cause==='shot'?'Abgeschossen!':'Abgestürzt!';
   let earn=0,title=crashT,text,tag='Flug beendet';nextMis=null;
