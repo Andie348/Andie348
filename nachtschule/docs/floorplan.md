@@ -21,7 +21,7 @@ Thumbnail of the CC0 sheet is stored as `../floorplan-source-thumb.jpg` (museum-
 | Parallel Mittelkorridore (~3–4 m) | Three E–W halls: Nordflügel, Hauptflur, Südflügel with Spinde **only flush to walls** (never freestanding) |
 | Quergänge | 2–3 N–S cross halls linking all three Flure |
 | Ostflügel | Short N–S wing hall with extra Klassen |
-| Klassenzimmer | Sealed classrooms off every hall (both sides where space allows) |
+| Klassenzimmer | Sealed classrooms off every hall (both sides where space allows); doors only at wall-segment ends |
 | Abortanlagen | WC blocks (tile 5) near vestibules / wings |
 | Versammlungssaal / Turnhalle wing | Large south hall (tile 6) via Quergang from Südflügel |
 | Ausgang | EXIT far from spawn on Südflügel (soft proximity hints only) |
