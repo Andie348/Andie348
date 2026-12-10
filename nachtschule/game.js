@@ -224,6 +224,7 @@
       // Punch doors ONLY at wall-segment ends — never mid-wall in an open stretch.
       // After vestibule/cross carving + sealing, find the real hall-facing wall runs
       // (same adjacency spirit as placeLockerAgainst) and open only their termini.
+      // Door records keep hall facing so meshes sit coplanar with the wall opening
       const doors = [];
       const placeDoorAtWallEnd = (x, y, hallDx, hallDy) => {
         if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) return false;
@@ -232,7 +233,7 @@
         const towardRoom = map[y - hallDy]?.[x - hallDx];
         if (!hallish.has(towardHall)) return false;
         if (towardRoom === 0 || towardRoom == null) return false;
-        doors.push([x, y]);
+        doors.push({ x, y, hallDx, hallDy });
         return true;
       };
 
@@ -268,7 +269,9 @@
         }
         if (placed === 0) {
           const f = order[0];
-          if (f && map[f.y]?.[f.x] === 0) doors.push([f.x, f.y]);
+          if (f && map[f.y]?.[f.x] === 0) {
+            doors.push({ x: f.x, y: f.y, hallDx: f.hallDx, hallDy: f.hallDy });
+          }
         }
       };
 
@@ -344,13 +347,21 @@
       }
       // Gym linker mouth: doorway props only at the opening's ends
       // (full qw span is already hall via paint — no mid-run door mesh).
+      // hallDy -1: approach from linker (north); frames flush with mouth walls.
       if (qw <= 2) {
-        for (let i = 0; i < qw; i++) doors.push([qx + i, gymTop]);
+        for (let i = 0; i < qw; i++) {
+          doors.push({ x: qx + i, y: gymTop, hallDx: 0, hallDy: -1 });
+        }
       } else {
-        doors.push([qx, gymTop], [qx + qw - 1, gymTop]);
+        doors.push(
+          { x: qx, y: gymTop, hallDx: 0, hallDy: -1 },
+          { x: qx + qw - 1, y: gymTop, hallDx: 0, hallDy: -1 }
+        );
       }
 
-      for (const [dx, dy] of doors) {
+      for (const d of doors) {
+        const dx = d.x;
+        const dy = d.y;
         if (dx > 0 && dy > 0 && dx < W - 1 && dy < H - 1) map[dy][dx] = 1;
       }
 
@@ -510,12 +521,23 @@
         : { x: 10.5, y: halls[0].mid };
 
       const doorwayProps = [];
-      for (const [dx, dy] of doors) {
+      for (const d of doors) {
+        const dx = d.x;
+        const dy = d.y;
         if (!walk.has(map[dy]?.[dx])) continue;
-        const openNS = walk.has(map[dy - 1]?.[dx]) || walk.has(map[dy + 1]?.[dx]);
-        const openEW = walk.has(map[dy]?.[dx - 1]) || walk.has(map[dy]?.[dx + 1]);
-        const facingX = openEW && !openNS;
-        doorwayProps.push([dx + 0.5, dy + 0.5, facingX]);
+        let hallDx = d.hallDx | 0;
+        let hallDy = d.hallDy | 0;
+        // Infer hall facing when missing (legacy / odd punches)
+        if (hallDx === 0 && hallDy === 0) {
+          if (hallish.has(map[dy + 1]?.[dx])) hallDy = 1;
+          else if (hallish.has(map[dy - 1]?.[dx])) hallDy = -1;
+          else if (hallish.has(map[dy]?.[dx + 1])) hallDx = 1;
+          else if (hallish.has(map[dy]?.[dx - 1])) hallDx = -1;
+          else hallDy = 1;
+        }
+        // Passage axis: hallDx≠0 → walk E–W (frame thin in X)
+        const facingX = hallDx !== 0;
+        doorwayProps.push([dx + 0.5, dy + 0.5, facingX, hallDx, hallDy]);
       }
 
       const lightSpots = [];
@@ -1858,20 +1880,41 @@
     return g;
   }
 
-  function addDoorway(parent, x, z, facingX) {
+  /**
+   * Classroom / gym doorway: jambs fill the wall thickness so the unit is
+   * coplanar with the opening (not a thin wafer floating mid-tile).
+   * Local +Z faces the corridor (hallDx/hallDy); leaf sits flush on that face.
+   */
+  function addDoorway(parent, x, z, facingX, hallDx = 0, hallDy = 0) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    if (facingX) {
-      addBox(g, mats.doorFrame, 0.16, 2.55, 1.05, 0, 1.27, 0);
-      addBox(g, mats.door, 0.06, 2.2, 0.78, 0.05, 1.15, -0.08);
-      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.11, 1.05, 0.28);
-      addBox(g, mats.propMetal, 0.08, 0.08, 0.02, 0.09, 2.05, 0.35);
-    } else {
-      addBox(g, mats.doorFrame, 1.05, 2.55, 0.16, 0, 1.27, 0);
-      addBox(g, mats.door, 0.78, 2.2, 0.06, -0.08, 1.15, 0.05);
-      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.28, 1.05, 0.11);
-      addBox(g, mats.propMetal, 0.02, 0.08, 0.08, 0.35, 2.05, 0.09);
+    let hx = hallDx | 0;
+    let hz = hallDy | 0;
+    if (hx === 0 && hz === 0) {
+      hx = facingX ? 1 : 0;
+      hz = facingX ? 0 : 1;
     }
+    // Local +Z = corridor approach (same convention as EXIT doorway)
+    if (hx === 1) g.rotation.y = -Math.PI / 2;
+    else if (hx === -1) g.rotation.y = Math.PI / 2;
+    else if (hz === -1) g.rotation.y = Math.PI;
+    else g.rotation.y = 0;
+
+    // Wall tiles are ~1.04 deep; jambs span that depth so they meet adjacent walls
+    const jambD = 1.02;
+    const jambW = 0.1;
+    const inner = 0.5 - jambW; // clear opening half-width (~0.4)
+    const leafW = inner * 2 - 0.04; // slight reveal gap inside jambs
+    const leafZ = jambD * 0.5 - 0.03; // coplanar with corridor face of the wall mass
+    addBox(g, mats.doorFrame, jambW, 2.52, jambD, -0.5 + jambW * 0.5, 1.26, 0);
+    addBox(g, mats.doorFrame, jambW, 2.52, jambD, 0.5 - jambW * 0.5, 1.26, 0);
+    addBox(g, mats.doorFrame, 1.02, 0.14, jambD, 0, 2.52, 0);
+    // Threshold ties the opening to the floor plane
+    addBox(g, mats.propMetal, leafW + 0.1, 0.04, jambD * 0.92, 0, 0.03, 0.02);
+    // Closed leaf + handle flush on the corridor face
+    addBox(g, mats.door, leafW, 2.22, 0.05, 0, 1.14, leafZ);
+    addBox(g, mats.lockerHandle, 0.04, 0.14, 0.04, leafW * 0.32, 1.05, leafZ + 0.045);
+    addBox(g, mats.propMetal, 0.1, 0.1, 0.02, leafW * 0.34, 1.95, leafZ + 0.035);
     parent.add(g);
   }
 
@@ -2419,9 +2462,10 @@
       }
     }
 
-    // Doorframes from generated door punches
-    for (const [dx, dz, facingX] of level.doorwayProps) {
-      if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX);
+    // Doorframes from generated door punches — hall facing keeps leaf/frame flush
+    for (const prop of level.doorwayProps) {
+      const [dx, dz, facingX, hallDx, hallDy] = prop;
+      if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX, hallDx, hallDy);
     }
 
     // Sparse props along every E–W Flur — wall mounts ONLY flush to solid walls
@@ -4086,6 +4130,59 @@
         samples: freestanding.slice(0, 12),
         byKind,
       };
+    },
+    /**
+     * QA: doorway props must carry hall facing and sit on walkable opening tiles.
+     * Jamb depth matches wall tile (~1.02) so frames are coplanar with openings.
+     */
+    doorFlushAudit() {
+      if (!worldBuilt) resetGame();
+      const props = level.doorwayProps || [];
+      const missingFacing = [];
+      const solidDoor = [];
+      let withSideWall = 0;
+      for (const prop of props) {
+        const [x, z, facingX, hallDx, hallDy] = prop;
+        const tx = Math.floor(x);
+        const ty = Math.floor(z);
+        if (MAP[ty]?.[tx] === 0) solidDoor.push({ tx, ty });
+        const hx = hallDx | 0;
+        const hz = hallDy | 0;
+        if (hx === 0 && hz === 0) missingFacing.push({ tx, ty, facingX });
+        const sideWall =
+          (hx !== 0 && (MAP[ty - 1]?.[tx] === 0 || MAP[ty + 1]?.[tx] === 0)) ||
+          (hz !== 0 && (MAP[ty]?.[tx - 1] === 0 || MAP[ty]?.[tx + 1] === 0));
+        if (sideWall) withSideWall += 1;
+      }
+      return {
+        seed: level.seed,
+        doors: props.length,
+        missingFacing: missingFacing.length,
+        solidDoor: solidDoor.length,
+        withSideWall,
+        jambDepth: 1.02,
+        samplesMissing: missingFacing.slice(0, 8),
+        samplesSolid: solidDoor.slice(0, 8),
+      };
+    },
+    /** QA: stand in the hall looking at a classroom doorway (dist meters back). */
+    poseNearDoor(index = 0, dist = 1.7) {
+      if (!running) resetGame();
+      const props = level.doorwayProps || [];
+      if (!props.length) return null;
+      const prop = props[Math.max(0, Math.min(index, props.length - 1))];
+      const [x, z, , hallDx, hallDy] = prop;
+      let hx = hallDx | 0;
+      let hz = hallDy | 0;
+      if (hx === 0 && hz === 0) hz = 1;
+      const p = state.player;
+      const d = Math.max(0.9, Number(dist) || 1.7);
+      p.x = x + hx * d;
+      p.y = z + hz * d;
+      p.hidden = false;
+      look.yaw = Math.atan2(-hx, -hz);
+      look.pitch = 0.04;
+      return { x: p.x, y: p.y, door: { x, z, hx, hz }, yaw: look.yaw, dist: d };
     },
     /** QA: interactive Spinde must have an orthogonal solid wall neighbor. */
     spindWallAudit() {
