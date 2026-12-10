@@ -1380,7 +1380,8 @@
       side: THREE.DoubleSide,
       depthWrite: true,
     });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.15), teacherMat);
+    // Texture is a wide cutout (~1.52:1); keep person-scale height, widen plane to match
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(3.27, 2.15), teacherMat);
     plane.position.set(0, 1.22, 0);
     g.add(plane);
 
