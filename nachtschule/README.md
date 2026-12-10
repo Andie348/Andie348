@@ -4,7 +4,7 @@ Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschu
 
 ## Atmosphäre
 
-Dichte Fog, flackernde/tote Neonröhren, Mondlicht durch Fenster, Notlicht-Rot, Schimmel-Texturen, Klassen/WC/Turnhalle mit eigenen Props (Tafeln, Bänke, Spinde, nasse Böden). Props sitzen am Boden bzw. an Wänden — keine schwebenden Meshes. Gameplay bleibt: Random Maps, klassisches FPS, 2D-Lehrer, Spinde, Ausdauer.
+Dichte Fog, flackernde/tote Neonröhren, Mondlicht durch Fenster, Notlicht-Rot, Schimmel-Texturen, Klassen/WC/Turnhalle mit eigenen Props (Tafeln, Bänke, Spinde, nasse Böden). Props sitzen am Boden bzw. an Wänden — keine schwebenden Meshes. **Gehgeräusche** (Schritt/Gain nach Tempo), **loopendes BGM** (`audio/bgm-eerie-loop.mp3`, respektiert ♪-Mute) und zeitgesteuerte Events — u. a. **Licht aus ~3 Minuten** (Flurlicht dimmt/aus, Notlicht + EXIT + Taschenlampe bleiben nutzbar). Lehrer-Stimmen und Todesschrei laufen auf eigenen Audio-Bussen. Gameplay bleibt: Random Maps, klassisches FPS, 2D-Lehrer, Spinde, Ausdauer.
 
 ## Karte
 
