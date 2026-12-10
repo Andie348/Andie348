@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="touch-big-v25">
+<meta name="himmels-build" content="touch-big-v26">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -2113,9 +2113,11 @@ function drawHud(){
   }
 
   const touchUI=isTouch, shortUI=touchUI&&h<480;
-  const clusterY=touchUI?(shortUI?h-168:h-140):h-86, gaugeR=touchUI?(shortUI?40:50):58;
-  const gx0=touchUI?(shortUI?w*.30:w*.22):w*.20, gx1=touchUI?(shortUI?w*.46:w*.40):w*.36;
-  const gx2=touchUI?(shortUI?w*.62:w*.58):w*.64, gx3=touchUI?(shortUI?w*.78:w*.76):w*.80;
+  const gaugeR=touchUI?(shortUI?40:50):58;
+  const joyH=touchUI?(shortUI?180:225):0, joyTop=touchUI?h-18-joyH:h;
+  const clusterY=touchUI?Math.max(gaugeR+28,Math.min(h-(shortUI?72:90),joyTop-gaugeR-28)):h-86;
+  const gx0=touchUI?(shortUI?w*.30:w*.28):w*.20, gx1=touchUI?(shortUI?w*.46:w*.42):w*.36;
+  const gx2=touchUI?(shortUI?w*.62:w*.58):w*.64, gx3=touchUI?(shortUI?w*.76:w*.74):w*.80;
 
   /* Fahrtmesser (ASI) */
   (function(){
