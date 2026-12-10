@@ -2,6 +2,10 @@
 
 Browser-Horror in der Egoperspektive: große alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und finde den Ausgang.
 
+## Karte / Bauplan
+
+Das Erdgeschoss folgt einer klassischen preußischen **Flurschule** (Mittelkorridor, Klassen beiderseits, WC, Turnhalle/Aula). Grundlage und Lizenz: siehe [`docs/floorplan.md`](docs/floorplan.md) (CC0-Referenz: Gemeindeschulhaus Kurfürstenstraße, Berlin 1869).
+
 ## Spielen
 
 Öffne `index.html` lokal oder starte einen Static-Server im Ordner:
