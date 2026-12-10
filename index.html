@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="touch-big-v26">
+<meta name="himmels-build" content="gauges-bottom-v27">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -2086,14 +2086,14 @@ function drawHud(){
   /* ===== Cockpit-Instrumente (wie im echten Flugzeug) ===== */
   function dialFace(x,y,R,title){
     hctx.save();hctx.translate(x,y);
-    hctx.beginPath();hctx.arc(0,0,R+7,0,TAU);
-    hctx.fillStyle='rgba(8,12,22,.9)';hctx.fill();
-    hctx.strokeStyle='rgba(148,163,184,.4)';hctx.lineWidth=2.4;hctx.stroke();
+    hctx.beginPath();hctx.arc(0,0,R+8,0,TAU);
+    hctx.fillStyle='rgba(2,6,17,.92)';hctx.fill();
+    hctx.strokeStyle='rgba(226,232,240,.55)';hctx.lineWidth=2.8;hctx.stroke();
     hctx.beginPath();hctx.arc(0,0,R,0,TAU);
-    const g=hctx.createRadialGradient(0,0,R*.15,0,0,R);
-    g.addColorStop(0,'#1e293b');g.addColorStop(1,'#020617');hctx.fillStyle=g;hctx.fill();
-    hctx.strokeStyle='rgba(226,232,240,.22)';hctx.lineWidth=1;hctx.stroke();
-    hctx.fillStyle='#94a3b8';hctx.font='700 '+(R>50?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
+    const g=hctx.createRadialGradient(0,0,R*.12,0,0,R);
+    g.addColorStop(0,'#334155');g.addColorStop(1,'#020617');hctx.fillStyle=g;hctx.fill();
+    hctx.strokeStyle='rgba(148,163,184,.35)';hctx.lineWidth=1.2;hctx.stroke();
+    hctx.fillStyle='#e2e8f0';hctx.font='800 '+(R>=48?13:11)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
     hctx.fillText(title,0,R-18);
     return R;
   }
@@ -2101,42 +2101,46 @@ function drawHud(){
     hctx.save();hctx.rotate(ang);
     hctx.strokeStyle=col;hctx.fillStyle=col;hctx.lineWidth=w||2.2;hctx.lineCap='round';
     hctx.beginPath();hctx.moveTo(0,R*.18);hctx.lineTo(0,-R*.78);hctx.stroke();
-    hctx.beginPath();hctx.arc(0,0,3.2,0,TAU);hctx.fill();
+    hctx.beginPath();hctx.arc(0,0,Math.max(3.4,R*.07),0,TAU);hctx.fill();
     hctx.restore();
   }
   function ticks(R,n,bigEvery,inner){
     for(let i=0;i<n;i++){
       const a=-Math.PI/2+i*(TAU/n),big=i%bigEvery===0,r0=big?R*(inner||.72):R*.82,r1=R*.92;
-      hctx.strokeStyle=big?'#e2e8f0':'#64748b';hctx.lineWidth=big?2:1;
+      hctx.strokeStyle=big?'#f8fafc':'#94a3b8';hctx.lineWidth=big?2.4:1.2;
       hctx.beginPath();hctx.moveTo(Math.cos(a)*r0,Math.sin(a)*r0);hctx.lineTo(Math.cos(a)*r1,Math.sin(a)*r1);hctx.stroke();
     }
   }
+  function dialRead(val,unit,big){
+    const fs=big?18:15;
+    hctx.fillStyle='#fbbf24';hctx.font='800 '+fs+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='bottom';
+    hctx.fillText(val,0,-1);
+    hctx.fillStyle='#cbd5e1';hctx.font='700 '+(big?11:9)+'px ui-monospace,Menlo,monospace';hctx.textBaseline='top';
+    hctx.fillText(unit,0,big?12:10);
+  }
 
+  /* Unten am Rand, zwischen Joystick und Waffenknöpfen */
   const touchUI=isTouch, shortUI=touchUI&&h<480;
-  const gaugeR=touchUI?(shortUI?40:50):58;
-  const joyH=touchUI?(shortUI?180:225):0, joyTop=touchUI?h-18-joyH:h;
-  const clusterY=touchUI?Math.max(gaugeR+28,Math.min(h-(shortUI?72:90),joyTop-gaugeR-28)):h-86;
-  const gx0=touchUI?(shortUI?w*.30:w*.28):w*.20, gx1=touchUI?(shortUI?w*.46:w*.42):w*.36;
-  const gx2=touchUI?(shortUI?w*.62:w*.58):w*.64, gx3=touchUI?(shortUI?w*.76:w*.74):w*.80;
+  const gaugeR=touchUI?(shortUI?38:46):58;
+  const clusterY=h-(touchUI?(shortUI?gaugeR+10:gaugeR+14):70);
+  const gL=touchUI?(shortUI?198:248):w*.16, gR=touchUI?(shortUI?w-236:w-280):w*.84;
+  const gStep=(gR-gL)/3, gx0=gL, gx1=gL+gStep, gx2=gL+gStep*2, gx3=gR;
 
   /* Fahrtmesser (ASI) */
   (function(){
-    const R=dialFace(gx0,clusterY,gaugeR,'IAS');
+    const R=dialFace(gx0,clusterY,gaugeR,'IAS'), big=R>=46;
     const spd=Math.max(0,P.spd*3.6), max=900;
-    ticks(R,18,3,.7);
-    hctx.fillStyle='#cbd5e1';hctx.font='600 '+(R>50?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
-    for(let i=0;i<=8;i++){const a=-Math.PI/2+i*(TAU*0.75/8),v=i*100,rr=R*.58;
+    ticks(R,18,3,.68);
+    hctx.fillStyle='#e2e8f0';hctx.font='700 '+(big?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
+    for(let i=0;i<=8;i+=2){const a=-Math.PI/2+i*(TAU*0.75/8),v=i*100,rr=R*.55;
       hctx.fillText(String(v),Math.cos(a)*rr,Math.sin(a)*rr);}
-    /* grüner/gelber Bogen grob */
-    hctx.strokeStyle='rgba(34,197,94,.55)';hctx.lineWidth=R>50?5:4;hctx.beginPath();
+    hctx.strokeStyle='rgba(34,197,94,.7)';hctx.lineWidth=big?5:4;hctx.beginPath();
     hctx.arc(0,0,R*.86,-Math.PI/2+TAU*.08,-Math.PI/2+TAU*.42);hctx.stroke();
-    hctx.strokeStyle='rgba(251,191,36,.55)';hctx.beginPath();
+    hctx.strokeStyle='rgba(251,191,36,.75)';hctx.beginPath();
     hctx.arc(0,0,R*.86,-Math.PI/2+TAU*.42,-Math.PI/2+TAU*.55);hctx.stroke();
     const ang=-Math.PI/2+clamp(spd/max,0,.92)*TAU*.75;
-    needle(ang,R,'#f8fafc',R>50?3:2.4);
-    hctx.fillStyle='#fbbf24';hctx.font='800 '+(R>50?15:12)+'px ui-monospace,Menlo,monospace';hctx.textBaseline='bottom';
-    hctx.fillText(String(Math.round(spd)),0,-2);
-    hctx.fillStyle='#94a3b8';hctx.font='700 '+(R>50?10:8)+'px ui-monospace,Menlo,monospace';hctx.fillText('km/h',0,R>50?12:10);
+    needle(ang,R,'#f8fafc',big?3.2:2.6);
+    dialRead(String(Math.round(spd)),'km/h',big);
     hctx.restore();
   })();
 
@@ -2146,65 +2150,61 @@ function drawHud(){
     hctx.save();hctx.beginPath();hctx.arc(0,0,R*.9,0,TAU);hctx.clip();
     hctx.rotate(-P.bank);
     const off=clamp(P.pitch/DEG,-50,50)*(R*.9/40);
-    hctx.fillStyle='#0ea5e9';hctx.fillRect(-R*2,-R*3+off,R*4,R*3);
-    hctx.fillStyle='#92400e';hctx.fillRect(-R*2,off,R*4,R*3);
-    hctx.strokeStyle='#f8fafc';hctx.lineWidth=1.5;hctx.beginPath();hctx.moveTo(-R*2,off);hctx.lineTo(R*2,off);hctx.stroke();
-    hctx.lineWidth=1;hctx.strokeStyle='rgba(248,250,252,.85)';
-    for(const d of [-30,-20,-10,10,20,30]){const y=off-d*(R*.9/40),l=Math.abs(d)%20===0?16:9;
+    hctx.fillStyle='#38bdf8';hctx.fillRect(-R*2,-R*3+off,R*4,R*3);
+    hctx.fillStyle='#a16207';hctx.fillRect(-R*2,off,R*4,R*3);
+    hctx.strokeStyle='#f8fafc';hctx.lineWidth=2;hctx.beginPath();hctx.moveTo(-R*2,off);hctx.lineTo(R*2,off);hctx.stroke();
+    hctx.lineWidth=1.4;hctx.strokeStyle='rgba(248,250,252,.9)';
+    for(const d of [-30,-20,-10,10,20,30]){const y=off-d*(R*.9/40),l=Math.abs(d)%20===0?18:10;
       hctx.beginPath();hctx.moveTo(-l,y);hctx.lineTo(l,y);hctx.stroke();}
     hctx.restore();
-    hctx.strokeStyle='#fbbf24';hctx.lineWidth=2.5;hctx.beginPath();
-    hctx.moveTo(-R*.55,0);hctx.lineTo(-R*.18,0);hctx.lineTo(0,6);hctx.lineTo(R*.18,0);hctx.lineTo(R*.55,0);hctx.stroke();
-    hctx.beginPath();hctx.arc(0,0,2.5,0,TAU);hctx.fillStyle='#fbbf24';hctx.fill();
-    hctx.strokeStyle='rgba(226,232,240,.45)';hctx.lineWidth=2;hctx.beginPath();hctx.arc(0,0,R*.9,0,TAU);hctx.stroke();
+    hctx.strokeStyle='#fbbf24';hctx.lineWidth=3;hctx.beginPath();
+    hctx.moveTo(-R*.55,0);hctx.lineTo(-R*.18,0);hctx.lineTo(0,7);hctx.lineTo(R*.18,0);hctx.lineTo(R*.55,0);hctx.stroke();
+    hctx.beginPath();hctx.arc(0,0,3,0,TAU);hctx.fillStyle='#fbbf24';hctx.fill();
+    hctx.strokeStyle='rgba(248,250,252,.55)';hctx.lineWidth=2.2;hctx.beginPath();hctx.arc(0,0,R*.9,0,TAU);hctx.stroke();
     hctx.restore();
   })();
 
   /* Höhenmesser */
   (function(){
-    const R=dialFace(gx2,clusterY,gaugeR,'ALT');
+    const R=dialFace(gx2,clusterY,gaugeR,'ALT'), big=R>=46;
     const alt=Math.max(0,P.p[1]-GEAR_H);
-    ticks(R,20,2,.7);
-    hctx.fillStyle='#cbd5e1';hctx.font='600 '+(R>50?11:9)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
-    for(let i=0;i<10;i++){const a=-Math.PI/2+i*(TAU/10),rr=R*.58;hctx.fillText(String(i),Math.cos(a)*rr,Math.sin(a)*rr);}
+    ticks(R,20,2,.68);
+    hctx.fillStyle='#e2e8f0';hctx.font='700 '+(big?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
+    for(let i=0;i<10;i+=2){const a=-Math.PI/2+i*(TAU/10),rr=R*.55;hctx.fillText(String(i),Math.cos(a)*rr,Math.sin(a)*rr);}
     const a100=-Math.PI/2+((alt/1000)%1)*TAU, a1k=-Math.PI/2+((alt/10000)%1)*TAU;
-    needle(a1k,R*.72,'#38bdf8',R>50?2.6:2);needle(a100,R,'#f8fafc',R>50?3:2.3);
-    hctx.fillStyle='#fbbf24';hctx.font='800 '+(R>50?15:12)+'px ui-monospace,Menlo,monospace';hctx.textBaseline='bottom';
-    hctx.fillText(String(Math.round(alt)),0,-2);
-    hctx.fillStyle='#94a3b8';hctx.font='700 '+(R>50?10:8)+'px ui-monospace,Menlo,monospace';hctx.fillText('m',0,R>50?12:10);
+    needle(a1k,R*.72,'#38bdf8',big?2.8:2.2);needle(a100,R,'#f8fafc',big?3.2:2.6);
+    dialRead(String(Math.round(alt)),'m',big);
     hctx.restore();
   })();
 
   /* Variometer (VSI) */
   (function(){
-    const R=dialFace(gx3,clusterY,gaugeR,'VSI');
-    ticks(R,12,2,.7);
-    hctx.fillStyle='#cbd5e1';hctx.font='600 '+(R>50?11:9)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
+    const R=dialFace(gx3,clusterY,gaugeR,'VSI'), big=R>=46;
+    ticks(R,12,2,.68);
+    hctx.fillStyle='#e2e8f0';hctx.font='700 '+(big?11:9)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
     [[-Math.PI*.75,'-10'],[-Math.PI*.5,'-5'],[-Math.PI*.25,'0'],[0,'5'],[Math.PI*.25,'10']].forEach(([a,t])=>{
-      const rr=R*.55;hctx.fillText(t,Math.cos(a-Math.PI/2)*rr,Math.sin(a-Math.PI/2)*rr);
+      const rr=R*.52;hctx.fillText(t,Math.cos(a-Math.PI/2)*rr,Math.sin(a-Math.PI/2)*rr);
     });
     const vs=clamp(P.v[1],-12,12), ang=-Math.PI/2+ (vs/12)*(Math.PI*.75);
-    needle(ang,R,vs>=0?'#4ade80':'#f87171',R>50?3:2.4);
-    hctx.fillStyle='#f8fafc';hctx.font='800 '+(R>50?15:12)+'px ui-monospace,Menlo,monospace';hctx.textBaseline='bottom';
-    hctx.fillText((P.v[1]>=0?'+':'')+P.v[1].toFixed(1),0,-2);
-    hctx.fillStyle='#94a3b8';hctx.font='700 '+(R>50?10:8)+'px ui-monospace,Menlo,monospace';hctx.fillText('m/s',0,R>50?12:10);
+    needle(ang,R,vs>=0?'#4ade80':'#f87171',big?3.2:2.6);
+    dialRead((P.v[1]>=0?'+':'')+P.v[1].toFixed(1),'m/s',big);
     hctx.restore();
   })();
 
-  /* Schub / N1-Anzeige als LED-Balken unten mittig */
+  /* Schub / AGL – knapp über den Instrumenten */
   (function(){
-    const bw=touchUI?Math.min(260,w*.58):320,bh=touchUI?18:16,bx=(w-bw)/2,by=clusterY+gaugeR+(touchUI?22:28);
-    hctx.fillStyle='rgba(8,12,22,.82)';rrect(bx-10,by-18,bw+20,bh+34,12);hctx.fill();
-    hctx.strokeStyle='rgba(148,163,184,.3)';hctx.stroke();
-    hctx.fillStyle='#64748b';hctx.font='700 '+(touchUI?11:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='bottom';
+    const bw=touchUI?Math.min(gR-gL,w*.42):320,bh=touchUI?16:16,bx=(gx0+gx3)/2-bw/2;
+    const by=clusterY-gaugeR-(touchUI?28:24);
+    hctx.fillStyle='rgba(2,6,17,.88)';rrect(bx-10,by-18,bw+20,bh+36,12);hctx.fill();
+    hctx.strokeStyle='rgba(226,232,240,.28)';hctx.stroke();
+    hctx.fillStyle='#cbd5e1';hctx.font='800 '+(touchUI?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='bottom';
     hctx.fillText('PWR',bx,by-4);
-    hctx.fillStyle='#94a3b8';hctx.textAlign='right';hctx.fillText(Math.round(P.thr*100)+' %',bx+bw,by-4);
-    hctx.fillStyle='rgba(255,255,255,.08)';rrect(bx,by,bw,bh,7);hctx.fill();
+    hctx.fillStyle='#fbbf24';hctx.textAlign='right';hctx.fillText(Math.round(P.thr*100)+' %',bx+bw,by-4);
+    hctx.fillStyle='rgba(255,255,255,.1)';rrect(bx,by,bw,bh,7);hctx.fill();
     const g=hctx.createLinearGradient(bx,0,bx+bw,0);g.addColorStop(0,'#0284c7');g.addColorStop(.7,'#38bdf8');g.addColorStop(1,'#fbbf24');
     hctx.fillStyle=g;rrect(bx,by,bw*P.thr,bh,7);hctx.fill();
-    /* AGL digital */
-    hctx.fillStyle='#94a3b8';hctx.font='700 '+(touchUI?12:11)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
-    hctx.fillText('AGL '+Math.max(0,Math.round(P.agl||0))+' m',w/2,by+bh+5);
+    hctx.fillStyle='#e2e8f0';hctx.font='800 '+(touchUI?13:11)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
+    hctx.fillText('AGL '+Math.max(0,Math.round(P.agl||0))+' m',bx+bw/2,by+bh+5);
   })();
 
   /* HSI / Kompassband oben */
