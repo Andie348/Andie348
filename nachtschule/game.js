@@ -31,8 +31,9 @@
   }
 
   /**
-   * Procedural multi-wing Flurschule: 3 parallel E–W halls + Quergänge,
-   * Klassen off each hall, Ostflügel, WC, Turnhalle, Spinde, EXIT far from spawn.
+   * Procedural multi-wing Flurschule: 3 parallel E–W halls + many Quergänge,
+   * West-/Ostflügel, Stichgänge (partial branches), Klassen, WC, Turnhalle,
+   * Spinde, EXIT far from spawn. Larger branched campus per seed.
    */
   function generateSchool(seed) {
     const rand = mulberry32(seed);
@@ -41,9 +42,10 @@
     const roomTiles = new Set([4, 5, 6]);
     const walk = new Set([1, 2, 3, 4, 5, 6]);
 
-    for (let attempt = 0; attempt < 64; attempt++) {
-      const W = 76 + ((rand() * 14) | 0); // ~76–89
-      const H = 62 + ((rand() * 12) | 0); // ~62–73
+    for (let attempt = 0; attempt < 80; attempt++) {
+      // Bigger campus footprint — multi-wing, not a single long corridor
+      const W = 98 + ((rand() * 22) | 0); // ~98–119
+      const H = 80 + ((rand() * 18) | 0); // ~80–97
       const map = Array.from({ length: H }, () => Array(W).fill(0));
       const paint = (x0, y0, x1, y1, tile) => {
         for (let y = y0; y <= y1; y++) {
@@ -54,7 +56,7 @@
         }
       };
 
-      const hallW = rand() < 0.4 ? 3 : 4;
+      const hallW = rand() < 0.35 ? 3 : 4;
       const roomD = 5 + ((rand() * 2) | 0); // classroom depth
       const bandGap = 1; // solid wall strip between facing room rows
 
@@ -74,7 +76,7 @@
       const hallS0 = southBand3 + 1;
       const hallS1 = hallS0 + hallW - 1;
 
-      if (hallS1 + 14 >= H - 2) continue;
+      if (hallS1 + 16 >= H - 2) continue;
 
       const spawnWest = rand() < 0.55;
       const halls = [
@@ -89,8 +91,8 @@
       // Carve the three E–W halls + vestibules
       for (const h of halls) {
         paint(1, h.y0, W - 2, h.y1, 1);
-        paint(1, h.y0 - 1, 7, h.y1 + 1, 1);
-        paint(W - 8, h.y0 - 1, W - 2, h.y1 + 1, 1);
+        paint(1, h.y0 - 1, 8, h.y1 + 1, 1);
+        paint(W - 9, h.y0 - 1, W - 2, h.y1 + 1, 1);
       }
 
       const spawn = spawnWest
@@ -118,25 +120,86 @@
       // Südflügel rooms
       placeRoomRow(hallS0, "n", southBand2, southBand3, 2, W - 2);
 
-      // Quergänge connecting all three halls
+      // Quergänge: 4–5 full N–S links across all three halls (branched grid)
       const qw = 3 + ((rand() * 2) | 0);
       const crossXs = [];
-      const leftCross = 9 + ((rand() * 5) | 0);
-      const midCross = Math.floor(W * 0.42) + ((rand() * 6) | 0);
-      const rightCross = W - 18 - ((rand() * 5) | 0);
-      for (const cx of [leftCross, midCross, rightCross]) {
-        if (cx + qw >= W - 3) continue;
-        if (crossXs.some((c) => Math.abs(c - cx) < qw + 6)) continue;
+      const crossCandidates = [
+        11 + ((rand() * 5) | 0),
+        Math.floor(W * 0.28) + ((rand() * 5) | 0),
+        Math.floor(W * 0.46) + ((rand() * 5) | 0),
+        Math.floor(W * 0.64) + ((rand() * 5) | 0),
+        W - 22 - ((rand() * 5) | 0),
+      ];
+      // Occasionally drop one mid candidate so spacing stays coherent
+      if (rand() < 0.35) {
+        crossCandidates.splice(1 + ((rand() * 3) | 0), 1);
+      }
+      for (const cx of crossCandidates) {
+        if (cx < 8 || cx + qw >= W - 4) continue;
+        if (crossXs.some((c) => Math.abs(c - cx) < qw + 7)) continue;
         crossXs.push(cx);
         paint(cx, hallN0, cx + qw - 1, hallS1, 1);
       }
-      if (crossXs.length < 2) continue;
+      if (crossXs.length < 3) continue;
+      crossXs.sort((a, b) => a - b);
+      const midCross = crossXs[Math.floor(crossXs.length / 2)];
 
-      // Ostflügel: short N–S wing hall with rooms east of Hauptflur
-      const wingX0 = W - 14 - ((rand() * 3) | 0);
-      const wingX1 = wingX0 + hallW - 1;
-      const wingY0 = hallM0 - roomD - 1;
+      // Partial Quergänge (Stichäste): only Nord↔Haupt or Haupt↔Süd — extra branches
+      const partialCrosses = [];
+      const tryPartial = (cx, y0, y1) => {
+        if (cx < 9 || cx + qw >= W - 5) return;
+        if (crossXs.some((c) => Math.abs(c - cx) < qw + 6)) return;
+        if (partialCrosses.some((c) => Math.abs(c.x - cx) < qw + 6)) return;
+        paint(cx, y0, cx + qw - 1, y1, 1);
+        partialCrosses.push({ x: cx, w: qw, y0, y1 });
+      };
+      tryPartial(
+        Math.floor((crossXs[0] + crossXs[1]) / 2) + ((rand() * 3) | 0) - 1,
+        hallN0,
+        hallM1
+      );
+      if (crossXs.length >= 3) {
+        tryPartial(
+          Math.floor((crossXs[crossXs.length - 2] + crossXs[crossXs.length - 1]) / 2)
+            + ((rand() * 3) | 0) - 1,
+          hallM0,
+          hallS1
+        );
+      }
+      if (rand() < 0.7 && crossXs.length >= 4) {
+        tryPartial(
+          Math.floor((crossXs[1] + crossXs[2]) / 2) + ((rand() * 2) | 0),
+          hallN0,
+          hallM1
+        );
+      }
+
+      // Westflügel: N–S wing hall with rooms east of the wing
+      const westWingX0 = 8 + ((rand() * 3) | 0);
+      const westWingX1 = westWingX0 + hallW - 1;
       const wingY1 = hallS1;
+      paint(westWingX0, hallN0, westWingX1, wingY1, 1);
+      for (const h of halls) paint(1, h.y0, westWingX1 + 2, h.y1, 1);
+      {
+        let y = hallM0 + 1;
+        while (y < hallS0 - 2) {
+          const rh = 4 + ((rand() * 3) | 0);
+          if (y + rh >= hallS0) break;
+          const rx0 = westWingX1 + 1;
+          const rx1 = Math.min(rx0 + 6 + ((rand() * 3) | 0), crossXs[0] - 2);
+          if (rx1 - rx0 >= 4) {
+            paint(rx0, y, rx1, y + rh - 1, 4);
+            rooms.push({
+              side: "w", hallY: westWingX1, x0: rx0, y0: y, x1: rx1, y1: y + rh - 1,
+            });
+          }
+          y += rh + 1 + ((rand() * 2) | 0);
+        }
+      }
+
+      // Ostflügel: N–S wing hall with rooms west of the wing
+      const wingX0 = W - 15 - ((rand() * 4) | 0);
+      const wingX1 = wingX0 + hallW - 1;
       paint(wingX0, hallN0, wingX1, wingY1, 1);
       // Connect wing into each E–W hall
       for (const h of halls) paint(wingX0 - 2, h.y0, W - 2, h.y1, 1);
@@ -146,7 +209,7 @@
         while (y < hallS0 - 2) {
           const rh = 4 + ((rand() * 3) | 0);
           if (y + rh >= hallS0) break;
-          const rx0 = Math.max(hallM1 > 0 ? midCross + qw + 2 : wingX0 - 8, wingX0 - 8);
+          const rx0 = Math.max(midCross + qw + 2, wingX0 - 9);
           const rx1 = wingX0 - 1;
           if (rx1 - rx0 >= 4) {
             paint(rx0, y, rx1, y + rh - 1, 4);
@@ -158,15 +221,82 @@
         }
       }
 
-      // Turnhalle south of Südflügel via one Quergang
+      // E–W Stichgänge off Quergänge (short branches with Klassen pockets)
+      const branchHalls = [];
+      for (let ci = 0; ci < crossXs.length; ci++) {
+        if (rand() > 0.58) continue;
+        const cx = crossXs[ci];
+        const betweenNM = rand() < 0.5;
+        // Sit just off an E–W hall into the classroom band → T-junction branch
+        const by0 = betweenNM ? hallN1 + 2 : hallM1 + 2;
+        const by1 = by0 + hallW - 1;
+        if (by1 >= hallS0 - 1) continue;
+        if (halls.some((h) => by0 <= h.y1 && by1 >= h.y0)) continue;
+        const goEast = rand() < 0.5;
+        const len = 9 + ((rand() * 7) | 0);
+        let bx0;
+        let bx1;
+        if (goEast) {
+          bx0 = cx + qw;
+          bx1 = Math.min(W - 4, bx0 + len - 1);
+          // Stop before next full Quergang / Ostflügel
+          const next = crossXs.find((c) => c > cx);
+          if (next) bx1 = Math.min(bx1, next - 2);
+          bx1 = Math.min(bx1, wingX0 - 2);
+        } else {
+          bx1 = cx - 1;
+          bx0 = Math.max(westWingX1 + 2, bx1 - len + 1);
+          const prev = [...crossXs].reverse().find((c) => c < cx);
+          if (prev != null) bx0 = Math.max(bx0, prev + qw + 1);
+        }
+        if (bx1 - bx0 < 6) continue;
+        paint(bx0, by0, bx1, by1, 1);
+        // Mouth into the Quergang
+        paint(cx, by0, cx + qw - 1, by1, 1);
+        branchHalls.push({
+          x0: bx0, x1: bx1, y0: by0, y1: by1, mid: by0 + hallW / 2, from: cx,
+        });
+        // Rooms along the branch (north and/or south face)
+        const placeBranchRooms = (side, y0, y1) => {
+          let x = bx0 + 1;
+          while (x < bx1 - 4) {
+            const rw = 4 + ((rand() * 3) | 0);
+            if (x + rw > bx1 - 1) break;
+            paint(x, y0, x + rw - 1, y1, 4);
+            rooms.push({
+              side, hallY: side === "n" ? by0 : by1, x0: x, y0, x1: x + rw - 1, y1,
+            });
+            x += rw + 1 + ((rand() * 2) | 0);
+          }
+        };
+        if (by0 - 4 > 1 && !halls.some((h) => by0 - 1 >= h.y0 && by0 - 1 <= h.y1)) {
+          placeBranchRooms("n", Math.max(1, by0 - roomD + 1), by0 - 1);
+        }
+        if (by1 + 4 < H - 2 && !halls.some((h) => by1 + 1 >= h.y0 && by1 + 1 <= h.y1)) {
+          placeBranchRooms("s", by1 + 1, Math.min(H - 3, by1 + roomD - 1));
+        }
+      }
+      if (branchHalls.length < 1 && rand() < 0.85) continue;
+
+      // Turnhalle south of Südflügel via one Quergang (+ optional second linker)
       const gymLink = crossXs[1 + ((rand() * Math.max(1, crossXs.length - 1)) | 0)] || crossXs[0];
       const qx = gymLink;
       const gymTop = hallS1 + 6 + ((rand() * 3) | 0);
       paint(qx, hallS1, qx + qw - 1, gymTop, 1);
-      const gx0 = Math.max(4, qx - 10);
-      const gx1 = Math.min(W - 5, qx + qw + 12);
-      paint(gx0, gymTop, gx1, Math.min(H - 3, gymTop + 10), 6);
+      // Second gym approach from another Quergang → more routing choices
+      let qx2 = null;
+      {
+        const others = crossXs.filter((c) => Math.abs(c - qx) >= qw + 10);
+        if (others.length && rand() < 0.75) {
+          qx2 = others[((rand() * others.length) | 0)];
+          paint(qx2, hallS1, qx2 + qw - 1, gymTop, 1);
+        }
+      }
+      const gx0 = Math.max(4, Math.min(qx, qx2 ?? qx) - 10);
+      const gx1 = Math.min(W - 5, Math.max(qx, qx2 ?? qx) + qw + 12);
+      paint(gx0, gymTop, gx1, Math.min(H - 3, gymTop + 11), 6);
       paint(qx, gymTop, qx + qw - 1, gymTop, 1);
+      if (qx2 != null) paint(qx2, gymTop, qx2 + qw - 1, gymTop, 1);
 
       // Rooms south of Südflügel (beside gym linker)
       {
@@ -175,9 +305,13 @@
         while (x < W - 10) {
           const rw = 5 + ((rand() * 3) | 0);
           if (x + rw >= W - 3) break;
-          // Skip over gym linker
+          // Skip over gym linker(s)
           if (x <= qx + qw && x + rw >= qx) {
             x = qx + qw + 1;
+            continue;
+          }
+          if (qx2 != null && x <= qx2 + qw && x + rw >= qx2) {
+            x = qx2 + qw + 1;
             continue;
           }
           paint(x, hallS1 + 1, x + rw - 1, maxY, 4);
@@ -188,21 +322,29 @@
         }
       }
 
-      // WC blocks near vestibules on Haupt + Süd
+      // WC blocks near vestibules on Haupt + Süd + wings
       paint(1, hallM1 + 1, 4, Math.min(hallM1 + 5, southBand1), 5);
       paint(W - 6, hallM1 + 1, W - 3, Math.min(hallM1 + 5, southBand1), 5);
       paint(1, hallS1 + 1, 4, Math.min(hallS1 + 5, gymTop - 1), 5);
       paint(W - 6, hallN0 - 5, W - 3, hallN0 - 1, 5);
+      paint(westWingX1 + 1, hallN0 - 5, westWingX1 + 4, hallN0 - 1, 5);
 
       // Re-carve halls over rooms that may have bled
       for (const h of halls) {
         paint(1, h.y0, W - 2, h.y1, 1);
-        paint(1, h.y0 - 1, 7, h.y1 + 1, 1);
-        paint(W - 8, h.y0 - 1, W - 2, h.y1 + 1, 1);
+        paint(1, h.y0 - 1, 8, h.y1 + 1, 1);
+        paint(W - 9, h.y0 - 1, W - 2, h.y1 + 1, 1);
       }
       for (const cx of crossXs) paint(cx, hallN0, cx + qw - 1, hallS1, 1);
+      for (const pc of partialCrosses) paint(pc.x, pc.y0, pc.x + pc.w - 1, pc.y1, 1);
+      for (const b of branchHalls) {
+        paint(b.x0, b.y0, b.x1, b.y1, 1);
+        paint(b.from, b.y0, b.from + qw - 1, b.y1, 1);
+      }
       paint(qx, hallS1, qx + qw - 1, gymTop, 1);
+      if (qx2 != null) paint(qx2, hallS1, qx2 + qw - 1, gymTop, 1);
       paint(wingX0, hallN0, wingX1, wingY1, 1);
+      paint(westWingX0, hallN0, westWingX1, wingY1, 1);
 
       // Seal room tiles that border halls → solid door walls
       const toSeal = [];
@@ -335,6 +477,17 @@
             }
           }
           punchWallRuns(cells, false);
+        } else if (r.side === "w") {
+          // Westflügel: hall west of room
+          for (let y = r.y0; y <= r.y1; y++) {
+            for (let x = r.x0; x <= r.x1; x++) {
+              if (map[y][x] !== 0) continue;
+              if (!hallish.has(map[y]?.[x - 1])) continue;
+              if (!roomTiles.has(map[y]?.[x + 1])) continue;
+              cells.push({ x, y, hallDx: -1, hallDy: 0 });
+            }
+          }
+          punchWallRuns(cells, false);
         }
       }
 
@@ -412,19 +565,39 @@
         for (let y = hallN1 + 2; y < hallS0; y += 3) {
           // Skip E–W hall bands (open intersections) — wall check also rejects these
           if (halls.some((h) => y >= h.y0 && y <= h.y1)) continue;
+          if (branchHalls.some((b) => y >= b.y0 && y <= b.y1)) continue;
           placeLockerAgainst(cx, y, -1, 0);
           placeLockerAgainst(cx + qw - 1, y, 1, 0);
+        }
+      }
+      for (const pc of partialCrosses) {
+        for (let y = pc.y0 + 2; y < pc.y1 - 1; y += 3) {
+          if (halls.some((h) => y >= h.y0 && y <= h.y1)) continue;
+          placeLockerAgainst(pc.x, y, -1, 0);
+          placeLockerAgainst(pc.x + pc.w - 1, y, 1, 0);
+        }
+      }
+      for (const b of branchHalls) {
+        for (let xx = b.x0 + 2; xx < b.x1 - 1; xx += 4) {
+          placeLockerAgainst(xx, b.y0, 0, -1);
+          placeLockerAgainst(xx, b.y1, 0, 1);
         }
       }
       for (let y = hallS1 + 2; y < gymTop; y += 3) {
         placeLockerAgainst(qx, y, -1, 0);
         placeLockerAgainst(qx + qw - 1, y, 1, 0);
+        if (qx2 != null) {
+          placeLockerAgainst(qx2, y, -1, 0);
+          placeLockerAgainst(qx2 + qw - 1, y, 1, 0);
+        }
       }
       for (let y = hallN0 + 1; y < hallS1; y += 4) {
-        // Ostflügel edges: only where a real wall flanks the wing (not hall crossings)
+        // Ost-/Westflügel edges: only where a real wall flanks the wing (not hall crossings)
         if (halls.some((h) => y >= h.y0 && y <= h.y1)) continue;
         placeLockerAgainst(wingX0, y, -1, 0);
         placeLockerAgainst(wingX1, y, 1, 0);
+        placeLockerAgainst(westWingX0, y, -1, 0);
+        placeLockerAgainst(westWingX1, y, 1, 0);
       }
       // Final sweep: cull any Spind that lost its wall (belt-and-suspenders)
       for (let i = lockers.length - 1; i >= 0; i--) {
@@ -483,10 +656,10 @@
         }
       }
       if (!seen.has(`${exit.x},${exit.y}`)) continue;
-      if (lockers.length < 16) continue;
-      if (rooms.length < 18) continue;
+      if (lockers.length < 24) continue;
+      if (rooms.length < 26) continue;
 
-      // Lehrer patrol across all halls + crosses + gym
+      // Lehrer patrol across all halls + crosses + branches + gym
       const patrol = [];
       for (const h of halls) {
         for (let px = 4; px < W - 4; px += 7) {
@@ -503,10 +676,30 @@
           if (walk.has(map[py]?.[tx])) patrol.push({ x: qcx, y: py + 0.5 });
         }
       }
+      for (const pc of partialCrosses) {
+        const qcx = pc.x + pc.w / 2;
+        for (let py = pc.y0 + 2; py < pc.y1; py += 5) {
+          const tx = Math.floor(qcx);
+          if (walk.has(map[py]?.[tx])) patrol.push({ x: qcx, y: py + 0.5 });
+        }
+      }
+      for (const b of branchHalls) {
+        for (let px = b.x0 + 2; px < b.x1 - 1; px += 6) {
+          const ty = Math.floor(b.mid);
+          if (walk.has(map[ty]?.[px])) patrol.push({ x: px + 0.5, y: b.mid });
+        }
+      }
       const qcx = qx + qw / 2;
       for (let py = hallS1 + 2; py <= Math.min(gymTop + 2, H - 4); py += 4) {
         const tx = Math.floor(qcx);
         if (walk.has(map[py]?.[tx])) patrol.push({ x: qcx, y: py + 0.5 });
+      }
+      if (qx2 != null) {
+        const qcxB = qx2 + qw / 2;
+        for (let py = hallS1 + 2; py <= Math.min(gymTop + 2, H - 4); py += 5) {
+          const tx = Math.floor(qcxB);
+          if (walk.has(map[py]?.[tx])) patrol.push({ x: qcxB, y: py + 0.5 });
+        }
       }
       const gymCx = (gx0 + gx1) / 2;
       if (walk.has(map[Math.min(H - 4, gymTop + 3)]?.[Math.floor(gymCx)])) {
@@ -514,7 +707,7 @@
         patrol.push({ x: gx0 + 2.5, y: gymTop + 3.5 });
         patrol.push({ x: gx1 - 2.5, y: gymTop + 3.5 });
       }
-      if (patrol.length < 10) continue;
+      if (patrol.length < 14) continue;
 
       const teacher = spawnWest
         ? { x: W - 10.5, y: halls[0].mid }
@@ -548,26 +741,39 @@
         const ccx = cx + qw / 2;
         for (let py = hallN1 + 3; py < hallS0; py += 5) lightSpots.push([ccx, py + 0.5]);
       }
+      for (const pc of partialCrosses) {
+        const ccx = pc.x + pc.w / 2;
+        for (let py = pc.y0 + 2; py < pc.y1; py += 5) lightSpots.push([ccx, py + 0.5]);
+      }
+      for (const b of branchHalls) {
+        for (let px = b.x0 + 2; px < b.x1; px += 5) lightSpots.push([px + 0.5, b.mid]);
+      }
       for (let py = hallS1 + 3; py < gymTop; py += 4) lightSpots.push([qcx, py + 0.5]);
       for (let py = hallM0 + 2; py < hallS1; py += 5) {
         lightSpots.push([wingX0 + hallW / 2, py + 0.5]);
+        lightSpots.push([westWingX0 + hallW / 2, py + 0.5]);
       }
       lightSpots.push([gymCx, gymTop + 3.5], [exit.x + 0.5, exit.y + 0.5], [spawn.x, spawn.y]);
 
       const lookYaw = spawnWest ? -Math.PI / 2 : Math.PI / 2;
-      const crosses = crossXs.map((cx) => ({ x: cx, w: qw, y0: hallN0, y1: hallS1 }));
+      const crosses = [
+        ...crossXs.map((cx) => ({ x: cx, w: qw, y0: hallN0, y1: hallS1 })),
+        ...partialCrosses,
+      ];
 
       return {
         seed, W, H, map, lockers, exit, spawn, patrol, teacher,
         doorwayProps, lightSpots, lookYaw,
         hallY0, hallY1, qx, qw, gymTop, midY, gymCx,
-        halls, crosses, wingX0, wingX1, rooms: rooms.length,
+        halls, crosses, wingX0, wingX1,
+        westWingX0, westWingX1, branches: branchHalls.length,
+        partials: partialCrosses.length, rooms: rooms.length,
       };
     }
 
-    // Compact fallback (still multi-hall) if procedural retries fail
-    const W = 56;
-    const H = 48;
+    // Compact fallback (still multi-wing / multi-cross) if procedural retries fail
+    const W = 72;
+    const H = 58;
     const map = Array.from({ length: H }, () => Array(W).fill(0));
     const paintFb = (x0, y0, x1, y1, t) => {
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -576,23 +782,28 @@
     };
     const halls = [
       { y0: 8, y1: 10, mid: 9, name: "nord" },
-      { y0: 20, y1: 22, mid: 21, name: "haupt" },
-      { y0: 32, y1: 34, mid: 33, name: "sued" },
+      { y0: 22, y1: 24, mid: 23, name: "haupt" },
+      { y0: 36, y1: 38, mid: 37, name: "sued" },
     ];
     for (const h of halls) paintFb(1, h.y0, W - 2, h.y1, 1);
-    paintFb(12, 8, 15, 34, 1);
-    paintFb(30, 8, 33, 34, 1);
-    paintFb(44, 8, 47, 34, 1);
-    paintFb(12, 34, 15, 40, 1);
-    paintFb(8, 40, 28, H - 3, 6);
+    paintFb(10, 8, 13, 38, 1);
+    paintFb(24, 8, 27, 38, 1);
+    paintFb(38, 8, 41, 38, 1);
+    paintFb(52, 8, 55, 38, 1);
+    // Partial branch + west/east wing stubs
+    paintFb(16, 8, 19, 24, 1);
+    paintFb(6, 8, 8, 38, 1);
+    paintFb(60, 8, 63, 38, 1);
+    paintFb(24, 38, 27, 46, 1);
+    paintFb(12, 46, 40, H - 3, 6);
     for (let x = 3; x < W - 4; x += 5) {
       paintFb(x, 2, x + 3, 7, 4);
-      paintFb(x, 11, x + 3, 16, 4);
-      paintFb(x, 23, x + 3, 28, 4);
-      paintFb(x, 35, x + 3, 38, 4);
+      paintFb(x, 11, x + 3, 18, 4);
+      paintFb(x, 25, x + 3, 32, 4);
+      paintFb(x, 39, x + 3, 44, 4);
     }
-    paintFb(2, 23, 5, 27, 5);
-    map[36][W - 3] = 3;
+    paintFb(2, 25, 5, 29, 5);
+    map[40][W - 3] = 3;
     const lockers = [];
     for (const h of halls) {
       for (let x = 4; x < W - 4; x += 4) {
@@ -608,23 +819,26 @@
     }
     return {
       seed, W, H, map, lockers,
-      exit: { x: W - 3, y: 36 },
-      spawn: { x: 3.5, y: 21 },
+      exit: { x: W - 3, y: 40 },
+      spawn: { x: 3.5, y: 23 },
       patrol: halls.flatMap((h) => [
-        { x: 8, y: h.mid }, { x: 24, y: h.mid }, { x: 40, y: h.mid },
+        { x: 8, y: h.mid }, { x: 28, y: h.mid }, { x: 48, y: h.mid },
       ]),
-      teacher: { x: 40, y: 9 },
+      teacher: { x: 48, y: 9 },
       doorwayProps: [],
-      lightSpots: halls.flatMap((h) => [[8, h.mid], [24, h.mid], [40, h.mid]]),
+      lightSpots: halls.flatMap((h) => [[8, h.mid], [28, h.mid], [48, h.mid]]),
       lookYaw: -Math.PI / 2,
-      hallY0: 20, hallY1: 22, qx: 12, qw: 4, gymTop: 40, midY: 21, gymCx: 18,
+      hallY0: 22, hallY1: 24, qx: 24, qw: 4, gymTop: 46, midY: 23, gymCx: 26,
       halls,
       crosses: [
-        { x: 12, w: 4, y0: 8, y1: 34 },
-        { x: 30, w: 4, y0: 8, y1: 34 },
-        { x: 44, w: 4, y0: 8, y1: 34 },
+        { x: 10, w: 4, y0: 8, y1: 38 },
+        { x: 24, w: 4, y0: 8, y1: 38 },
+        { x: 38, w: 4, y0: 8, y1: 38 },
+        { x: 52, w: 4, y0: 8, y1: 38 },
+        { x: 16, w: 4, y0: 8, y1: 24 },
       ],
-      wingX0: 50, wingX1: 53, rooms: 20,
+      wingX0: 60, wingX1: 63, westWingX0: 6, westWingX1: 8,
+      branches: 0, partials: 1, rooms: 28,
     };
   }
 
