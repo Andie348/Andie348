@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="gauges-compact-v28">
+<meta name="himmels-build" content="gauges-space-v29">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -115,10 +115,9 @@ button.optb{padding:9px 14px;font-size:12px;border-radius:12px}
 #tBrake{right:112px;bottom:18px;border-color:rgba(251,191,36,.65);min-height:52px}
 #tCam{right:112px;bottom:82px;border-color:rgba(56,189,248,.65);min-height:52px}
 #tPause{right:14px;top:14px;min-width:56px;min-height:48px;border-radius:14px;font-size:16px}
-#tLook{right:18%;top:18%;width:42%;height:42%;border-radius:24px;border:1px dashed rgba(56,189,248,.35);
-  background:rgba(8,12,22,.12);display:flex;align-items:flex-start;justify-content:flex-end;padding:10px 12px;
-  box-shadow:inset 0 0 40px rgba(56,189,248,.06)}
-#tLook span{font:800 10px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;color:rgba(56,189,248,.7);pointer-events:none}
+/* Unsichtbare Blickfläche für Rundum – kein sichtbarer LOOK-Kasten */
+#tLook{right:18%;top:16%;width:44%;height:46%;border:0;background:transparent;box-shadow:none;padding:0}
+#tLook span{display:none!important}
 body:not(.touch) #tLook{display:none!important}
 #joy{border:3px solid rgba(56,189,248,.4);box-shadow:inset 0 0 28px rgba(56,189,248,.14),0 10px 28px rgba(0,0,0,.4)}
 #tthr{border:3px solid rgba(251,191,36,.4);box-shadow:inset 0 0 20px rgba(251,191,36,.12)}
@@ -2119,13 +2118,16 @@ function drawHud(){
     hctx.fillText(unit,0,big?13:11);
   }
 
-  /* Unten mittig, eng und groß – ohne schwebende PWR/AGL-Leiste */
+  /* Unten mittig – Abstand größer als Durchmesser, sonst überlappen die Ringe */
   const touchUI=isTouch, shortUI=touchUI&&h<480;
-  const gaugeR=touchUI?(shortUI?44:56):60;
-  const clusterY=h-(touchUI?(shortUI?gaugeR+8:gaugeR+12):72);
   const gMin=touchUI?(shortUI?196:238):w*.14, gMax=touchUI?(shortUI?w-228:w-268):w*.86;
-  let gGap=touchUI?(shortUI?gaugeR*2.08:gaugeR*2.12):gaugeR*2.2;
-  while(w/2-1.5*gGap<gMin||w/2+1.5*gGap>gMax)gGap*=0.97;
+  const gSpan=Math.max(220,gMax-gMin);
+  let gaugeR=touchUI?(shortUI?42:52):58;
+  let gGap=(gaugeR+8)*2+(touchUI?16:14);
+  /* Passt der Cluster nicht in die freie Mitte: erst Lücke halten, dann Scheiben verkleinern */
+  while(3*gGap>gSpan&&gaugeR>34){gaugeR-=1;gGap=(gaugeR+8)*2+(touchUI?14:12);}
+  gGap=Math.min(gGap,gSpan/3);
+  const clusterY=h-(touchUI?(shortUI?gaugeR+8:gaugeR+12):72);
   const gx0=w/2-1.5*gGap, gx1=w/2-0.5*gGap, gx2=w/2+0.5*gGap, gx3=w/2+1.5*gGap;
 
   /* Fahrtmesser (ASI) */
@@ -2228,7 +2230,7 @@ function drawHud(){
   hctx.fillStyle='#22d3ee';hctx.beginPath();hctx.moveTo(cx,cy+ch+1);hctx.lineTo(cx-6,cy+ch+9);hctx.lineTo(cx+6,cy+ch+9);hctx.closePath();hctx.fill();
   hctx.fillStyle='#f8fafc';hctx.font='700 12px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
   hctx.fillText(String(Math.round(P.hdg)%360).padStart(3,'0')+'°',cx,cy+ch+10);
-  if(camMode===3){hctx.fillStyle='#38bdf8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.fillText(isTouch?'RUNDUM · LOOK-Feld ziehen':'RUNDUM · mit Maus ziehen · Rad zoomen',cx,cy+ch+24);}
+  if(camMode===3){hctx.fillStyle='#38bdf8';hctx.font='700 10px ui-monospace,Menlo,monospace';hctx.fillText(isTouch?'RUNDUM · in der Mitte ziehen':'RUNDUM · mit Maus ziehen · Rad zoomen',cx,cy+ch+24);}
 
   /* Markierungen der übrigen Ziele */
   hctx.strokeStyle='rgba(251,191,36,.75)';hctx.lineWidth=1.5;
@@ -3273,7 +3275,7 @@ function startGame(mode,md,keep){
   for(const k in act)act[k]=false;
   show('menu',false);show('over',false);show('pause',false);show('save',false);show('gift',false);show('ui',true);
   const armed=gunOn();show('tFire',armed);show('tRkt',armed);show('tFlr',armed);show('ammoHud',armed);
-  $('keys').textContent='C Kamera (Rundum) · ziehen/LOOK schauen · P Pause · M Ton'+(armed?' · X Kanone · V Rakete · Z Flares':'');
+  $('keys').textContent='C Kamera (Rundum) · ziehen zum Schauen · P Pause · M Ton'+(armed?' · X Kanone · V Rakete · Z Flares':'');
   syncLookPad();syncMpCodeHud();
   $('pTxt').textContent=MP?'Achtung: Im Mehrspieler-Spiel fliegt dein Flugzeug währenddessen weiter!':'Durchatmen. Das Flugzeug wartet auf dich.';
   $('bMenu').textContent=MP?'Runde beenden':'Hauptmenü';
