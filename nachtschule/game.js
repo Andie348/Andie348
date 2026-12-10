@@ -1,16 +1,18 @@
 (() => {
   "use strict";
 
-  // Large school footprint (tiles ≈ 1 m). Main halls are 3–4 tiles wide.
-  const W = 44;
-  const H = 32;
+  // Flurschule footprint (tiles ≈ 1 m). Hauptflur is 4 tiles (~4 m) wide.
+  // Layout: docs/floorplan.md — inspired by Gemeindeschulhaus Kurfürstenstraße
+  // (Berlin 1869, Architekturmuseum TU Berlin, CC0), adapted for gameplay.
+  const W = 50;
+  const H = 36;
   const WALL_H = 3.15;
   const EYE = 1.55;
   const BASE_FOV = 68;
   const LOOK_SENS = 0.0022;
   const TOUCH_LOOK = 0.0034;
 
-  // 0 wall, 1 floor, 2 locker, 3 exit, 4 classroom
+  // 0 wall, 1 hall, 2 locker, 3 exit, 4 classroom, 5 WC, 6 Turnhalle/Aula
   function makeSchoolMap() {
     const map = Array.from({ length: H }, () => Array(W).fill(0));
     const paint = (x0, y0, x1, y1, tile) => {
@@ -22,57 +24,80 @@
       }
     };
 
-    // —— Primary halls (wide, continuous) ——
-    paint(1, 6, 42, 9, 1);   // north E–W hall (4 wide)
-    paint(1, 21, 42, 24, 1);  // south E–W hall
-    paint(4, 6, 7, 24, 1);    // west N–S
-    paint(20, 6, 23, 24, 1);  // mid N–S
-    paint(36, 6, 39, 24, 1);  // east N–S
+    // —— Vorhalle (west) + Mittelkorridor / Hauptflur (4 wide) + Ost-Vorhalle ——
+    paint(1, 9, 6, 13, 1);     // west vestibule / spawn
+    paint(7, 9, 43, 12, 1);    // Hauptflur E–W
+    paint(44, 8, 48, 14, 1);   // east Treppenhaus / Nebeneingang
+    paint(45, 14, 48, 16, 1);  // EXIT approach alcove
 
-    // cross stubs / side corridors
-    paint(8, 14, 19, 16, 1);
-    paint(24, 14, 35, 16, 1);
-    paint(1, 3, 3, 5, 1);     // spawn alcove link
-    paint(40, 24, 42, 28, 1);  // exit approach
+    // —— Quergang → Turnhalle (south wing) ——
+    paint(13, 13, 18, 24, 1);  // N–S cross from flur into gym
+    paint(19, 21, 22, 24, 1);  // short side stub
+    paint(10, 16, 12, 17, 1);  // link K6 ↔ Quergang
 
-    // —— Classrooms (painted flush; sealed to walls below) ——
-    paint(8, 1, 18, 5, 4);
-    paint(24, 1, 34, 5, 4);
-    paint(8, 10, 18, 13, 4);
-    paint(24, 10, 34, 13, 4);
-    paint(8, 17, 18, 20, 4);
-    paint(24, 17, 34, 20, 4);
-    paint(8, 25, 18, 30, 4);
-    paint(24, 25, 34, 30, 4);
-    paint(1, 10, 3, 20, 4);
-    paint(40, 10, 42, 20, 4);
+    // —— North Klassenzimmer (flush against flur; sealed below) ——
+    paint(2, 1, 9, 8, 4);     // K1
+    paint(11, 1, 18, 8, 4);   // K2
+    paint(20, 1, 27, 8, 4);   // K3
+    paint(29, 1, 36, 8, 4);   // K4
+    paint(38, 1, 45, 8, 4);   // K5
 
-    // Doorways through room walls into halls (tile centers of openings)
+    // —— South Klassenzimmer / Lehrerzimmer ——
+    paint(2, 13, 9, 20, 4);     // K6
+    paint(20, 13, 26, 20, 4);   // K7 (east of Quergang)
+    paint(28, 13, 33, 20, 4);   // Lehrerzimmer
+    paint(35, 13, 40, 20, 4);   // K8
+
+    // —— Abortanlagen (WC) — keep clear of EXIT alcove ——
+    paint(1, 15, 5, 20, 5);     // west WC off vestibule
+    paint(41, 15, 44, 20, 5);   // east WC (west of EXIT alcove)
+
+    // Re-assert halls that rooms must not overwrite
+    paint(13, 13, 18, 24, 1);
+    paint(10, 16, 12, 17, 1);
+    paint(45, 14, 48, 16, 1);
+    paint(44, 8, 48, 14, 1);
+    paint(7, 9, 43, 12, 1);
+    paint(1, 9, 6, 13, 1);
+
+    // —— Turnhalle / Versammlungssaal ——
+    paint(6, 25, 34, 33, 6);
+    paint(13, 24, 18, 24, 1); // keep gym door strip as hall before seal
+
+    // Door openings (punched after seal)
     const doors = [
-      // north rooms → north hall
-      [12, 5], [13, 5], [28, 5], [29, 5],
-      // mid-north rooms → north hall / mid corridor
-      [12, 10], [13, 10], [28, 10], [29, 10],
-      [12, 13], [13, 13], [28, 13], [29, 13],
-      // mid-south rooms → mid corridor / south hall
-      [12, 17], [13, 17], [28, 17], [29, 17],
-      [12, 20], [13, 20], [28, 20], [29, 20],
-      // south rooms → south hall
-      [12, 25], [13, 25], [28, 25], [29, 25],
-      // west / east side rooms → N–S halls
-      [3, 12], [3, 18], [40, 12], [40, 18],
+      // north Klassen → Hauptflur
+      [5, 8], [6, 8],
+      [14, 8], [15, 8],
+      [23, 8], [24, 8],
+      [32, 8], [33, 8],
+      [41, 8], [42, 8],
+      // south Klassen / Lehrer → flur
+      [5, 13], [6, 13],
+      [22, 13], [23, 13],
+      [30, 13], [31, 13],
+      [37, 13], [38, 13],
+      // west WC ↔ vestibule
+      [3, 14], [3, 15],
+      // east WC ↔ Nebeneingang
+      [44, 14], [43, 15],
+      // Quergang → Turnhalle (through sealed gym lip)
+      [15, 25], [16, 25], [17, 25],
+      // K6 ↔ side link to Quergang
+      [9, 16], [9, 17],
     ];
 
-    // Seal: classroom tiles that touch halls become solid walls (closed rooms)
+    // Seal room tiles that touch halls into solid walls (closed rooms)
+    const roomTiles = new Set([4, 5, 6]);
+    const hallish = new Set([1, 2, 3]);
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     const toSeal = [];
     for (let y = 1; y < H - 1; y++) {
       for (let x = 1; x < W - 1; x++) {
-        if (map[y][x] !== 4) continue;
+        if (!roomTiles.has(map[y][x])) continue;
         let bordersHall = false;
         for (const [dx, dy] of dirs) {
-          const t = map[y + dy][x + dx];
-          if (t === 1 || t === 2 || t === 3) {
+          if (hallish.has(map[y + dy][x + dx])) {
             bordersHall = true;
             break;
           }
@@ -82,26 +107,26 @@
     }
     for (const [x, y] of toSeal) map[y][x] = 0;
 
-    // Punch door openings after sealing
     for (const [x, y] of doors) {
       if (x > 0 && y > 0 && x < W - 1 && y < H - 1) map[y][x] = 1;
     }
 
-    // —— Spinde (interactive lockers) ——
+    // —— Spinde along Hauptflur walls (leave center free) ——
     const lockers = [
-      [5, 7], [5, 8], [10, 7], [15, 8], [25, 7], [30, 8], [35, 7],
-      [5, 22], [5, 23], [10, 22], [15, 23], [25, 22], [30, 23], [35, 22],
-      [21, 14], [22, 15], [6, 15], [37, 15],
-      [41, 25], [41, 26],
+      [8, 9], [12, 9], [16, 9], [24, 9], [28, 9], [32, 9], [36, 9], [40, 9],
+      [8, 12], [12, 12], [20, 12], [24, 12], [28, 12], [32, 12], [36, 12], [40, 12],
+      [4, 11], [46, 11],
+      [14, 22], [18, 22], [21, 23],
+      [46, 15], [47, 15],
     ];
     for (const [x, y] of lockers) {
       if (map[y]?.[x] === 1) map[y][x] = 2;
     }
 
-    // EXIT (far south-east)
-    map[27][41] = 3;
-    map[28][41] = 1;
-    map[27][40] = 1;
+    // EXIT — east Nebeneingang
+    map[15][47] = 3;
+    map[16][47] = 1;
+    map[15][46] = 1;
 
     return map;
   }
@@ -115,19 +140,23 @@
     }
   }
 
-  const EXIT = { x: 41, y: 27 };
-  const SPAWN = { x: 2.5, y: 7.5 };
+  const EXIT = { x: 47, y: 15 };
+  const SPAWN = { x: 3.5, y: 11.0 };
 
   const PATROL = [
-    { x: 6.5, y: 7.5 },
-    { x: 22.0, y: 7.5 },
-    { x: 37.5, y: 7.5 },
-    { x: 37.5, y: 15.0 },
-    { x: 37.5, y: 22.5 },
-    { x: 22.0, y: 22.5 },
-    { x: 6.5, y: 22.5 },
-    { x: 6.5, y: 15.0 },
-    { x: 22.0, y: 15.0 },
+    { x: 5.5, y: 11.0 },
+    { x: 16.0, y: 10.5 },
+    { x: 28.0, y: 10.5 },
+    { x: 40.0, y: 10.5 },
+    { x: 46.0, y: 11.0 },
+    { x: 46.0, y: 13.5 },
+    { x: 16.0, y: 16.0 },
+    { x: 16.0, y: 22.5 },
+    { x: 20.0, y: 28.5 },
+    { x: 12.0, y: 28.5 },
+    { x: 16.0, y: 22.5 },
+    { x: 16.0, y: 13.0 },
+    { x: 10.0, y: 10.5 },
   ];
 
   const canvas = document.getElementById("game");
@@ -188,8 +217,8 @@
       staminaLocked: false,
     },
     teacher: {
-      x: 37.5,
-      y: 22.5,
+      x: 40.0,
+      y: 10.5,
       r: 0.38,
       speed: 1.95,
       chaseSpeed: 3.05,
@@ -305,6 +334,36 @@
     }
   });
 
+  const texFloorWC = makeCanvasTexture(64, (ctx, s) => {
+    ctx.fillStyle = "#1e2826";
+    ctx.fillRect(0, 0, s, s);
+    const tile = s / 4;
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const shade = 28 + ((gx + gy) % 2) * 8;
+        ctx.fillStyle = `rgb(${shade},${shade + 6},${shade + 4})`;
+        ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
+      }
+    }
+    ctx.strokeStyle = "rgba(60,80,75,0.35)";
+    ctx.strokeRect(2, 2, s - 4, s - 4);
+  });
+
+  const texFloorGym = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#2a2418";
+    ctx.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 10) {
+      const shade = 38 + ((x / 10) % 2) * 6;
+      ctx.fillStyle = `rgb(${shade + 8},${shade},${shade - 6})`;
+      ctx.fillRect(x, 0, 9, s);
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      ctx.fillRect(x + 8, 0, 1, s);
+    }
+    ctx.strokeStyle = "rgba(180,160,90,0.25)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(s * 0.15, s * 0.15, s * 0.7, s * 0.7);
+  });
+
   const texCeil = makeCanvasTexture(64, (ctx, s) => {
     ctx.fillStyle = "#141a17";
     ctx.fillRect(0, 0, s, s);
@@ -339,6 +398,8 @@
     wainscot: new THREE.MeshLambertMaterial({ color: 0x3a342c }),
     floor: new THREE.MeshLambertMaterial({ map: texFloor, color: 0xffffff }),
     floorClass: new THREE.MeshLambertMaterial({ map: texFloorClass, color: 0xffffff }),
+    floorWC: new THREE.MeshLambertMaterial({ map: texFloorWC, color: 0xffffff }),
+    floorGym: new THREE.MeshLambertMaterial({ map: texFloorGym, color: 0xffffff }),
     ceil: new THREE.MeshLambertMaterial({ map: texCeil, color: 0xffffff }),
     locker: new THREE.MeshLambertMaterial({ map: texLocker, color: 0xffffff }),
     lockerDoor: new THREE.MeshLambertMaterial({ color: 0x4a5c6a }),
@@ -393,7 +454,14 @@
   function walkable(tx, ty) {
     if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
     const t = MAP[ty][tx];
-    return t === 1 || t === 2 || t === 3 || t === 4;
+    return t === 1 || t === 2 || t === 3 || t === 4 || t === 5 || t === 6;
+  }
+
+  function floorMatFor(tile) {
+    if (tile === 4) return mats.floorClass;
+    if (tile === 5) return mats.floorWC;
+    if (tile === 6) return mats.floorGym;
+    return mats.floor;
   }
 
   function solidAt(x, y) {
@@ -604,6 +672,83 @@
     }
   }
 
+  /** Merge floors/ceilings by material for fewer meshes (mobile-friendly). */
+  function buildMergedFloors(parent) {
+    const used = Array.from({ length: H }, () => Array(W).fill(false));
+    const planeCache = new Map();
+    const planeGeo = (bw, bd) => {
+      const key = `${bw}x${bd}`;
+      let g = planeCache.get(key);
+      if (!g) {
+        g = new THREE.PlaneGeometry(bw, bd);
+        planeCache.set(key, g);
+      }
+      return g;
+    };
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const tile = MAP[y][x];
+        if (tile === 0 || used[y][x]) continue;
+        const baseMat = floorMatFor(tile);
+        let x1 = x;
+        while (
+          x1 + 1 < W &&
+          MAP[y][x1 + 1] !== 0 &&
+          floorMatFor(MAP[y][x1 + 1]) === baseMat &&
+          !used[y][x1 + 1]
+        ) {
+          x1++;
+        }
+        let y1 = y;
+        let canGrow = true;
+        while (canGrow && y1 + 1 < H) {
+          for (let xx = x; xx <= x1; xx++) {
+            if (
+              MAP[y1 + 1][xx] === 0 ||
+              floorMatFor(MAP[y1 + 1][xx]) !== baseMat ||
+              used[y1 + 1][xx]
+            ) {
+              canGrow = false;
+              break;
+            }
+          }
+          if (canGrow) y1++;
+        }
+        for (let yy = y; yy <= y1; yy++) {
+          for (let xx = x; xx <= x1; xx++) used[yy][xx] = true;
+        }
+        const bw = x1 - x + 1;
+        const bd = y1 - y + 1;
+        const cx = x + bw / 2;
+        const cz = y + bd / 2;
+        let floorMat = baseMat;
+        if (baseMat.map) {
+          floorMat = baseMat.clone();
+          floorMat.map = baseMat.map.clone();
+          floorMat.map.repeat.set(bw, bd);
+          floorMat.map.needsUpdate = true;
+        }
+        const floor = new THREE.Mesh(planeGeo(bw, bd), floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(cx, 0.01, cz);
+        parent.add(floor);
+
+        let ceilMat = mats.ceil;
+        if (mats.ceil.map) {
+          ceilMat = mats.ceil.clone();
+          ceilMat.map = mats.ceil.map.clone();
+          ceilMat.map.repeat.set(bw, bd);
+          ceilMat.map.needsUpdate = true;
+        }
+        const ceil = new THREE.Mesh(planeGeo(bw, bd), ceilMat);
+        ceil.rotation.x = Math.PI / 2;
+        ceil.position.set(cx, WALL_H - 0.01, cz);
+        parent.add(ceil);
+      }
+    }
+  }
+
   function buildWorld() {
     while (worldRoot.children.length) {
       const ch = worldRoot.children[0];
@@ -616,10 +761,8 @@
     // Exterior ground slab so floors never float over void
     addBox(worldRoot, mats.ground, W + 8, 0.5, H + 8, W / 2, -0.25, H / 2);
 
-    const floorGeo = new THREE.PlaneGeometry(1, 1);
-    const ceilGeo = new THREE.PlaneGeometry(1, 1);
-
     buildMergedWalls(worldRoot);
+    buildMergedFloors(worldRoot);
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -648,16 +791,6 @@
           }
           continue;
         }
-
-        const floor = new THREE.Mesh(floorGeo, tile === 4 ? mats.floorClass : mats.floor);
-        floor.rotation.x = -Math.PI / 2;
-        floor.position.set(cx, 0.01, cz);
-        worldRoot.add(floor);
-
-        const ceil = new THREE.Mesh(ceilGeo, mats.ceil);
-        ceil.rotation.x = Math.PI / 2;
-        ceil.position.set(cx, WALL_H - 0.01, cz);
-        worldRoot.add(ceil);
 
         const neighbors = [
           [1, 0, 0.48, 0, 0.96, 0.08, 0.12],
@@ -697,40 +830,48 @@
           addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx - 0.2, 0.35, cz + 0.12);
           addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx + 0.2, 0.35, cz + 0.12);
         }
+
+        if (tile === 5 && ((x + y) % 3 === 0)) {
+          addBox(worldRoot, mats.propDark, 0.45, 1.35, 0.12, cx, 0.7, cz);
+          addBox(worldRoot, mats.propMetal, 0.12, 0.08, 0.12, cx + 0.18, 0.9, cz + 0.1);
+        }
+
+        if (tile === 6 && ((x + y * 2) % 7 === 0)) {
+          addBox(worldRoot, mats.wallTrim, 0.9, 0.35, 0.35, cx, 0.2, cz);
+        }
       }
     }
 
-    addDoorway(worldRoot, 12.5, 5.5, false);
-    addDoorway(worldRoot, 28.5, 5.5, false);
-    addDoorway(worldRoot, 12.5, 13.5, false);
-    addDoorway(worldRoot, 28.5, 13.5, false);
-    addDoorway(worldRoot, 12.5, 17.5, false);
-    addDoorway(worldRoot, 28.5, 17.5, false);
-    addDoorway(worldRoot, 12.5, 20.5, false);
-    addDoorway(worldRoot, 28.5, 20.5, false);
-    addDoorway(worldRoot, 12.5, 25.5, false);
-    addDoorway(worldRoot, 28.5, 25.5, false);
-    addDoorway(worldRoot, 3.5, 12.5, true);
-    addDoorway(worldRoot, 40.5, 12.5, true);
-    addDoorway(worldRoot, 3.5, 18.5, true);
-    addDoorway(worldRoot, 40.5, 18.5, true);
+    // Classroom / WC / gym doorframes along Hauptflur & Quergang
+    const doorwayProps = [
+      [5.5, 8.5, false], [14.5, 8.5, false], [23.5, 8.5, false], [32.5, 8.5, false], [41.5, 8.5, false],
+      [5.5, 13.5, false], [22.5, 13.5, false], [30.5, 13.5, false], [37.5, 13.5, false],
+      [3.5, 14.5, true], [43.5, 14.5, true],
+      // Turnhalle uses a wide open Quergang (no single door leaf)
+      [9.5, 16.5, true],
+    ];
+    for (const [dx, dz, facingX] of doorwayProps) {
+      if (!solidAt(dx, dz)) addDoorway(worldRoot, dx, dz, facingX);
+    }
 
-    addNoticeBoard(worldRoot, 9.5, 1.7, 9.85, Math.PI);
-    addNoticeBoard(worldRoot, 22.0, 1.7, 9.85, Math.PI);
-    addNoticeBoard(worldRoot, 33.5, 1.7, 20.15, 0);
-    addNoticeBoard(worldRoot, 19.15, 1.7, 15.0, -Math.PI / 2);
+    addNoticeBoard(worldRoot, 10.5, 1.7, 8.85, Math.PI);
+    addNoticeBoard(worldRoot, 25.5, 1.7, 8.85, Math.PI);
+    addNoticeBoard(worldRoot, 34.5, 1.7, 12.85, 0);
+    addNoticeBoard(worldRoot, 15.85, 1.7, 18.0, -Math.PI / 2);
 
-    addTrashCan(worldRoot, 4.4, 6.4);
-    addTrashCan(worldRoot, 38.5, 9.2);
-    addTrashCan(worldRoot, 21.5, 21.4);
-    addFireExt(worldRoot, 8.2, 9.7, Math.PI);
-    addFireExt(worldRoot, 34.8, 20.3, 0);
+    addTrashCan(worldRoot, 2.4, 9.4);
+    addTrashCan(worldRoot, 43.5, 9.2);
+    addTrashCan(worldRoot, 15.5, 23.4);
+    addFireExt(worldRoot, 7.2, 8.7, Math.PI);
+    addFireExt(worldRoot, 34.8, 12.3, 0);
 
+    // Wall-mounted Spind banks (decorative) along flur
     const decoLockers = [
-      [9.5, 9.85, Math.PI], [14.5, 9.85, Math.PI], [26.5, 9.85, Math.PI], [32.5, 9.85, Math.PI],
-      [9.5, 20.15, 0], [14.5, 20.15, 0], [26.5, 20.15, 0], [32.5, 20.15, 0],
+      [10.5, 8.85, Math.PI], [19.5, 8.85, Math.PI], [30.5, 8.85, Math.PI], [38.5, 8.85, Math.PI],
+      [10.5, 12.85, 0], [19.5, 12.85, 0], [30.5, 12.85, 0], [38.5, 12.85, 0],
     ];
     for (const [lx, lz, rot] of decoLockers) {
+      if (solidAt(lx, lz + (rot === 0 ? -0.4 : 0.4))) continue;
       const g = new THREE.Group();
       g.position.set(lx, 0, lz);
       g.rotation.y = rot;
@@ -744,21 +885,23 @@
       worldRoot.add(g);
     }
 
-    for (let x = 4; x < 40; x += 4) {
-      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, 7.5);
-      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, 22.5);
+    for (let x = 6; x < 42; x += 4) {
+      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, 10.5);
+    }
+    for (let z = 26; z < 32; z += 3) {
+      addBox(worldRoot, mats.pipe, 8.0, 0.07, 0.07, 20.0, WALL_H - 0.25, z);
     }
 
     const lightSpots = [
-      [3.5, 7.5], [8.5, 7.5], [14.5, 7.5], [22.0, 7.5], [30.5, 7.5], [37.5, 7.5],
-      [3.5, 22.5], [8.5, 22.5], [14.5, 22.5], [22.0, 22.5], [30.5, 22.5], [37.5, 22.5],
-      [6.0, 15.0], [22.0, 15.0], [37.5, 15.0],
-      [12.5, 3.5], [28.5, 3.5], [12.5, 27.5], [28.5, 27.5],
-      [41.5, 27.5], [2.5, 7.5],
+      [3.5, 11.0], [8.5, 10.5], [14.5, 10.5], [22.0, 10.5], [30.5, 10.5], [38.5, 10.5], [46.0, 11.0],
+      [15.5, 16.0], [15.5, 22.0], [20.0, 28.5], [12.0, 28.5], [28.0, 28.5],
+      [5.5, 4.5], [14.5, 4.5], [23.5, 4.5], [32.5, 4.5], [41.5, 4.5],
+      [5.5, 17.0], [23.5, 17.0], [30.5, 17.0], [37.5, 17.0],
+      [3.0, 17.5], [45.0, 17.5], [47.0, 15.5],
     ];
     for (const [lx, lz] of lightSpots) {
       if (solidAt(lx, lz)) continue;
-      const pl = new THREE.PointLight(0xd8c090, 20, 11, 2);
+      const pl = new THREE.PointLight(0xd8c090, 18, 11, 2);
       pl.position.set(lx, 2.65, lz);
       worldRoot.add(pl);
       hallwayLights.push(pl);
@@ -1095,8 +1238,8 @@
     state.player.sprinting = false;
     state.player.staminaLocked = false;
     syncStaminaUI();
-    state.teacher.x = 37.5;
-    state.teacher.y = 22.5;
+    state.teacher.x = 40.0;
+    state.teacher.y = 10.5;
     state.teacher.mode = "patrol";
     state.teacher.patrolIdx = 0;
     state.teacher.searchT = 0;
@@ -1637,13 +1780,13 @@
       if (!running) resetGame();
       const p = state.player;
       const t = state.teacher;
-      // North hall: classroom doorway left, full sticker Lehrer centered ahead
-      p.x = 13.5;
-      p.y = 7.85;
+      // Hauptflur: classroom doorway left, full sticker Lehrer centered ahead
+      p.x = 14.5;
+      p.y = 10.85;
       look.yaw = -1.05;
       look.pitch = 0.05;
-      t.x = 16.6;
-      t.y = 7.9;
+      t.x = 18.0;
+      t.y = 10.9;
       t.mode = "chase";
       t.searchT = 8;
       t.lastSeen = { x: p.x, y: p.y };
@@ -1655,6 +1798,43 @@
       syncStaminaUI();
       showTeacherBubble(5000);
       return { px: p.x, py: p.y, tx: t.x, ty: t.y, yaw: look.yaw };
+    },
+    /** Demo: look east down the wide Hauptflur (Spinde + depth). */
+    poseLongHall() {
+      if (!running) resetGame();
+      const p = state.player;
+      const t = state.teacher;
+      p.x = 8.5;
+      p.y = 10.7;
+      p.hidden = false;
+      p.locker = null;
+      look.yaw = -Math.PI / 2; // face +X (east along flur)
+      look.pitch = -0.05;
+      t.x = 34.0;
+      t.y = 10.7;
+      t.mode = "patrol";
+      t.patrolIdx = 3;
+      t.facing = Math.PI;
+      p.stamina = 0.72;
+      p.sprinting = false;
+      p.staminaLocked = false;
+      syncStaminaUI();
+      return { px: p.x, py: p.y, yaw: look.yaw };
+    },
+    /** Demo: Turnhalle / Quergang view. */
+    poseGym() {
+      if (!running) resetGame();
+      const p = state.player;
+      p.x = 16.0;
+      p.y = 23.2;
+      p.hidden = false;
+      look.yaw = Math.PI; // face +Y (south) into Turnhalle
+      look.pitch = -0.08;
+      state.teacher.x = 10.0;
+      state.teacher.y = 10.5;
+      state.teacher.mode = "patrol";
+      hideTeacherBubble();
+      return { px: p.x, py: p.y, yaw: look.yaw };
     },
     setStamina(v) {
       state.player.stamina = Math.max(0, Math.min(1, v));
