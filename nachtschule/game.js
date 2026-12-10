@@ -1,9 +1,13 @@
 (() => {
   "use strict";
 
-  const TILE = 40;
   const W = 24;
   const H = 16;
+  const WALL_H = 2.85;
+  const EYE = 1.55;
+  const BASE_FOV = 68;
+  const LOOK_SENS = 0.0022;
+  const TOUCH_LOOK = 0.0034;
 
   // 0 wall, 1 floor, 2 locker, 3 exit, 4 classroom
   const MAP = [
@@ -45,7 +49,6 @@
   ];
 
   const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d");
   const startScreen = document.getElementById("startScreen");
   const playScreen = document.getElementById("playScreen");
   const winScreen = document.getElementById("winScreen");
@@ -53,21 +56,27 @@
   const hintEl = document.getElementById("hint");
   const tensionEl = document.getElementById("tension");
   const muteBtn = document.getElementById("muteBtn");
-  const flickerEl = document.getElementById("flicker");
+  const lockerSlats = document.getElementById("lockerSlats");
+  const pointerHint = document.getElementById("pointerHint");
   const root = document.documentElement;
 
   const keys = Object.create(null);
   const stick = { x: 0, y: 0, active: false };
+  const look = { yaw: 0, pitch: 0 };
   let muted = false;
   let audioCtx = null;
   let ambienceNode = null;
   let running = false;
   let lastTs = 0;
-  let camX = 0;
-  let camY = 0;
   let flickerT = 0;
   let breathT = 0;
   let nearbyLockerRattle = 0;
+  let pointerLocked = false;
+  let reduceMotion = false;
+
+  try {
+    reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch (_) { /* ignore */ }
 
   const state = {
     player: {
@@ -78,7 +87,6 @@
       hidden: false,
       locker: null,
       hideStill: 0,
-      facing: 0,
     },
     teacher: {
       x: 17.5,
@@ -86,17 +94,69 @@
       r: 0.34,
       speed: 1.85,
       chaseSpeed: 2.85,
-      mode: "patrol", // patrol | chase | search
+      mode: "patrol",
       patrolIdx: 0,
       searchT: 0,
       lastSeen: null,
       facing: Math.PI,
-      foot: 0,
+      bob: 0,
     },
     prompt: "",
     tension: 0,
     caughtGrace: 0,
   };
+
+  // —— Three.js ——
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    powerPreference: "high-performance",
+    preserveDrawingBuffer: true,
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setClearColor(0x050708, 1);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.35;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x080c0a, 0.028);
+  scene.background = new THREE.Color(0x050708);
+
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 48);
+  camera.rotation.order = "YXZ";
+
+  const mats = {
+    wall: new THREE.MeshLambertMaterial({ color: 0x2a3832 }),
+    wallTrim: new THREE.MeshLambertMaterial({ color: 0x3a4a42 }),
+    floor: new THREE.MeshLambertMaterial({ color: 0x161c1a }),
+    floorClass: new THREE.MeshLambertMaterial({ color: 0x1a221c }),
+    ceil: new THREE.MeshLambertMaterial({ color: 0x121816 }),
+    locker: new THREE.MeshLambertMaterial({ color: 0x3a4a56 }),
+    lockerDoor: new THREE.MeshLambertMaterial({ color: 0x4a5c6a }),
+    lockerHandle: new THREE.MeshLambertMaterial({ color: 0xc4a35a, emissive: 0xc4a35a, emissiveIntensity: 0.2 }),
+    exitFrame: new THREE.MeshLambertMaterial({ color: 0x1a3020, emissive: 0x3a5a28, emissiveIntensity: 0.55 }),
+    exitGlow: new THREE.MeshBasicMaterial({ color: 0xc4a35a }),
+    teacherBody: new THREE.MeshLambertMaterial({ color: 0x1a1010 }),
+    teacherCoat: new THREE.MeshLambertMaterial({ color: 0x2a1616 }),
+    teacherHead: new THREE.MeshLambertMaterial({ color: 0x3a2420 }),
+    teacherEye: new THREE.MeshBasicMaterial({ color: 0xe8e4dc }),
+  };
+
+  const worldRoot = new THREE.Group();
+  scene.add(worldRoot);
+
+  const lockerMeshes = new Map();
+  const hallwayLights = [];
+  let teacherMesh = null;
+  let flashlight = null;
+  let ambientLight = null;
+  let exitLight = null;
+  let worldBuilt = false;
+
+  function tileCenter(tx, ty) {
+    return { x: tx + 0.5, z: ty + 0.5 };
+  }
 
   function walkable(tx, ty) {
     if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
@@ -111,12 +171,12 @@
     return MAP[ty][tx] === 0;
   }
 
-  function tryMove(ent, dx, dy, dt) {
+  function tryMove(ent, dx, dy, dt, speed) {
     if (dx === 0 && dy === 0) return;
     const len = Math.hypot(dx, dy) || 1;
     dx /= len;
     dy /= len;
-    const step = ent.speed * dt;
+    const step = (speed != null ? speed : ent.speed) * dt;
     const nx = ent.x + dx * step;
     const ny = ent.y + dy * step;
     const r = ent.r;
@@ -128,7 +188,6 @@
         !solidAt(ent.x - r, ny + r) && !solidAt(ent.x + r, ny + r)) {
       ent.y = ny;
     }
-    ent.facing = Math.atan2(dy, dx);
   }
 
   function los(ax, ay, bx, by) {
@@ -175,6 +234,146 @@
 
   function nearExit(px, py) {
     return Math.hypot(px - (EXIT.x + 0.5), py - (EXIT.y + 0.5)) < 1.1;
+  }
+
+  function addBox(parent, mat, w, h, d, x, y, z) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  }
+
+  function buildTeacher() {
+    const g = new THREE.Group();
+    const coat = addBox(g, mats.teacherCoat, 0.52, 1.15, 0.34, 0, 0.95, 0);
+    coat.scale.set(1, 1, 1);
+    addBox(g, mats.teacherBody, 0.38, 0.55, 0.28, 0, 1.55, 0);
+    const head = addBox(g, mats.teacherHead, 0.32, 0.34, 0.3, 0, 2.05, 0.02);
+    const eyeL = addBox(g, mats.teacherEye, 0.06, 0.05, 0.04, -0.08, 2.08, 0.16);
+    const eyeR = addBox(g, mats.teacherEye, 0.06, 0.05, 0.04, 0.08, 2.08, 0.16);
+    addBox(g, mats.teacherCoat, 0.14, 0.85, 0.14, -0.22, 0.55, 0);
+    addBox(g, mats.teacherCoat, 0.14, 0.85, 0.14, 0.22, 0.55, 0);
+    // soft point light for eyes so threat reads in dark
+    const eyeLight = new THREE.PointLight(0xffcc88, 6, 4.5, 2);
+    eyeLight.position.set(0, 2.05, 0.2);
+    g.add(eyeLight);
+    g.userData = { eyeLight, eyeL, eyeR, head };
+    return g;
+  }
+
+  function buildLocker(tx, ty) {
+    const g = new THREE.Group();
+    const c = tileCenter(tx, ty);
+    g.position.set(c.x, 0, c.z);
+    addBox(g, mats.locker, 0.78, 2.2, 0.55, 0, 1.1, 0);
+    const door = addBox(g, mats.lockerDoor, 0.72, 2.05, 0.06, 0, 1.1, 0.28);
+    addBox(g, mats.lockerHandle, 0.04, 0.12, 0.06, 0.28, 1.1, 0.34);
+    // vent slats
+    for (let i = 0; i < 4; i++) {
+      addBox(g, mats.wallTrim, 0.55, 0.03, 0.04, 0, 1.75 - i * 0.08, 0.31);
+    }
+    g.userData = { door, baseX: c.x, baseZ: c.z, tx, ty };
+    return g;
+  }
+
+  function buildWorld() {
+    while (worldRoot.children.length) {
+      const ch = worldRoot.children[0];
+      worldRoot.remove(ch);
+    }
+    lockerMeshes.clear();
+    hallwayLights.length = 0;
+
+    const floorGeo = new THREE.PlaneGeometry(1, 1);
+    const ceilGeo = new THREE.PlaneGeometry(1, 1);
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const tile = MAP[y][x];
+        const cx = x + 0.5;
+        const cz = y + 0.5;
+
+        if (tile === 0) {
+          addBox(worldRoot, mats.wall, 1.02, WALL_H, 1.02, cx, WALL_H / 2, cz);
+          continue;
+        }
+
+        const floor = new THREE.Mesh(floorGeo, tile === 4 ? mats.floorClass : mats.floor);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(cx, 0, cz);
+        worldRoot.add(floor);
+
+        const ceil = new THREE.Mesh(ceilGeo, mats.ceil);
+        ceil.rotation.x = Math.PI / 2;
+        ceil.position.set(cx, WALL_H, cz);
+        worldRoot.add(ceil);
+
+        // baseboard
+        if (tile !== 2) {
+          // thin trim along edges next to walls
+        }
+
+        if (tile === 2) {
+          const L = buildLocker(x, y);
+          worldRoot.add(L);
+          lockerMeshes.set(`${x},${y}`, L);
+        }
+
+        if (tile === 3) {
+          const frame = addBox(worldRoot, mats.exitFrame, 0.9, 2.2, 0.18, cx, 1.1, cz);
+          const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.85, cz + 0.12);
+          bar.userData.exitPulse = true;
+          // EXIT marker plane via thin bars forming letters-ish
+          addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.55, cz + 0.12);
+          exitLight = new THREE.PointLight(0xc4a35a, 32, 8, 2);
+          exitLight.position.set(cx, 2.2, cz);
+          worldRoot.add(exitLight);
+          void frame;
+        }
+      }
+    }
+
+    // sparse hallway lights (performance: few)
+    const lightSpots = [
+      [3.5, 5.5], [6.5, 5.5], [12.5, 5.5], [17.5, 5.5], [20.5, 5.5],
+      [6.5, 9.5], [11.5, 9.5], [17.5, 9.5],
+      [11.5, 3.5], [11.5, 11.5], [11.5, 13.5],
+      [2.5, 5.5], [21.5, 13.5],
+    ];
+    for (const [lx, lz] of lightSpots) {
+      if (solidAt(lx, lz)) continue;
+      const pl = new THREE.PointLight(0xd4b878, 28, 11, 2);
+      pl.position.set(lx, 2.45, lz);
+      worldRoot.add(pl);
+      hallwayLights.push(pl);
+      addBox(worldRoot, mats.wallTrim, 0.55, 0.06, 0.22, lx, 2.78, lz);
+    }
+
+    teacherMesh = buildTeacher();
+    worldRoot.add(teacherMesh);
+
+    ambientLight = new THREE.AmbientLight(0x3a4840, 0.85);
+    worldRoot.add(ambientLight);
+    const hemi = new THREE.HemisphereLight(0x4a5a50, 0x0a0c0a, 0.65);
+    worldRoot.add(hemi);
+
+    flashlight = new THREE.SpotLight(0xfff2d8, 55, 18, Math.PI / 3.8, 0.4, 1.2);
+    flashlight.position.set(0.12, -0.08, 0.05);
+    camera.add(flashlight);
+    flashlight.target.position.set(0, 0, -1);
+    camera.add(flashlight.target);
+    scene.add(camera);
+
+    worldBuilt = true;
+  }
+
+  function resize() {
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    if (w < 2 || h < 2) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
   }
 
   function ensureAudio() {
@@ -227,11 +426,11 @@
     const t = state.teacher;
 
     if (p.hidden) {
-      // Leaving locker while teacher is very close = caught
       const d = Math.hypot(p.x - t.x, p.y - t.y);
       p.hidden = false;
       p.locker = null;
       p.hideStill = 0;
+      lockerSlats.hidden = true;
       hintEl.textContent = "Leise weiter…";
       beep(180, 0.08, 0.03);
       if (d < 1.65) {
@@ -252,6 +451,7 @@
       p.x = L.x + 0.5;
       p.y = L.y + 0.5;
       p.hideStill = 0;
+      lockerSlats.hidden = false;
       hintEl.textContent = "Versteckt. Still bleiben. E zum Verlassen.";
       beep(110, 0.12, 0.035);
       nearbyLockerRattle = 0.6;
@@ -261,25 +461,46 @@
   function catchPlayer() {
     if (!running) return;
     running = false;
+    exitPointerLock();
     beep(70, 0.45, 0.08);
     playScreen.hidden = true;
     loseScreen.hidden = false;
     loseScreen.querySelector(".btn").focus();
     setAmbience(0);
+    lockerSlats.hidden = true;
   }
 
   function winGame() {
     if (!running) return;
     running = false;
+    exitPointerLock();
     beep(320, 0.15, 0.05);
     setTimeout(() => beep(420, 0.2, 0.05), 120);
     playScreen.hidden = true;
     winScreen.hidden = false;
     winScreen.querySelector(".btn").focus();
     setAmbience(0);
+    lockerSlats.hidden = true;
+  }
+
+  function requestPointerLock() {
+    if (!running) return;
+    const el = canvas;
+    if (el.requestPointerLock) {
+      el.requestPointerLock().catch(() => { /* mobile / denied */ });
+    }
+  }
+
+  function exitPointerLock() {
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
   }
 
   function resetGame() {
+    if (!worldBuilt) buildWorld();
+    resize();
+
     state.player.x = SPAWN.x;
     state.player.y = SPAWN.y;
     state.player.hidden = false;
@@ -295,8 +516,12 @@
     state.tension = 0;
     state.caughtGrace = 0.4;
     state.prompt = "";
+    // Face down the east–west corridor (+X) from spawn
+    look.yaw = Math.PI / 2;
+    look.pitch = 0;
     hintEl.textContent = "Finde den Ausgang. Spinde: E / Interagieren";
     tensionEl.textContent = "";
+    lockerSlats.hidden = true;
     winScreen.hidden = true;
     loseScreen.hidden = true;
     startScreen.hidden = true;
@@ -305,7 +530,12 @@
     lastTs = 0;
     ensureAudio();
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    pointerHint.hidden = false;
     requestAnimationFrame(frame);
+    // delay pointer lock so click from start button doesn't fight
+    setTimeout(() => {
+      if (running) requestPointerLock();
+    }, 120);
   }
 
   function updateTeacher(dt) {
@@ -347,30 +577,23 @@
     if (target) {
       const dx = target.x - t.x;
       const dy = target.y - t.y;
-      const old = t.speed;
-      t.speed = spd;
-      tryMove(t, dx, dy, dt);
-      t.speed = old;
-      // simple unstick if blocked: nudge toward next patrol
-      if (Math.abs(dx) + Math.abs(dy) > 0.05 && Math.hypot(t.x - target.x, t.y - target.y) > 0.5) {
-        // attempt axis-separated already done in tryMove
+      tryMove(t, dx, dy, dt, spd);
+      if (Math.hypot(dx, dy) > 0.02) {
+        t.facing = Math.atan2(dy, dx);
       }
     }
 
-    t.foot += dt * (t.mode === "chase" ? 10 : 6);
+    t.bob += dt * (t.mode === "chase" ? 10 : 6);
 
-    // Catch if close and not hidden
     const dist = Math.hypot(p.x - t.x, p.y - t.y);
     if (!p.hidden && dist < 0.55 && state.caughtGrace <= 0) {
       catchPlayer();
       return;
     }
 
-    // If hidden: teacher walks past if player stayed still long enough
     if (p.hidden && dist < 1.4) {
       nearbyLockerRattle = Math.max(nearbyLockerRattle, 0.9);
       if (p.hideStill < 0.55 && dist < 0.85 && state.caughtGrace <= 0) {
-        // peeked / entered too late while teacher adjacent
         catchPlayer();
       }
     }
@@ -385,17 +608,27 @@
       return;
     }
 
+    // movement relative to look yaw (map y is world z)
     let mx = 0;
-    let my = 0;
+    let mz = 0;
     if (keys.ArrowLeft || keys.a || keys.A) mx -= 1;
     if (keys.ArrowRight || keys.d || keys.D) mx += 1;
-    if (keys.ArrowUp || keys.w || keys.W) my -= 1;
-    if (keys.ArrowDown || keys.s || keys.S) my += 1;
+    if (keys.ArrowUp || keys.w || keys.W) mz -= 1;
+    if (keys.ArrowDown || keys.s || keys.S) mz += 1;
     mx += stick.x;
-    my += stick.y;
-    if (mx || my) tryMove(p, mx, my, dt);
+    mz += stick.y;
 
-    // Prompt
+    if (mx || mz) {
+      // Camera looks along local -Z; yaw 0 → -Z, yaw +π/2 → +X
+      const forward = -mz; // W/up => +forward
+      const right = mx;
+      const sin = Math.sin(look.yaw);
+      const cos = Math.cos(look.yaw);
+      const dx = right * cos + forward * sin;
+      const dy = right * sin - forward * cos;
+      tryMove(p, dx, dy, dt);
+    }
+
     if (nearExit(p.x, p.y)) {
       state.prompt = "Ausgang — E / Interagieren";
       hintEl.textContent = state.prompt;
@@ -436,179 +669,88 @@
   function updateAtmosphere(dt) {
     flickerT += dt;
     breathT += dt;
-    // Fluorescent flicker
     let f = 0;
     const pulse = Math.sin(flickerT * 1.7) * 0.5 + 0.5;
     if (Math.random() < 0.035 + state.tension * 0.05) f = 0.55 + Math.random() * 0.45;
     else f = 0.08 + pulse * 0.12 + state.tension * 0.15;
     root.style.setProperty("--flicker-opacity", String(f * 0.55));
 
-    // Breathing dark
     const b = 1 + Math.sin(breathT * 0.7) * 0.018 + state.tension * 0.02;
     root.style.setProperty("--breath-scale", String(b));
 
     if (nearbyLockerRattle > 0) nearbyLockerRattle -= dt;
+
+    // FOV pulse with tension
+    if (!reduceMotion) {
+      const fov = BASE_FOV + state.tension * 8 + Math.sin(breathT * 1.4) * (0.6 + state.tension * 1.2);
+      if (Math.abs(camera.fov - fov) > 0.05) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    // hallway light flicker (physical candela units)
+    const flick = (Math.random() < 0.04 + state.tension * 0.06)
+      ? 8 + Math.random() * 12
+      : 22 + pulse * 10;
+    for (const pl of hallwayLights) {
+      pl.intensity = flick * (1 + state.tension * 0.2);
+    }
+    if (flashlight) {
+      flashlight.intensity = state.player.hidden ? 8 : (48 + state.tension * 12);
+      flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 3.8;
+    }
+    if (exitLight) {
+      exitLight.intensity = 24 + Math.sin(breathT * 2.2) * 8;
+    }
+    if (ambientLight) {
+      ambientLight.intensity = 0.65 + (1 - state.tension) * 0.25;
+    }
   }
 
-  function draw() {
+  function syncMeshes(dt) {
     const p = state.player;
     const t = state.teacher;
-    const vw = canvas.clientWidth;
-    const vh = canvas.clientHeight;
-    if (canvas.width !== vw || canvas.height !== vh) {
-      canvas.width = vw;
-      canvas.height = vh;
+
+    // camera
+    const bob = p.hidden || reduceMotion
+      ? 0
+      : Math.sin(breathT * (keys.w || keys.W || stick.y < -0.2 ? 9 : 2.2)) * 0.025;
+    camera.position.set(p.x, EYE + bob, p.y);
+    camera.rotation.y = look.yaw;
+    camera.rotation.x = look.pitch;
+
+    // teacher
+    if (teacherMesh) {
+      const walkBob = Math.sin(t.bob) * 0.04;
+      teacherMesh.position.set(t.x, walkBob, t.y);
+      // facing: map atan2(dy,dx) where +x east, +y south(z+) → Three yaw
+      // Three default forward -Z; yaw 0 looks -Z. Map facing 0 = +x → yaw = -PI/2 + facing?
+      // atan2(dy,dx): 0 = +x, PI/2 = +y(+z). We want mesh to face movement direction.
+      teacherMesh.rotation.y = -t.facing + Math.PI / 2;
+      const chase = t.mode === "chase";
+      if (teacherMesh.userData.eyeLight) {
+        teacherMesh.userData.eyeLight.intensity = chase ? 14 : 6;
+        teacherMesh.userData.eyeLight.color.setHex(chase ? 0xff6644 : 0xffcc88);
+      }
+      mats.teacherEye.color.setHex(chase ? 0xff8866 : 0xe8e4dc);
     }
 
-    const scale = Math.min(vw / (W * TILE), vh / (H * TILE)) * 1.35;
-    const viewW = vw / scale;
-    const viewH = vh / scale;
-    camX += (p.x * TILE - viewW / 2 - camX) * 0.12;
-    camY += (p.y * TILE - viewH / 2 - camY) * 0.12;
-    camX = Math.max(0, Math.min(W * TILE - viewW, camX));
-    camY = Math.max(0, Math.min(H * TILE - viewH, camY));
-
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.clearRect(0, 0, viewW, viewH);
-    ctx.fillStyle = "#050708";
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    ctx.save();
-    ctx.translate(-camX, -camY);
-
-    // Floor & walls
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const tile = MAP[y][x];
-        const px = x * TILE;
-        const py = y * TILE;
-        if (tile === 0) {
-          ctx.fillStyle = "#141c1a";
-          ctx.fillRect(px, py, TILE, TILE);
-          ctx.fillStyle = "rgba(36,48,44,0.5)";
-          ctx.fillRect(px, py, TILE, 3);
-          continue;
-        }
-        if (tile === 4) ctx.fillStyle = "#0e1412";
-        else ctx.fillStyle = "#0c1012";
-        ctx.fillRect(px, py, TILE, TILE);
-
-        // floor grain
-        ctx.fillStyle = "rgba(196,163,90,0.03)";
-        if ((x + y) % 2 === 0) ctx.fillRect(px, py, TILE, TILE);
-
-        if (tile === 2) {
-          const rattle = nearbyLockerRattle > 0 && p.locker && p.locker.x === x && p.locker.y === y
-            ? Math.sin(performance.now() / 40) * 1.5
-            : (nearbyLockerRattle > 0 && Math.hypot(t.x - (x + 0.5), t.y - (y + 0.5)) < 1.6
-              ? Math.sin(performance.now() / 35) * 1.2
-              : 0);
-          ctx.fillStyle = "#1c262c";
-          ctx.fillRect(px + 4 + rattle, py + 2, TILE - 8, TILE - 4);
-          ctx.fillStyle = "#2a3540";
-          ctx.fillRect(px + 7 + rattle, py + 6, TILE - 14, TILE - 12);
-          ctx.fillStyle = "#c4a35a";
-          ctx.fillRect(px + TILE - 14 + rattle, py + TILE / 2 - 2, 3, 5);
-          if (p.hidden && p.locker && p.locker.x === x && p.locker.y === y) {
-            ctx.fillStyle = "rgba(196,163,90,0.15)";
-            ctx.fillRect(px + 4, py + 2, TILE - 8, TILE - 4);
-          }
-        }
-
-        if (tile === 3) {
-          ctx.fillStyle = "#1a3020";
-          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
-          ctx.strokeStyle = "rgba(196,163,90,0.65)";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(px + 6, py + 6, TILE - 12, TILE - 12);
-          ctx.fillStyle = "rgba(196,163,90,0.35)";
-          ctx.font = "bold 10px Barlow Condensed, sans-serif";
-          ctx.fillText("EXIT", px + 8, py + 24);
+    // locker rattle
+    for (const [, mesh] of lockerMeshes) {
+      const { tx, ty, door } = mesh.userData;
+      let rattle = 0;
+      if (nearbyLockerRattle > 0) {
+        const nearTeacher = Math.hypot(t.x - (tx + 0.5), t.y - (ty + 0.5)) < 1.6;
+        const isPlayer = p.locker && p.locker.x === tx && p.locker.y === ty;
+        if (nearTeacher || isPlayer) {
+          rattle = Math.sin(performance.now() / 35) * 0.012;
         }
       }
+      if (door) door.position.x = rattle;
     }
 
-    // Teacher vision cone
-    ctx.save();
-    ctx.translate(t.x * TILE, t.y * TILE);
-    ctx.rotate(t.facing);
-    const cone = ctx.createRadialGradient(0, 0, 4, 0, 0, 7.2 * TILE);
-    cone.addColorStop(0, t.mode === "chase" ? "rgba(154,42,42,0.22)" : "rgba(196,163,90,0.12)");
-    cone.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = cone;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    const fov = t.mode === "chase" ? 1.2 : 0.78;
-    ctx.arc(0, 0, 7.2 * TILE, -fov, fov);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Teacher
-    ctx.save();
-    ctx.translate(t.x * TILE, t.y * TILE);
-    ctx.rotate(t.facing);
-    ctx.fillStyle = "#2a1616";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 11, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#4a2020";
-    ctx.beginPath();
-    ctx.arc(6, 0, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    // chalky eyes
-    ctx.fillStyle = "#e8e4dc";
-    ctx.fillRect(7, -2.5, 2, 2);
-    ctx.fillRect(7, 1, 2, 2);
-    ctx.restore();
-
-    // Player (if not hidden)
-    if (!p.hidden) {
-      ctx.save();
-      ctx.translate(p.x * TILE, p.y * TILE);
-      ctx.rotate(p.facing);
-      ctx.fillStyle = "#c4a35a";
-      ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#e8e4dc";
-      ctx.beginPath();
-      ctx.arc(5, 0, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    } else {
-      // faint pulse on locker
-      const L = p.locker;
-      if (L) {
-        ctx.strokeStyle = `rgba(196,163,90,${0.25 + Math.sin(breathT * 3) * 0.15})`;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(L.x * TILE + 2, L.y * TILE + 2, TILE - 4, TILE - 4);
-      }
-    }
-
-    // Darkness overlay with player light
-    ctx.restore();
-    ctx.save();
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    const lx = p.x * TILE - camX;
-    const ly = p.y * TILE - camY;
-    const darkness = ctx.createRadialGradient(lx, ly, 28, lx, ly, 210 + (1 - state.tension) * 50);
-    darkness.addColorStop(0, "rgba(0,0,0,0)");
-    darkness.addColorStop(0.4, "rgba(0,0,0,0.22)");
-    darkness.addColorStop(1, "rgba(0,0,0,0.86)");
-    ctx.fillStyle = darkness;
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    // Red chase vignette
-    if (state.tension > 0.55) {
-      const vig = ctx.createRadialGradient(viewW / 2, viewH / 2, viewH * 0.2, viewW / 2, viewH / 2, viewH * 0.75);
-      vig.addColorStop(0, "rgba(0,0,0,0)");
-      vig.addColorStop(1, `rgba(80,10,10,${(state.tension - 0.55) * 0.7})`);
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, viewW, viewH);
-    }
-    ctx.restore();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    void dt;
   }
 
   function frame(ts) {
@@ -623,11 +765,12 @@
     if (!running) return;
     updateTension(dt);
     updateAtmosphere(dt);
-    draw();
+    syncMeshes(dt);
+    renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
 
-  // Input
+  // —— Input ——
   window.addEventListener("keydown", (e) => {
     keys[e.key] = true;
     if (e.key === "e" || e.key === "E" || e.key === " ") {
@@ -638,6 +781,53 @@
   window.addEventListener("keyup", (e) => {
     keys[e.key] = false;
   });
+
+  document.addEventListener("pointerlockchange", () => {
+    pointerLocked = document.pointerLockElement === canvas;
+    if (pointerHint) pointerHint.hidden = !running || pointerLocked || ("ontouchstart" in window);
+  });
+
+  document.addEventListener("mousemove", (e) => {
+    if (!running || !pointerLocked) return;
+    look.yaw -= e.movementX * LOOK_SENS;
+    look.pitch -= e.movementY * LOOK_SENS;
+    look.pitch = Math.max(-1.2, Math.min(1.2, look.pitch));
+  });
+
+  canvas.addEventListener("click", () => {
+    if (running && !pointerLocked) requestPointerLock();
+  });
+
+  // Touch look: drag on play area (not stick / buttons)
+  let lookTouchId = null;
+  let lookLastX = 0;
+  let lookLastY = 0;
+
+  playScreen.addEventListener("pointerdown", (e) => {
+    if (!running) return;
+    if (e.target.closest(".stick-wrap, .touch-act, .btn-icon, .hud")) return;
+    if (e.pointerType === "touch" || e.pointerType === "pen") {
+      lookTouchId = e.pointerId;
+      lookLastX = e.clientX;
+      lookLastY = e.clientY;
+      try { playScreen.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    }
+  });
+  playScreen.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== lookTouchId) return;
+    const dx = e.clientX - lookLastX;
+    const dy = e.clientY - lookLastY;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+    look.yaw -= dx * TOUCH_LOOK;
+    look.pitch -= dy * TOUCH_LOOK;
+    look.pitch = Math.max(-1.2, Math.min(1.2, look.pitch));
+  });
+  function endLookTouch(e) {
+    if (e.pointerId === lookTouchId) lookTouchId = null;
+  }
+  playScreen.addEventListener("pointerup", endLookTouch);
+  playScreen.addEventListener("pointercancel", endLookTouch);
 
   document.getElementById("startBtn").addEventListener("click", () => {
     resetGame();
@@ -671,7 +861,6 @@
     interact();
   });
 
-  // Virtual stick
   const stickWrap = document.getElementById("stickWrap");
   const stickKnob = document.getElementById("stickKnob");
   let stickId = null;
@@ -714,10 +903,13 @@
   stickWrap.addEventListener("pointerup", endStick);
   stickWrap.addEventListener("pointercancel", endStick);
 
+  window.addEventListener("resize", () => {
+    if (running || worldBuilt) resize();
+  });
+
   // Hero atmosphere on start screen
-  let heroAnim = true;
   function heroLoop(ts) {
-    if (!heroAnim || !startScreen || startScreen.hidden) return;
+    if (!startScreen || startScreen.hidden) return;
     const t = ts / 1000;
     const f = 0.1 + (Math.sin(t * 2.1) * 0.5 + 0.5) * 0.12 + (Math.random() < 0.02 ? 0.4 : 0);
     root.style.setProperty("--flicker-opacity", String(f));
@@ -726,6 +918,5 @@
   }
   requestAnimationFrame(heroLoop);
 
-  // Focus start
   document.getElementById("startBtn").focus();
 })();
