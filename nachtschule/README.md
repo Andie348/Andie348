@@ -1,6 +1,6 @@
 # Nachtschule
 
-Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschule** bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, Klassiker-Spruch + Nähe-Stimmen aus `audio/` — lauter wenn er nah ist, Clips/Spruch laufen zu Ende) und **finde den Ausgang** selbst (kein Kompass — nur sanfte Nähe-Hinweise).
+Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschule** bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, Klassiker-Spruch + Nähe-Stimmen aus `audio/` — lauter wenn er nah ist, Clips/Spruch laufen zu Ende) und **finde den Ausgang**: offene EXIT-Tür am Campusrand, innen weiß leuchtend — **hineinlaufen = gewonnen** (kein Kompass — nur sanfte Nähe-Hinweise).
 
 ## Atmosphäre
 
@@ -25,7 +25,8 @@ Dann `http://127.0.0.1:8765` öffnen.
 - **Bewegen:** WASD / Pfeiltasten / Touch-Stick — klassisch relativ zur Blickrichtung (W = vorwärts)
 - **Sprinten:** Shift halten / Button „Sprinten“ — verbraucht Ausdauer, regeneriert in Ruhe
 - **Umschauen:** Maus (Pointer Lock) / auf dem Bildschirm wischen (Touch)
-- **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind oder Ausgang)
+- **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind)
+- **Ausgang:** offene Tür mit EXIT-Schild — reinlaufen zum Gewinnen
 - Sticky Keys werden bei Unlock, Blur und Neustart geleert
 - Im Spind stillhalten, bis der Lehrer vorbei ist
 - ♪ = Stumm
