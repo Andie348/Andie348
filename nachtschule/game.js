@@ -1,34 +1,85 @@
 (() => {
   "use strict";
 
-  const W = 24;
-  const H = 16;
-  const WALL_H = 2.95;
+  // Large school footprint (tiles ≈ 1 m). Main halls are 3–4 tiles wide.
+  const W = 44;
+  const H = 32;
+  const WALL_H = 3.15;
   const EYE = 1.55;
   const BASE_FOV = 68;
   const LOOK_SENS = 0.0022;
   const TOUCH_LOOK = 0.0034;
 
   // 0 wall, 1 floor, 2 locker, 3 exit, 4 classroom
-  // Main Gänge are 3 tiles wide (clearly open vs the old 1-tile pinch).
-  const MAP = [
-    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-    [0,4,4,4,4,0,1,1,1,1,1,1,1,1,1,1,1,1,0,4,4,4,4,0],
-    [0,4,4,4,4,0,1,0,0,2,0,0,0,0,2,0,0,1,0,4,4,4,4,0],
-    [0,4,4,4,4,1,1,1,1,1,1,1,1,1,1,1,1,1,1,4,4,4,4,0],
-    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,0,2,0,0,1,1,0,4,4,4,4,4,4,0,1,1,0,0,2,0,1,0],
-    [0,1,0,1,1,1,1,1,0,4,4,4,4,4,4,0,1,1,1,1,1,0,1,0],
-    [0,1,0,1,0,0,1,1,0,4,4,4,4,4,4,0,1,1,0,0,1,0,1,0],
-    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
-    [0,1,0,0,2,0,1,1,1,1,1,1,1,1,1,1,1,1,0,2,0,0,1,0],
-    [0,4,4,4,4,1,1,1,1,1,2,1,1,2,1,1,1,1,1,4,4,4,3,0],
-    [0,4,4,4,4,0,1,1,1,1,1,1,1,1,1,1,1,1,0,4,4,4,4,0],
-    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-  ];
+  function makeSchoolMap() {
+    const map = Array.from({ length: H }, () => Array(W).fill(0));
+    const paint = (x0, y0, x1, y1, tile) => {
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) continue;
+          map[y][x] = tile;
+        }
+      }
+    };
+
+    // —— Primary halls (wide, continuous) ——
+    paint(1, 6, 42, 9, 1);   // north E–W hall (4 wide)
+    paint(1, 21, 42, 24, 1);  // south E–W hall
+    paint(4, 6, 7, 24, 1);    // west N–S
+    paint(20, 6, 23, 24, 1);  // mid N–S
+    paint(36, 6, 39, 24, 1);  // east N–S
+
+    // cross stubs / side corridors
+    paint(8, 14, 19, 16, 1);
+    paint(24, 14, 35, 16, 1);
+    paint(1, 3, 3, 5, 1);     // spawn alcove link
+    paint(40, 24, 42, 28, 1);  // exit approach
+
+    // —— Classrooms ——
+    paint(8, 1, 18, 5, 4);
+    paint(24, 1, 34, 5, 4);
+    paint(8, 10, 18, 13, 4);
+    paint(24, 10, 34, 13, 4);
+    paint(8, 17, 18, 20, 4);
+    paint(24, 17, 34, 20, 4);
+    paint(8, 25, 18, 30, 4);
+    paint(24, 25, 34, 30, 4);
+    paint(1, 10, 3, 20, 4);
+    paint(40, 10, 42, 20, 4);
+
+    // Doorways: punch floors through classroom walls into halls
+    const doors = [
+      [12, 5], [13, 5], [28, 5], [29, 5],
+      [12, 10], [13, 10], [28, 10], [29, 10],
+      [12, 16], [13, 16], [28, 16], [29, 16],
+      [12, 21], [13, 21], [28, 21], [29, 21],
+      [12, 24], [13, 24], [28, 24], [29, 24],
+      [3, 8], [3, 22], [40, 8], [40, 22],
+    ];
+    for (const [x, y] of doors) {
+      if (x > 0 && y > 0 && x < W - 1 && y < H - 1) map[y][x] = 1;
+    }
+
+    // —— Spinde (interactive lockers) ——
+    const lockers = [
+      [5, 7], [5, 8], [10, 7], [15, 8], [25, 7], [30, 8], [35, 7],
+      [5, 22], [5, 23], [10, 22], [15, 23], [25, 22], [30, 23], [35, 22],
+      [21, 14], [22, 15], [6, 15], [37, 15],
+      [41, 25], [41, 26],
+    ];
+    for (const [x, y] of lockers) {
+      if (map[y]?.[x] === 1) map[y][x] = 2;
+    }
+
+    // EXIT (far south-east)
+    map[27][41] = 3;
+    map[28][41] = 1;
+    map[27][40] = 1;
+
+    return map;
+  }
+
+  const MAP = makeSchoolMap();
 
   const LOCKERS = [];
   for (let y = 0; y < H; y++) {
@@ -37,17 +88,19 @@
     }
   }
 
-  const EXIT = { x: 22, y: 13 };
-  // Center of the 3-tile main Gang (rows 4–6 → z 4..7)
-  const SPAWN = { x: 2.5, y: 5.5 };
+  const EXIT = { x: 41, y: 27 };
+  const SPAWN = { x: 2.5, y: 7.5 };
 
   const PATROL = [
-    { x: 6.5, y: 5.5 },
-    { x: 17.5, y: 5.5 },
-    { x: 17.5, y: 11.0 },
-    { x: 6.5, y: 11.0 },
-    { x: 11.5, y: 11.0 },
-    { x: 11.5, y: 3.5 },
+    { x: 6.5, y: 7.5 },
+    { x: 22.0, y: 7.5 },
+    { x: 37.5, y: 7.5 },
+    { x: 37.5, y: 15.0 },
+    { x: 37.5, y: 22.5 },
+    { x: 22.0, y: 22.5 },
+    { x: 6.5, y: 22.5 },
+    { x: 6.5, y: 15.0 },
+    { x: 22.0, y: 15.0 },
   ];
 
   const canvas = document.getElementById("game");
@@ -68,6 +121,8 @@
   let muted = false;
   let audioCtx = null;
   let ambienceNode = null;
+  let teacherVoice = null;
+  let teacherBarkT = 0;
   let running = false;
   let lastTs = 0;
   let flickerT = 0;
@@ -75,6 +130,7 @@
   let nearbyLockerRattle = 0;
   let pointerLocked = false;
   let reduceMotion = false;
+  let inputEpoch = 0;
 
   try {
     reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -85,17 +141,17 @@
       x: SPAWN.x,
       y: SPAWN.y,
       r: 0.26,
-      speed: 2.55,
+      speed: 2.7,
       hidden: false,
       locker: null,
       hideStill: 0,
     },
     teacher: {
-      x: 17.5,
-      y: 11.0,
-      r: 0.34,
-      speed: 1.85,
-      chaseSpeed: 2.85,
+      x: 37.5,
+      y: 22.5,
+      r: 0.38,
+      speed: 1.95,
+      chaseSpeed: 3.05,
       mode: "patrol",
       patrolIdx: 0,
       searchT: 0,
@@ -122,10 +178,10 @@
   renderer.toneMappingExposure = 1.28;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x070b09, 0.024);
+  scene.fog = new THREE.FogExp2(0x070b09, 0.018);
   scene.background = new THREE.Color(0x050708);
 
-  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 52);
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 80);
   camera.rotation.order = "YXZ";
 
   function makeCanvasTexture(size, draw) {
@@ -152,7 +208,6 @@
   const texWall = makeCanvasTexture(128, (ctx, s) => {
     ctx.fillStyle = "#3a463e";
     ctx.fillRect(0, 0, s, s);
-    // plaster mottling
     for (let i = 0; i < 90; i++) {
       const x = (Math.random() * s) | 0;
       const y = (Math.random() * s) | 0;
@@ -160,17 +215,14 @@
       ctx.fillStyle = `rgba(${g},${g + 8},${g + 4},${0.08 + Math.random() * 0.12})`;
       ctx.fillRect(x, y, 2 + ((Math.random() * 10) | 0), 2 + ((Math.random() * 8) | 0));
     }
-    // faint water stains (sparse — avoid loud stripe look)
     for (let i = 0; i < 3; i++) {
       const x = ((i * 37 + 11) % s);
       ctx.fillStyle = "rgba(20,28,24,0.08)";
       ctx.fillRect(x, s * 0.15, 3, s * 0.7);
     }
-    // scuffs near bottom band
     ctx.fillStyle = "rgba(18,22,20,0.18)";
     ctx.fillRect(0, s * 0.72, s, s * 0.28);
   });
-  texWall.repeat.set(1, 1);
 
   const texFloor = makeCanvasTexture(128, (ctx, s) => {
     ctx.fillStyle = "#1a221e";
@@ -183,7 +235,6 @@
         ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
       }
     }
-    // linoleum wear
     for (let i = 0; i < 40; i++) {
       noiseRect(ctx, (Math.random() * s) | 0, (Math.random() * s) | 0, 3, 1, 0.15);
     }
@@ -200,7 +251,6 @@
       ctx.stroke();
     }
   });
-  texFloor.repeat.set(1, 1);
 
   const texFloorClass = makeCanvasTexture(128, (ctx, s) => {
     ctx.fillStyle = "#243028";
@@ -267,10 +317,7 @@
     }),
     moonGlow: new THREE.MeshBasicMaterial({ color: 0x9bb8d4 }),
     pipe: new THREE.MeshLambertMaterial({ color: 0x4a4540 }),
-    teacherBody: new THREE.MeshLambertMaterial({ color: 0x1a1010 }),
-    teacherCoat: new THREE.MeshLambertMaterial({ color: 0x2a1616 }),
-    teacherHead: new THREE.MeshLambertMaterial({ color: 0x3a2420 }),
-    teacherEye: new THREE.MeshBasicMaterial({ color: 0xe8e4dc }),
+    ground: new THREE.MeshLambertMaterial({ color: 0x0a0e0c }),
   };
 
   const worldRoot = new THREE.Group();
@@ -279,6 +326,7 @@
   const lockerMeshes = new Map();
   const hallwayLights = [];
   let teacherMesh = null;
+  let teacherMat = null;
   let flashlight = null;
   let ambientLight = null;
   let exitLight = null;
@@ -348,13 +396,13 @@
     const t = state.teacher;
     if (p.hidden) return false;
     const dist = Math.hypot(p.x - t.x, p.y - t.y);
-    if (dist > 7.2) return false;
+    if (dist > 9.5) return false;
     const angleTo = Math.atan2(p.y - t.y, p.x - t.x);
     let diff = angleTo - t.facing;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const fov = t.mode === "chase" ? 2.4 : 1.55;
-    if (Math.abs(diff) > fov / 2 && dist > 1.8) return false;
+    const fov = t.mode === "chase" ? 2.5 : 1.65;
+    if (Math.abs(diff) > fov / 2 && dist > 2.0) return false;
     return los(t.x, t.y, p.x, p.y);
   }
 
@@ -374,7 +422,7 @@
   }
 
   function nearExit(px, py) {
-    return Math.hypot(px - (EXIT.x + 0.5), py - (EXIT.y + 0.5)) < 1.1;
+    return Math.hypot(px - (EXIT.x + 0.5), py - (EXIT.y + 0.5)) < 1.15;
   }
 
   function addBox(parent, mat, w, h, d, x, y, z) {
@@ -386,17 +434,29 @@
 
   function buildTeacher() {
     const g = new THREE.Group();
-    addBox(g, mats.teacherCoat, 0.52, 1.15, 0.34, 0, 0.95, 0);
-    addBox(g, mats.teacherBody, 0.38, 0.55, 0.28, 0, 1.55, 0);
-    addBox(g, mats.teacherHead, 0.32, 0.34, 0.3, 0, 2.05, 0.02);
-    const eyeL = addBox(g, mats.teacherEye, 0.06, 0.05, 0.04, -0.08, 2.08, 0.16);
-    const eyeR = addBox(g, mats.teacherEye, 0.06, 0.05, 0.04, 0.08, 2.08, 0.16);
-    addBox(g, mats.teacherCoat, 0.14, 0.85, 0.14, -0.22, 0.55, 0);
-    addBox(g, mats.teacherCoat, 0.14, 0.85, 0.14, 0.22, 0.55, 0);
-    const eyeLight = new THREE.PointLight(0xffcc88, 6, 4.5, 2);
-    eyeLight.position.set(0, 2.05, 0.2);
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load("lehrer-sticker.webp");
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    teacherMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.12,
+      side: THREE.DoubleSide,
+      depthWrite: true,
+    });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.85), teacherMat);
+    plane.position.y = 1.2;
+    g.add(plane);
+    // faint body volume so silhouette reads when edge-on briefly
+    const shadow = addBox(g, mats.propDark, 0.35, 1.5, 0.12, 0, 0.85, -0.08);
+    shadow.material = shadow.material.clone();
+    shadow.material.transparent = true;
+    shadow.material.opacity = 0.35;
+    const eyeLight = new THREE.PointLight(0xff5533, 10, 6, 2);
+    eyeLight.position.set(0, 1.35, 0.25);
     g.add(eyeLight);
-    g.userData = { eyeLight, eyeL, eyeR };
+    g.userData = { eyeLight, plane, billboard: true };
     return g;
   }
 
@@ -404,7 +464,6 @@
     const g = new THREE.Group();
     const c = tileCenter(tx, ty);
     g.position.set(c.x, 0, c.z);
-    // bank of three thin lockers for denser school look
     addBox(g, mats.locker, 0.9, 2.25, 0.52, 0, 1.125, -0.05);
     const door = addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, -0.28, 1.12, 0.24);
     addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0, 1.12, 0.24);
@@ -417,7 +476,6 @@
         addBox(g, mats.wallTrim, 0.2, 0.025, 0.03, col * 0.28, 1.85 - i * 0.07, 0.27);
       }
     }
-    // number plate
     addBox(g, mats.propMetal, 0.16, 0.08, 0.02, 0, 1.95, 0.28);
     g.userData = { door, baseX: c.x, baseZ: c.z, tx, ty };
     return g;
@@ -427,12 +485,12 @@
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     if (facingX) {
-      addBox(g, mats.doorFrame, 0.14, 2.35, 0.9, 0, 1.175, 0);
-      addBox(g, mats.door, 0.06, 2.1, 0.72, 0.04, 1.1, -0.05);
+      addBox(g, mats.doorFrame, 0.14, 2.45, 0.95, 0, 1.22, 0);
+      addBox(g, mats.door, 0.06, 2.15, 0.75, 0.04, 1.12, -0.05);
       addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.1, 1.05, 0.28);
     } else {
-      addBox(g, mats.doorFrame, 0.9, 2.35, 0.14, 0, 1.175, 0);
-      addBox(g, mats.door, 0.72, 2.1, 0.06, -0.05, 1.1, 0.04);
+      addBox(g, mats.doorFrame, 0.95, 2.45, 0.14, 0, 1.22, 0);
+      addBox(g, mats.door, 0.75, 2.15, 0.06, -0.05, 1.12, 0.04);
       addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.28, 1.05, 0.1);
     }
     parent.add(g);
@@ -463,6 +521,38 @@
     parent.add(g);
   }
 
+  /** Merge consecutive wall tiles into long solid blocks (fewer gaps / floaters). */
+  function buildMergedWalls(parent) {
+    const used = Array.from({ length: H }, () => Array(W).fill(false));
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (MAP[y][x] !== 0 || used[y][x]) continue;
+        let x1 = x;
+        while (x1 + 1 < W && MAP[y][x1 + 1] === 0 && !used[y][x1 + 1]) x1++;
+        let y1 = y;
+        let canGrow = true;
+        while (canGrow && y1 + 1 < H) {
+          for (let xx = x; xx <= x1; xx++) {
+            if (MAP[y1 + 1][xx] !== 0 || used[y1 + 1][xx]) {
+              canGrow = false;
+              break;
+            }
+          }
+          if (canGrow) y1++;
+        }
+        for (let yy = y; yy <= y1; yy++) {
+          for (let xx = x; xx <= x1; xx++) used[yy][xx] = true;
+        }
+        const bw = (x1 - x + 1);
+        const bd = (y1 - y + 1);
+        const cx = x + bw / 2;
+        const cz = y + bd / 2;
+        // Solid wall mass from ground through ceiling — no floating slabs
+        addBox(parent, mats.wall, bw + 0.04, WALL_H, bd + 0.04, cx, WALL_H / 2, cz);
+      }
+    }
+  }
+
   function buildWorld() {
     while (worldRoot.children.length) {
       const ch = worldRoot.children[0];
@@ -472,8 +562,13 @@
     hallwayLights.length = 0;
     exitLight = null;
 
+    // Exterior ground slab so floors never float over void
+    addBox(worldRoot, mats.ground, W + 8, 0.5, H + 8, W / 2, -0.25, H / 2);
+
     const floorGeo = new THREE.PlaneGeometry(1, 1);
     const ceilGeo = new THREE.PlaneGeometry(1, 1);
+
+    buildMergedWalls(worldRoot);
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -482,12 +577,10 @@
         const cz = y + 0.5;
 
         if (tile === 0) {
-          addBox(worldRoot, mats.wall, 1.02, WALL_H, 1.02, cx, WALL_H / 2, cz);
-          // outer moonlight windows on perimeter wall faces toward walkable
           const nearWalk =
             walkable(x + 1, y) || walkable(x - 1, y) || walkable(x, y + 1) || walkable(x, y - 1);
           const onRim = x === 0 || y === 0 || x === W - 1 || y === H - 1;
-          if (nearWalk && onRim && ((x + y) % 3 === 0)) {
+          if (nearWalk && onRim && ((x + y) % 4 === 0)) {
             let wx = cx;
             let wz = cz;
             if (x === 0) wx = cx + 0.52;
@@ -495,11 +588,11 @@
             if (y === 0) wz = cz + 0.52;
             else if (y === H - 1) wz = cz - 0.52;
             if (x === 0 || x === W - 1) {
-              addBox(worldRoot, mats.windowNight, 0.04, 0.7, 0.55, wx, 1.85, cz);
-              addBox(worldRoot, mats.moonGlow, 0.02, 0.55, 0.4, wx + (x === 0 ? 0.02 : -0.02), 1.85, cz);
+              addBox(worldRoot, mats.windowNight, 0.04, 0.75, 0.55, wx, 1.9, cz);
+              addBox(worldRoot, mats.moonGlow, 0.02, 0.55, 0.4, wx + (x === 0 ? 0.02 : -0.02), 1.9, cz);
             } else {
-              addBox(worldRoot, mats.windowNight, 0.55, 0.7, 0.04, cx, 1.85, wz);
-              addBox(worldRoot, mats.moonGlow, 0.4, 0.55, 0.02, cx, 1.85, wz + (y === 0 ? 0.02 : -0.02));
+              addBox(worldRoot, mats.windowNight, 0.55, 0.75, 0.04, cx, 1.9, wz);
+              addBox(worldRoot, mats.moonGlow, 0.4, 0.55, 0.02, cx, 1.9, wz + (y === 0 ? 0.02 : -0.02));
             }
           }
           continue;
@@ -507,26 +600,24 @@
 
         const floor = new THREE.Mesh(floorGeo, tile === 4 ? mats.floorClass : mats.floor);
         floor.rotation.x = -Math.PI / 2;
-        floor.position.set(cx, 0, cz);
+        floor.position.set(cx, 0.01, cz);
         worldRoot.add(floor);
 
         const ceil = new THREE.Mesh(ceilGeo, mats.ceil);
         ceil.rotation.x = Math.PI / 2;
-        ceil.position.set(cx, WALL_H, cz);
+        ceil.position.set(cx, WALL_H - 0.01, cz);
         worldRoot.add(ceil);
 
-        // wainscot / baseboard where a wall neighbors this floor tile
         const neighbors = [
           [1, 0, 0.48, 0, 0.96, 0.08, 0.12],
           [-1, 0, -0.48, 0, 0.96, 0.08, 0.12],
           [0, 1, 0, 0.48, 0.12, 0.08, 0.96],
           [0, -1, 0, -0.48, 0.12, 0.08, 0.96],
         ];
-        for (const [dx, dy, ox, oz, bw, bh, bd] of neighbors) {
+        for (const [dx, dy, ox, oz, bw, , bd] of neighbors) {
           if (!walkable(x + dx, y + dy) && (MAP[y + dy]?.[x + dx] === 0)) {
-            // single baseboard strip (avoid floating mid-wall rails)
-            addBox(worldRoot, mats.wainscot, bw, 0.55, bd, cx + ox, 0.28, cz + oz);
-            addBox(worldRoot, mats.wallTrim, bw * 0.98, 0.04, bd * 0.98, cx + ox, 0.56, cz + oz);
+            addBox(worldRoot, mats.wainscot, bw, 0.6, bd, cx + ox, 0.3, cz + oz);
+            addBox(worldRoot, mats.wallTrim, bw * 0.98, 0.04, bd * 0.98, cx + ox, 0.62, cz + oz);
           }
         }
 
@@ -537,18 +628,17 @@
         }
 
         if (tile === 3) {
-          addBox(worldRoot, mats.exitFrame, 0.95, 2.3, 0.2, cx, 1.15, cz);
-          const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.9, cz + 0.12);
+          addBox(worldRoot, mats.exitFrame, 0.95, 2.4, 0.22, cx, 1.2, cz);
+          const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.95, cz + 0.12);
           bar.userData.exitPulse = true;
-          addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.6, cz + 0.12);
+          addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.65, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
-          exitLight = new THREE.PointLight(0xc4a35a, 30, 9, 2);
-          exitLight.position.set(cx, 2.2, cz);
+          exitLight = new THREE.PointLight(0xc4a35a, 34, 10, 2);
+          exitLight.position.set(cx, 2.3, cz);
           worldRoot.add(exitLight);
         }
 
-        // classroom desks (sparse, only some tiles)
         if (tile === 4 && ((x + y * 3) % 5 === 0)) {
           addBox(worldRoot, mats.door, 0.55, 0.06, 0.35, cx, 0.72, cz);
           addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx - 0.2, 0.35, cz - 0.12);
@@ -559,89 +649,81 @@
       }
     }
 
-    // Doorways into classrooms / hall junctions
-    addDoorway(worldRoot, 5.5, 3.5, true);
-    addDoorway(worldRoot, 18.5, 3.5, true);
-    addDoorway(worldRoot, 5.5, 13.5, true);
-    addDoorway(worldRoot, 18.5, 13.5, true);
-    addDoorway(worldRoot, 8.5, 7.5, false);
-    addDoorway(worldRoot, 15.5, 7.5, false);
+    addDoorway(worldRoot, 12.5, 5.5, false);
+    addDoorway(worldRoot, 28.5, 5.5, false);
+    addDoorway(worldRoot, 12.5, 20.5, false);
+    addDoorway(worldRoot, 28.5, 20.5, false);
+    addDoorway(worldRoot, 7.5, 7.5, true);
+    addDoorway(worldRoot, 35.5, 22.5, true);
 
-    // Notice boards at eye height on corridor walls (readable from spawn look)
-    addNoticeBoard(worldRoot, 4.5, 1.65, 6.95, Math.PI);
-    addNoticeBoard(worldRoot, 12.5, 1.65, 6.95, Math.PI);
-    addNoticeBoard(worldRoot, 19.5, 1.65, 10.05, 0);
-    addNoticeBoard(worldRoot, 8.05, 1.65, 8.5, -Math.PI / 2);
+    addNoticeBoard(worldRoot, 9.5, 1.7, 9.85, Math.PI);
+    addNoticeBoard(worldRoot, 22.0, 1.7, 9.85, Math.PI);
+    addNoticeBoard(worldRoot, 33.5, 1.7, 20.15, 0);
+    addNoticeBoard(worldRoot, 19.15, 1.7, 15.0, -Math.PI / 2);
 
-    addTrashCan(worldRoot, 3.35, 4.45);
-    addTrashCan(worldRoot, 20.7, 5.5);
-    addTrashCan(worldRoot, 7.25, 11.0);
-    addFireExt(worldRoot, 6.2, 6.85, Math.PI);
-    addFireExt(worldRoot, 16.8, 10.15, 0);
+    addTrashCan(worldRoot, 4.4, 6.4);
+    addTrashCan(worldRoot, 38.5, 9.2);
+    addTrashCan(worldRoot, 21.5, 21.4);
+    addFireExt(worldRoot, 8.2, 9.7, Math.PI);
+    addFireExt(worldRoot, 34.8, 20.3, 0);
 
-    // Decorative locker banks flush to corridor walls (thin depth — don't eat Gang width)
     const decoLockers = [
-      // south face of upper 3-wide Gang (against row-7 walls, z≈7)
-      [5.5, 6.92, Math.PI], [9.5, 6.92, Math.PI], [14.5, 6.92, Math.PI], [18.5, 6.92, Math.PI],
-      // north face of lower 3-wide Gang (against row-9 walls, z≈10)
-      [5.5, 10.08, 0], [10.5, 10.08, 0], [15.5, 10.08, 0],
+      [9.5, 9.85, Math.PI], [14.5, 9.85, Math.PI], [26.5, 9.85, Math.PI], [32.5, 9.85, Math.PI],
+      [9.5, 20.15, 0], [14.5, 20.15, 0], [26.5, 20.15, 0], [32.5, 20.15, 0],
     ];
     for (const [lx, lz, rot] of decoLockers) {
       const g = new THREE.Group();
       g.position.set(lx, 0, lz);
       g.rotation.y = rot;
-      addBox(g, mats.locker, 0.95, 2.15, 0.2, 0, 1.08, 0);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.1);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.1);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.1);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.14);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
+      addBox(g, mats.locker, 0.95, 2.15, 0.22, 0, 1.08, 0);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.12);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.12);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.12);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.16);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.16);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.16);
       worldRoot.add(g);
     }
 
-    // ceiling pipes along main hall (keep thin — atmosphere, not a light bar)
-    for (let x = 2; x < 22; x += 3) {
-      addBox(worldRoot, mats.pipe, 2.6, 0.06, 0.06, x + 0.5, WALL_H - 0.22, 5.5);
-      addBox(worldRoot, mats.pipe, 2.6, 0.06, 0.06, x + 0.5, WALL_H - 0.22, 11.0);
+    for (let x = 4; x < 40; x += 4) {
+      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, 7.5);
+      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, 22.5);
     }
 
-    // hallway lights — few, warm, school-night
     const lightSpots = [
-      [3.5, 5.5], [7.5, 5.5], [12.5, 5.5], [17.5, 5.5], [20.5, 5.5],
-      [3.5, 11.0], [7.5, 11.0], [12.5, 11.0], [17.5, 11.0],
-      [6.5, 3.5], [17.5, 3.5], [11.5, 8.5], [21.5, 13.5],
-      [2.5, 13.5],
+      [3.5, 7.5], [8.5, 7.5], [14.5, 7.5], [22.0, 7.5], [30.5, 7.5], [37.5, 7.5],
+      [3.5, 22.5], [8.5, 22.5], [14.5, 22.5], [22.0, 22.5], [30.5, 22.5], [37.5, 22.5],
+      [6.0, 15.0], [22.0, 15.0], [37.5, 15.0],
+      [12.5, 3.5], [28.5, 3.5], [12.5, 27.5], [28.5, 27.5],
+      [41.5, 27.5], [2.5, 7.5],
     ];
     for (const [lx, lz] of lightSpots) {
       if (solidAt(lx, lz)) continue;
-      const pl = new THREE.PointLight(0xd8c090, 22, 10, 2);
-      pl.position.set(lx, 2.55, lz);
+      const pl = new THREE.PointLight(0xd8c090, 20, 11, 2);
+      pl.position.set(lx, 2.65, lz);
       worldRoot.add(pl);
       hallwayLights.push(pl);
-      // fixture plate + bulb housing
-      addBox(worldRoot, mats.propMetal, 0.7, 0.05, 0.28, lx, 2.88, lz);
-      addBox(worldRoot, mats.wallTrim, 0.5, 0.06, 0.16, lx, 2.8, lz);
+      addBox(worldRoot, mats.propMetal, 0.7, 0.05, 0.28, lx, WALL_H - 0.2, lz);
+      addBox(worldRoot, mats.wallTrim, 0.5, 0.06, 0.16, lx, WALL_H - 0.28, lz);
     }
 
-    // soft moonlight fill from windows
-    const moon = new THREE.DirectionalLight(0x8aa8c8, 0.35);
-    moon.position.set(-4, 6, -2);
+    const moon = new THREE.DirectionalLight(0x8aa8c8, 0.32);
+    moon.position.set(-6, 8, -3);
     worldRoot.add(moon);
 
     teacherMesh = buildTeacher();
     worldRoot.add(teacherMesh);
 
-    ambientLight = new THREE.AmbientLight(0x3a4840, 0.72);
+    ambientLight = new THREE.AmbientLight(0x3a4840, 0.7);
     worldRoot.add(ambientLight);
-    const hemi = new THREE.HemisphereLight(0x4a5a58, 0x0a0c0a, 0.55);
+    const hemi = new THREE.HemisphereLight(0x4a5a58, 0x0a0c0a, 0.5);
     worldRoot.add(hemi);
 
     if (flashlight) {
       camera.remove(flashlight);
       if (flashlight.target) camera.remove(flashlight.target);
     }
-    flashlight = new THREE.SpotLight(0xfff2d8, 48, 18, Math.PI / 3.8, 0.42, 1.2);
+    flashlight = new THREE.SpotLight(0xfff2d8, 48, 22, Math.PI / 3.8, 0.42, 1.2);
     flashlight.position.set(0.12, -0.08, 0.05);
     camera.add(flashlight);
     flashlight.target.position.set(0, 0, -1);
@@ -661,23 +743,89 @@
   }
 
   function ensureAudio() {
-    if (muted || audioCtx) return;
+    if (muted) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    audioCtx = new AC();
+    if (!audioCtx) audioCtx = new AC();
+    if (!ambienceNode) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+      osc.type = "sawtooth";
+      osc.frequency.value = 48;
+      filter.type = "lowpass";
+      filter.frequency.value = 120;
+      gain.gain.value = 0.012;
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      ambienceNode = { osc, gain, filter };
+    }
+    ensureTeacherVoice();
+  }
+
+  function ensureTeacherVoice() {
+    if (!audioCtx || teacherVoice) return;
+    // Continuous menacing vocal: noise + formant bandpass + LFO “breath”
+    const bufferSize = 2 * audioCtx.sampleRate;
+    const noiseBuf = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = noiseBuf;
+    noise.loop = true;
+
+    const band = audioCtx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 420;
+    band.Q.value = 4.5;
+
+    const band2 = audioCtx.createBiquadFilter();
+    band2.type = "bandpass";
+    band2.frequency.value = 980;
+    band2.Q.value = 2.8;
+
     const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    const filter = audioCtx.createBiquadFilter();
     osc.type = "sawtooth";
-    osc.frequency.value = 48;
-    filter.type = "lowpass";
-    filter.frequency.value = 120;
-    gain.gain.value = 0.012;
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(audioCtx.destination);
+    osc.frequency.value = 110;
+
+    const oscGain = audioCtx.createGain();
+    oscGain.gain.value = 0.035;
+
+    const growl = audioCtx.createGain();
+    growl.gain.value = 0.0001;
+
+    const lfo = audioCtx.createOscillator();
+    lfo.type = "sine";
+    lfo.frequency.value = 2.6;
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = 90;
+    lfo.connect(lfoGain);
+    lfoGain.connect(band.frequency);
+
+    const lfo2 = audioCtx.createOscillator();
+    lfo2.type = "triangle";
+    lfo2.frequency.value = 0.55;
+    const lfo2Gain = audioCtx.createGain();
+    lfo2Gain.gain.value = 0.012;
+    lfo2.connect(lfo2Gain);
+    lfo2Gain.connect(growl.gain);
+
+    noise.connect(band);
+    band.connect(band2);
+    band2.connect(growl);
+    osc.connect(oscGain);
+    oscGain.connect(growl);
+    growl.connect(audioCtx.destination);
+
+    noise.start();
     osc.start();
-    ambienceNode = { osc, gain, filter };
+    lfo.start();
+    lfo2.start();
+
+    teacherVoice = { noise, osc, growl, band, band2, lfo, lfo2 };
   }
 
   function setAmbience(tension) {
@@ -686,6 +834,54 @@
     ambienceNode.gain.gain.setTargetAtTime(g, audioCtx.currentTime, 0.15);
     ambienceNode.filter.frequency.setTargetAtTime(90 + tension * 420, audioCtx.currentTime, 0.2);
     ambienceNode.osc.frequency.setTargetAtTime(42 + tension * 28, audioCtx.currentTime, 0.25);
+  }
+
+  function setTeacherVoiceLevel(level) {
+    if (!teacherVoice || !audioCtx) return;
+    const target = muted || !running ? 0.0001 : Math.max(0.0001, level);
+    teacherVoice.growl.gain.cancelScheduledValues(audioCtx.currentTime);
+    teacherVoice.growl.gain.setTargetAtTime(target, audioCtx.currentTime, 0.12);
+    if (!muted && running) {
+      teacherVoice.band.frequency.setTargetAtTime(380 + state.tension * 220, audioCtx.currentTime, 0.2);
+      teacherVoice.osc.frequency.setTargetAtTime(95 + state.tension * 40, audioCtx.currentTime, 0.2);
+    }
+  }
+
+  function barkRaus() {
+    if (muted || !running) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    // Short harsh “RAUS!”-like blurt via pitched noise burst
+    const t0 = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const nGain = audioCtx.createGain();
+    const filt = audioCtx.createBiquadFilter();
+    o.type = "square";
+    o.frequency.setValueAtTime(180, t0);
+    o.frequency.exponentialRampToValueAtTime(90, t0 + 0.28);
+    filt.type = "bandpass";
+    filt.frequency.value = 700;
+    filt.Q.value = 3;
+    nGain.gain.setValueAtTime(0.0001, t0);
+    nGain.gain.exponentialRampToValueAtTime(0.07, t0 + 0.03);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
+    o.connect(filt);
+    filt.connect(nGain);
+    nGain.connect(audioCtx.destination);
+    o.start(t0);
+    o.stop(t0 + 0.35);
+
+    try {
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance("Raus! Raus!");
+        u.lang = "de-DE";
+        u.rate = 1.25;
+        u.pitch = 0.45;
+        u.volume = 0.85;
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) { /* ignore */ }
   }
 
   function beep(freq, dur, vol) {
@@ -702,6 +898,19 @@
     o.start();
     g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
     o.stop(audioCtx.currentTime + dur + 0.02);
+  }
+
+  function clearInputState() {
+    inputEpoch += 1;
+    for (const k of Object.keys(keys)) delete keys[k];
+    stick.x = 0;
+    stick.y = 0;
+    stick.active = false;
+    lookTouchId = null;
+    // stick knob / id cleared via endStick when available
+    try {
+      if (typeof endStick === "function") endStick();
+    } catch (_) { /* defined later in boot */ }
   }
 
   function interact() {
@@ -745,7 +954,10 @@
   function catchPlayer() {
     if (!running) return;
     running = false;
+    clearInputState();
     exitPointerLock();
+    setTeacherVoiceLevel(0.0001);
+    try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     beep(70, 0.45, 0.08);
     playScreen.hidden = true;
     loseScreen.hidden = false;
@@ -757,7 +969,10 @@
   function winGame() {
     if (!running) return;
     running = false;
+    clearInputState();
     exitPointerLock();
+    setTeacherVoiceLevel(0.0001);
+    try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     beep(320, 0.15, 0.05);
     setTimeout(() => beep(420, 0.2, 0.05), 120);
     playScreen.hidden = true;
@@ -782,6 +997,7 @@
   }
 
   function resetGame() {
+    clearInputState();
     if (!worldBuilt) buildWorld();
     resize();
 
@@ -790,20 +1006,19 @@
     state.player.hidden = false;
     state.player.locker = null;
     state.player.hideStill = 0;
-    state.teacher.x = 17.5;
-    state.teacher.y = 11.0;
+    state.teacher.x = 37.5;
+    state.teacher.y = 22.5;
     state.teacher.mode = "patrol";
     state.teacher.patrolIdx = 0;
     state.teacher.searchT = 0;
     state.teacher.lastSeen = null;
     state.teacher.facing = Math.PI;
     state.tension = 0;
-    state.caughtGrace = 0.4;
+    state.caughtGrace = 0.55;
     state.prompt = "";
-    // Face +X (east) down the main Gang. Three.js YXZ: yaw 0 = -Z, yaw -π/2 = +X
+    teacherBarkT = 0.8;
     look.yaw = -Math.PI / 2;
-    // Three.js YXZ: +pitch looks up; slight negative shows floor and Gang width
-    look.pitch = -0.12;
+    look.pitch = -0.1;
     hintEl.textContent = "Finde den Ausgang. Spinde: E / Interagieren";
     tensionEl.textContent = "";
     lockerSlats.hidden = true;
@@ -815,10 +1030,14 @@
     lastTs = 0;
     ensureAudio();
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    setTeacherVoiceLevel(0.028);
     pointerHint.hidden = false;
     requestAnimationFrame(frame);
     setTimeout(() => {
-      if (running) requestPointerLock();
+      if (running) {
+        clearInputState();
+        requestPointerLock();
+      }
     }, 120);
   }
 
@@ -853,7 +1072,7 @@
     if (t.mode === "patrol") {
       const wp = PATROL[t.patrolIdx];
       target = wp;
-      if (Math.hypot(t.x - wp.x, t.y - wp.y) < 0.35) {
+      if (Math.hypot(t.x - wp.x, t.y - wp.y) < 0.4) {
         t.patrolIdx = (t.patrolIdx + 1) % PATROL.length;
       }
     }
@@ -870,7 +1089,7 @@
     t.bob += dt * (t.mode === "chase" ? 10 : 6);
 
     const dist = Math.hypot(p.x - t.x, p.y - t.y);
-    if (!p.hidden && dist < 0.55 && state.caughtGrace <= 0) {
+    if (!p.hidden && dist < 0.6 && state.caughtGrace <= 0) {
       catchPlayer();
       return;
     }
@@ -883,6 +1102,10 @@
     }
   }
 
+  function moveKey(code, letter) {
+    return !!(keys[code] || keys[letter] || keys[letter.toUpperCase()]);
+  }
+
   function updatePlayer(dt) {
     const p = state.player;
     if (state.caughtGrace > 0) state.caughtGrace -= dt;
@@ -892,20 +1115,16 @@
       return;
     }
 
-    // Input in view space: W/stick-up = forward, D/stick-right = right
     let mx = 0;
     let mz = 0;
-    if (keys.ArrowLeft || keys.a || keys.A) mx -= 1;
-    if (keys.ArrowRight || keys.d || keys.D) mx += 1;
-    if (keys.ArrowUp || keys.w || keys.W) mz -= 1;
-    if (keys.ArrowDown || keys.s || keys.S) mz += 1;
+    if (moveKey("ArrowLeft", "a") || keys.KeyA) mx -= 1;
+    if (moveKey("ArrowRight", "d") || keys.KeyD) mx += 1;
+    if (moveKey("ArrowUp", "w") || keys.KeyW) mz -= 1;
+    if (moveKey("ArrowDown", "s") || keys.KeyS) mz += 1;
     mx += stick.x;
     mz += stick.y;
 
     if (mx || mz) {
-      // Classic FPS vs Three.js YXZ camera:
-      // forward = (-sin(yaw), -cos(yaw)), right = (cos(yaw), -sin(yaw))
-      // Map Y is world Z. W (mz<0) must always walk where the camera looks.
       const forward = -mz;
       const right = mx;
       const sin = Math.sin(look.yaw);
@@ -937,16 +1156,27 @@
     let target = 0;
     if (t.mode === "chase") target = 1;
     else if (t.mode === "search") target = 0.65;
-    else target = Math.max(0, 1 - dist / 9);
+    else target = Math.max(0, 1 - dist / 12);
 
     if (p.hidden) target *= 0.45;
     state.tension += (target - state.tension) * Math.min(1, dt * 3);
     setAmbience(state.tension);
 
+    // Continuous teacher vocal; louder when close / chasing
+    const voiceBase = 0.022 + state.tension * 0.05;
+    const nearBoost = Math.max(0, 1 - dist / 14) * 0.03;
+    setTeacherVoiceLevel(voiceBase + nearBoost);
+
+    teacherBarkT -= dt;
+    if (teacherBarkT <= 0) {
+      teacherBarkT = t.mode === "chase" ? 1.4 + Math.random() * 0.6 : 2.6 + Math.random() * 1.2;
+      barkRaus();
+    }
+
     if (state.tension > 0.72) {
       tensionEl.textContent = t.mode === "chase" ? "Er sieht dich" : "Ganz nah…";
     } else if (state.tension > 0.4) {
-      tensionEl.textContent = "Schritte…";
+      tensionEl.textContent = "Schritte… RAUS!";
     } else {
       tensionEl.textContent = "";
     }
@@ -996,9 +1226,11 @@
     const p = state.player;
     const t = state.teacher;
 
+    const moving =
+      moveKey("ArrowUp", "w") || keys.KeyW || stick.y < -0.2;
     const bob = p.hidden || reduceMotion
       ? 0
-      : Math.sin(breathT * (keys.w || keys.W || stick.y < -0.2 ? 9 : 2.2)) * 0.025;
+      : Math.sin(breathT * (moving ? 9 : 2.2)) * 0.025;
     camera.position.set(p.x, EYE + bob, p.y);
     camera.rotation.y = look.yaw;
     camera.rotation.x = look.pitch;
@@ -1006,13 +1238,15 @@
     if (teacherMesh) {
       const walkBob = Math.sin(t.bob) * 0.04;
       teacherMesh.position.set(t.x, walkBob, t.y);
-      teacherMesh.rotation.y = -t.facing + Math.PI / 2;
+      // Y-billboard: face the camera, stay upright
+      const dx = camera.position.x - teacherMesh.position.x;
+      const dz = camera.position.z - teacherMesh.position.z;
+      teacherMesh.rotation.y = Math.atan2(dx, dz);
       const chase = t.mode === "chase";
       if (teacherMesh.userData.eyeLight) {
-        teacherMesh.userData.eyeLight.intensity = chase ? 14 : 6;
-        teacherMesh.userData.eyeLight.color.setHex(chase ? 0xff6644 : 0xffcc88);
+        teacherMesh.userData.eyeLight.intensity = chase ? 16 : 8;
+        teacherMesh.userData.eyeLight.color.setHex(chase ? 0xff4422 : 0xff8866);
       }
-      mats.teacherEye.color.setHex(chase ? 0xff8866 : 0xe8e4dc);
     }
 
     for (const [, mesh] of lockerMeshes) {
@@ -1049,20 +1283,34 @@
   }
 
   // —— Input ——
-  window.addEventListener("keydown", (e) => {
+  function onKeyDown(e) {
+    // Ignore auto-repeat so a stuck physical key after respawn doesn't re-latch forever
+    if (e.repeat) return;
+    keys[e.code] = true;
     keys[e.key] = true;
-    if (e.key === "e" || e.key === "E" || e.key === " ") {
+    if (e.code === "KeyE" || e.key === "e" || e.key === "E" || e.key === " ") {
       e.preventDefault();
       interact();
     }
-  });
-  window.addEventListener("keyup", (e) => {
+  }
+  function onKeyUp(e) {
+    keys[e.code] = false;
     keys[e.key] = false;
+  }
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", clearInputState);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearInputState();
   });
 
   document.addEventListener("pointerlockchange", () => {
     pointerLocked = document.pointerLockElement === canvas;
     if (pointerHint) pointerHint.hidden = !running || pointerLocked || ("ontouchstart" in window);
+    // Losing pointer lock mid-run often drops keyup — clear motion so we don't skate
+    if (!pointerLocked && running) {
+      // keep look; only clear keys/stick if focus left the page edge cases
+    }
   });
 
   document.addEventListener("mousemove", (e) => {
@@ -1124,12 +1372,15 @@
     muted = !muted;
     muteBtn.setAttribute("aria-pressed", String(muted));
     muteBtn.textContent = muted ? "✕♪" : "♪";
-    if (muted && ambienceNode) {
-      ambienceNode.gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
-    } else if (!muted) {
+    if (muted) {
+      if (ambienceNode) ambienceNode.gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
+      setTeacherVoiceLevel(0.0001);
+      try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
+    } else {
       ensureAudio();
       if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
       setAmbience(state.tension);
+      if (running) setTeacherVoiceLevel(0.028 + state.tension * 0.04);
     }
   });
 
@@ -1195,4 +1446,37 @@
   requestAnimationFrame(heroLoop);
 
   document.getElementById("startBtn").focus();
+
+  // Demo / QA helpers (no gameplay effect unless called)
+  window.__nachtschule = {
+    start: resetGame,
+    clearInput: clearInputState,
+    placeTeacherInView() {
+      if (!running) resetGame();
+      const p = state.player;
+      const t = state.teacher;
+      // Open stretch of north hall so walls + depth + sticker all read
+      p.x = 12.5;
+      p.y = 7.5;
+      look.yaw = -Math.PI / 2;
+      look.pitch = -0.05;
+      t.x = 18.5;
+      t.y = 7.5;
+      t.mode = "chase";
+      t.lastSeen = { x: p.x, y: p.y };
+      t.facing = Math.PI; // face west toward player
+      return { px: p.x, py: p.y, tx: t.x, ty: t.y, yaw: look.yaw };
+    },
+    snapshot() {
+      return {
+        running,
+        player: { ...state.player },
+        teacher: { ...state.teacher },
+        look: { ...look },
+        keys: { ...keys },
+        stick: { ...stick },
+        map: { W, H },
+      };
+    },
+  };
 })();
