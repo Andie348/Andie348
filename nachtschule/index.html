@@ -38,6 +38,7 @@
         </div>
         <div class="how-panel" id="howPanel" hidden>
           <p><kbd>WASD</kbd> / Pfeile / Stick — Bewegen</p>
+          <p><kbd>Shift</kbd> / Sprinten — Laufen (Ausdauer)</p>
           <p>Maus / Rechts wischen — Umschauen</p>
           <p><kbd>E</kbd> / Interagieren — Spind / Ausgang</p>
           <p>Im Spind stillhalten, bis er vorbei ist.</p>
@@ -56,6 +57,12 @@
       <div class="hud" id="hud">
         <p class="hud-hint" id="hint">Finde den Ausgang. Spinde: E</p>
         <div class="hud-meters">
+          <div class="stamina" id="staminaBar" role="meter" aria-label="Ausdauer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <span class="stamina-label">Ausdauer</span>
+            <div class="stamina-track">
+              <div class="stamina-fill" id="staminaFill"></div>
+            </div>
+          </div>
           <span class="tension" id="tension" aria-live="polite"></span>
         </div>
         <button type="button" class="btn btn-icon" id="muteBtn" aria-pressed="false" title="Stumm">♪</button>
@@ -67,7 +74,10 @@
             <div class="stick-knob" id="stickKnob"></div>
           </div>
         </div>
-        <button type="button" class="btn touch-act" id="actBtn">Interagieren</button>
+        <div class="touch-actions">
+          <button type="button" class="btn touch-act touch-sprint" id="sprintBtn" aria-pressed="false">Sprinten</button>
+          <button type="button" class="btn touch-act" id="actBtn">Interagieren</button>
+        </div>
       </div>
 
       <p class="pointer-hint" id="pointerHint" hidden>Klicken zum Umschauen</p>

@@ -35,7 +35,7 @@
     paint(1, 3, 3, 5, 1);     // spawn alcove link
     paint(40, 24, 42, 28, 1);  // exit approach
 
-    // —— Classrooms ——
+    // —— Classrooms (painted flush; sealed to walls below) ——
     paint(8, 1, 18, 5, 4);
     paint(24, 1, 34, 5, 4);
     paint(8, 10, 18, 13, 4);
@@ -47,15 +47,42 @@
     paint(1, 10, 3, 20, 4);
     paint(40, 10, 42, 20, 4);
 
-    // Doorways: punch floors through classroom walls into halls
+    // Doorways through room walls into halls (tile centers of openings)
     const doors = [
+      // north rooms → north hall
       [12, 5], [13, 5], [28, 5], [29, 5],
+      // mid-north rooms → north hall / mid corridor
       [12, 10], [13, 10], [28, 10], [29, 10],
-      [12, 16], [13, 16], [28, 16], [29, 16],
-      [12, 21], [13, 21], [28, 21], [29, 21],
-      [12, 24], [13, 24], [28, 24], [29, 24],
-      [3, 8], [3, 22], [40, 8], [40, 22],
+      [12, 13], [13, 13], [28, 13], [29, 13],
+      // mid-south rooms → mid corridor / south hall
+      [12, 17], [13, 17], [28, 17], [29, 17],
+      [12, 20], [13, 20], [28, 20], [29, 20],
+      // south rooms → south hall
+      [12, 25], [13, 25], [28, 25], [29, 25],
+      // west / east side rooms → N–S halls
+      [3, 12], [3, 18], [40, 12], [40, 18],
     ];
+
+    // Seal: classroom tiles that touch halls become solid walls (closed rooms)
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const toSeal = [];
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        if (map[y][x] !== 4) continue;
+        let bordersHall = false;
+        for (const [dx, dy] of dirs) {
+          const t = map[y + dy][x + dx];
+          if (t === 1 || t === 2 || t === 3) {
+            bordersHall = true;
+            break;
+          }
+        }
+        if (bordersHall) toSeal.push([x, y]);
+      }
+    }
+    for (const [x, y] of toSeal) map[y][x] = 0;
+
+    // Punch door openings after sealing
     for (const [x, y] of doors) {
       if (x > 0 && y > 0 && x < W - 1 && y < H - 1) map[y][x] = 1;
     }
@@ -114,7 +141,10 @@
   const lockerSlats = document.getElementById("lockerSlats");
   const pointerHint = document.getElementById("pointerHint");
   const teacherBubble = document.getElementById("teacherBubble");
+  const staminaFill = document.getElementById("staminaFill");
+  const staminaBar = document.getElementById("staminaBar");
   const root = document.documentElement;
+  let sprintHeld = false;
 
   const TEACHER_LINE = "raus raus raus ich muss nach abudabi";
 
@@ -139,6 +169,11 @@
     reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch (_) { /* ignore */ }
 
+  const SPRINT_MULT = 1.72;
+  const STAMINA_DRAIN = 0.28;   // per second while sprinting
+  const STAMINA_REGEN = 0.22;   // per second while resting
+  const STAMINA_MIN = 0.08;     // must refill past this to sprint again after empty
+
   const state = {
     player: {
       x: SPAWN.x,
@@ -148,6 +183,9 @@
       hidden: false,
       locker: null,
       hideStill: 0,
+      stamina: 1,
+      sprinting: false,
+      staminaLocked: false,
     },
     teacher: {
       x: 37.5,
@@ -440,71 +478,7 @@
   function buildTeacher() {
     const g = new THREE.Group();
 
-    // Dark blood / bruise materials — tall, lanky, scary silhouette
-    const matBody = new THREE.MeshLambertMaterial({
-      color: 0x2a0a10,
-      emissive: 0x140408,
-      emissiveIntensity: 0.22,
-    });
-    const matLimb = new THREE.MeshLambertMaterial({
-      color: 0x1e080c,
-      emissive: 0x0c0305,
-      emissiveIntensity: 0.18,
-    });
-    const matBoot = new THREE.MeshLambertMaterial({
-      color: 0x0c0809,
-      emissive: 0x040203,
-      emissiveIntensity: 0.1,
-    });
-    const matClaw = new THREE.MeshLambertMaterial({
-      color: 0x4a3028,
-      emissive: 0x1a0c08,
-      emissiveIntensity: 0.16,
-    });
-
-    // —— Legs (wäde): long, spindly, clearly on the floor ——
-    const leftLeg = new THREE.Group();
-    leftLeg.position.set(-0.2, 0, 0);
-    addBox(leftLeg, matLimb, 0.2, 0.85, 0.22, 0, 0.95, 0);    // thigh
-    addBox(leftLeg, matLimb, 0.16, 0.78, 0.18, 0, 0.4, 0.03);  // shin
-    addBox(leftLeg, matBoot, 0.24, 0.12, 0.38, 0, 0.06, 0.08); // boot
-    g.add(leftLeg);
-
-    const rightLeg = new THREE.Group();
-    rightLeg.position.set(0.2, 0, 0);
-    addBox(rightLeg, matLimb, 0.2, 0.85, 0.22, 0, 0.95, 0);
-    addBox(rightLeg, matLimb, 0.16, 0.78, 0.18, 0, 0.4, 0.03);
-    addBox(rightLeg, matBoot, 0.24, 0.12, 0.38, 0, 0.06, 0.08);
-    g.add(rightLeg);
-
-    // —— Torso: tall hunched cape mass under sticker ——
-    const torso = new THREE.Group();
-    torso.position.set(0, 1.35, 0);
-    addBox(torso, matBody, 0.72, 1.15, 0.42, 0, 0.5, 0);
-    addBox(torso, matBody, 0.95, 0.7, 0.28, 0, 0.85, -0.1); // cape flare
-    addBox(torso, matBody, 0.55, 0.35, 0.5, 0, 1.05, 0.08); // shoulders
-    g.add(torso);
-
-    // —— Arms: long reaching claws in front of body ——
-    const leftArm = new THREE.Group();
-    leftArm.position.set(-0.48, 2.15, 0.12);
-    addBox(leftArm, matLimb, 0.16, 0.7, 0.16, -0.05, -0.25, 0.15);
-    addBox(leftArm, matLimb, 0.14, 0.65, 0.14, -0.08, -0.78, 0.35);
-    addBox(leftArm, matClaw, 0.2, 0.14, 0.32, -0.1, -1.15, 0.55);
-    leftArm.rotation.z = 0.55;
-    leftArm.rotation.x = -0.95;
-    g.add(leftArm);
-
-    const rightArm = new THREE.Group();
-    rightArm.position.set(0.48, 2.15, 0.12);
-    addBox(rightArm, matLimb, 0.16, 0.7, 0.16, 0.05, -0.25, 0.18);
-    addBox(rightArm, matLimb, 0.14, 0.68, 0.14, 0.1, -0.8, 0.42);
-    addBox(rightArm, matClaw, 0.2, 0.14, 0.34, 0.12, -1.18, 0.62);
-    rightArm.rotation.z = -0.65;
-    rightArm.rotation.x = -1.15;
-    g.add(rightArm);
-
-    // —— Sticker face billboard (screaming Lehrer) ——
+    // Pure 2D sticker billboard — no blocky body/legs mesh
     const loader = new THREE.TextureLoader();
     const tex = loader.load("lehrer-sticker.webp");
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -516,30 +490,21 @@
       side: THREE.DoubleSide,
       depthWrite: true,
     });
-    // Slightly smaller so limbs/silhouette read around the face
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35), teacherMat);
-    plane.position.set(0, 2.55, 0.28);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.15), teacherMat);
+    plane.position.set(0, 1.22, 0);
     g.add(plane);
 
-    // Dark head mass behind sticker
-    addBox(g, matBody, 0.48, 0.55, 0.4, 0, 2.5, 0);
-
     const eyeLight = new THREE.PointLight(0xff2208, 12, 6.5, 2);
-    eyeLight.position.set(0, 2.55, 0.45);
+    eyeLight.position.set(0, 1.45, 0.35);
     g.add(eyeLight);
 
     const bubbleAnchor = new THREE.Object3D();
-    bubbleAnchor.position.set(0, 3.45, 0);
+    bubbleAnchor.position.set(0, 2.45, 0);
     g.add(bubbleAnchor);
 
     g.userData = {
       eyeLight,
       plane,
-      leftLeg,
-      rightLeg,
-      leftArm,
-      rightArm,
-      torso,
       bubbleAnchor,
       billboard: true,
     };
@@ -737,10 +702,18 @@
 
     addDoorway(worldRoot, 12.5, 5.5, false);
     addDoorway(worldRoot, 28.5, 5.5, false);
+    addDoorway(worldRoot, 12.5, 13.5, false);
+    addDoorway(worldRoot, 28.5, 13.5, false);
+    addDoorway(worldRoot, 12.5, 17.5, false);
+    addDoorway(worldRoot, 28.5, 17.5, false);
     addDoorway(worldRoot, 12.5, 20.5, false);
     addDoorway(worldRoot, 28.5, 20.5, false);
-    addDoorway(worldRoot, 7.5, 7.5, true);
-    addDoorway(worldRoot, 35.5, 22.5, true);
+    addDoorway(worldRoot, 12.5, 25.5, false);
+    addDoorway(worldRoot, 28.5, 25.5, false);
+    addDoorway(worldRoot, 3.5, 12.5, true);
+    addDoorway(worldRoot, 40.5, 12.5, true);
+    addDoorway(worldRoot, 3.5, 18.5, true);
+    addDoorway(worldRoot, 40.5, 18.5, true);
 
     addNoticeBoard(worldRoot, 9.5, 1.7, 9.85, Math.PI);
     addNoticeBoard(worldRoot, 22.0, 1.7, 9.85, Math.PI);
@@ -1005,11 +978,14 @@
     stick.x = 0;
     stick.y = 0;
     stick.active = false;
+    sprintHeld = false;
     lookTouchId = null;
     // stick knob / id cleared via endStick when available
     try {
       if (typeof endStick === "function") endStick();
     } catch (_) { /* defined later in boot */ }
+    const sprintBtn = document.getElementById("sprintBtn");
+    if (sprintBtn) sprintBtn.classList.remove("is-held");
   }
 
   function interact() {
@@ -1115,6 +1091,10 @@
     state.player.hidden = false;
     state.player.locker = null;
     state.player.hideStill = 0;
+    state.player.stamina = 1;
+    state.player.sprinting = false;
+    state.player.staminaLocked = false;
+    syncStaminaUI();
     state.teacher.x = 37.5;
     state.teacher.y = 22.5;
     state.teacher.mode = "patrol";
@@ -1220,12 +1200,38 @@
     return !!(keys[code] || keys[letter] || keys[letter.toUpperCase()]);
   }
 
+  function wantsSprint() {
+    return !!(
+      sprintHeld ||
+      keys.ShiftLeft ||
+      keys.ShiftRight ||
+      keys.Shift
+    );
+  }
+
+  function syncStaminaUI() {
+    const p = state.player;
+    if (staminaFill) {
+      staminaFill.style.width = `${Math.round(p.stamina * 100)}%`;
+    }
+    if (staminaBar) {
+      staminaBar.classList.toggle("is-low", p.stamina < 0.28);
+      staminaBar.classList.toggle("is-empty", p.stamina <= 0.001);
+      staminaBar.classList.toggle("is-sprinting", p.sprinting);
+      staminaBar.setAttribute("aria-valuenow", String(Math.round(p.stamina * 100)));
+    }
+  }
+
   function updatePlayer(dt) {
     const p = state.player;
     if (state.caughtGrace > 0) state.caughtGrace -= dt;
 
     if (p.hidden) {
       p.hideStill += dt;
+      p.sprinting = false;
+      p.stamina = Math.min(1, p.stamina + STAMINA_REGEN * dt);
+      if (p.stamina >= STAMINA_MIN) p.staminaLocked = false;
+      syncStaminaUI();
       return;
     }
 
@@ -1238,14 +1244,32 @@
     mx += stick.x;
     mz += stick.y;
 
-    if (mx || mz) {
+    const moving = !!(mx || mz);
+    const canSprint = !p.staminaLocked && p.stamina > 0.001;
+    p.sprinting = moving && wantsSprint() && canSprint;
+
+    if (p.sprinting) {
+      p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN * dt);
+      if (p.stamina <= 0.001) {
+        p.stamina = 0;
+        p.staminaLocked = true;
+        p.sprinting = false;
+      }
+    } else {
+      p.stamina = Math.min(1, p.stamina + STAMINA_REGEN * dt);
+      if (p.stamina >= STAMINA_MIN) p.staminaLocked = false;
+    }
+    syncStaminaUI();
+
+    if (moving) {
       const forward = -mz;
       const right = mx;
       const sin = Math.sin(look.yaw);
       const cos = Math.cos(look.yaw);
       const dx = -forward * sin + right * cos;
       const dy = -forward * cos - right * sin;
-      tryMove(p, dx, dy, dt);
+      const spd = p.sprinting ? p.speed * SPRINT_MULT : p.speed;
+      tryMove(p, dx, dy, dt, spd);
     }
 
     if (nearExit(p.x, p.y)) {
@@ -1352,25 +1376,13 @@
     if (teacherMesh) {
       const ud = teacherMesh.userData;
       const chase = t.mode === "chase";
-      const walkBob = Math.sin(t.bob) * (chase ? 0.07 : 0.045);
+      const walkBob = Math.sin(t.bob) * (chase ? 0.06 : 0.035);
       teacherMesh.position.set(t.x, walkBob, t.y);
 
-      // Body faces movement; sticker plane Y-billboards toward camera
-      teacherMesh.rotation.y = -t.facing + Math.PI / 2;
-      if (ud.plane) {
-        const dx = camera.position.x - teacherMesh.position.x;
-        const dz = camera.position.z - teacherMesh.position.z;
-        const faceCam = Math.atan2(dx, dz) - teacherMesh.rotation.y;
-        ud.plane.rotation.y = faceCam;
-      }
-
-      // Walk cycle: opposite legs + reaching arm sway
-      const swing = Math.sin(t.bob) * (chase ? 0.6 : 0.4);
-      if (ud.leftLeg) ud.leftLeg.rotation.x = swing;
-      if (ud.rightLeg) ud.rightLeg.rotation.x = -swing;
-      if (ud.leftArm) ud.leftArm.rotation.x = -0.95 - swing * 0.35;
-      if (ud.rightArm) ud.rightArm.rotation.x = -1.15 + swing * 0.28;
-      if (ud.torso) ud.torso.rotation.z = Math.sin(t.bob * 0.5) * 0.05;
+      // Full sticker Y-billboard — always faces the camera
+      const dx = camera.position.x - teacherMesh.position.x;
+      const dz = camera.position.z - teacherMesh.position.z;
+      teacherMesh.rotation.y = Math.atan2(dx, dz);
 
       if (ud.eyeLight) {
         ud.eyeLight.intensity = chase ? 20 : 11;
@@ -1542,6 +1554,23 @@
     interact();
   });
 
+  const sprintBtn = document.getElementById("sprintBtn");
+  if (sprintBtn) {
+    const setSprint = (on) => {
+      sprintHeld = on;
+      sprintBtn.classList.toggle("is-held", on);
+      sprintBtn.setAttribute("aria-pressed", String(on));
+    };
+    sprintBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      sprintBtn.setPointerCapture(e.pointerId);
+      setSprint(true);
+    });
+    sprintBtn.addEventListener("pointerup", () => setSprint(false));
+    sprintBtn.addEventListener("pointercancel", () => setSprint(false));
+    sprintBtn.addEventListener("pointerleave", () => setSprint(false));
+  }
+
   const stickWrap = document.getElementById("stickWrap");
   const stickKnob = document.getElementById("stickKnob");
   let stickId = null;
@@ -1608,17 +1637,30 @@
       if (!running) resetGame();
       const p = state.player;
       const t = state.teacher;
-      // Open stretch of north hall so walls + depth + sticker all read
-      p.x = 12.5;
-      p.y = 7.5;
-      look.yaw = -Math.PI / 2;
-      look.pitch = -0.05;
-      t.x = 18.5;
-      t.y = 7.5;
+      // North hall: classroom doorway left, full sticker Lehrer centered ahead
+      p.x = 13.5;
+      p.y = 7.85;
+      look.yaw = -1.05;
+      look.pitch = 0.05;
+      t.x = 16.6;
+      t.y = 7.9;
       t.mode = "chase";
+      t.searchT = 8;
       t.lastSeen = { x: p.x, y: p.y };
-      t.facing = Math.PI; // face west toward player
+      t.facing = Math.PI;
+      t.bob = 0;
+      p.stamina = 0.48;
+      p.sprinting = false;
+      p.staminaLocked = false;
+      syncStaminaUI();
+      showTeacherBubble(5000);
       return { px: p.x, py: p.y, tx: t.x, ty: t.y, yaw: look.yaw };
+    },
+    setStamina(v) {
+      state.player.stamina = Math.max(0, Math.min(1, v));
+      state.player.staminaLocked = state.player.stamina <= 0;
+      syncStaminaUI();
+      return state.player.stamina;
     },
     snapshot() {
       return {
