@@ -1,14 +1,14 @@
 :root {
-  --void: #050708;
-  --floor: #0c1012;
-  --wall: #141c1a;
-  --wall-edge: #24302c;
-  --locker: #2a3540;
-  --locker-door: #3a4a56;
+  --void: #020304;
+  --floor: #0a0e10;
+  --wall: #101816;
+  --wall-edge: #1c2824;
+  --locker: #243038;
+  --locker-door: #324450;
   --sick: #c4a35a;
   --sick-dim: #7a6434;
   --danger: #9a2a2a;
-  --fog: rgba(8, 14, 12, 0.72);
+  --fog: rgba(4, 8, 12, 0.78);
   --text: #e8e4dc;
   --text-dim: #a39e94;
   --text-mute: #6e6a62;
@@ -59,7 +59,7 @@ kbd {
   position: fixed;
   inset: 0;
   z-index: 40;
-  opacity: 0.055;
+  opacity: 0.09;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.65'/%3E%3C/svg%3E");
   mix-blend-mode: overlay;
 }
@@ -69,7 +69,9 @@ kbd {
   position: fixed;
   inset: 0;
   z-index: 35;
-  background: radial-gradient(ellipse at 50% 30%, rgba(196, 163, 90, 0.12), transparent 55%);
+  background:
+    radial-gradient(ellipse at 50% 28%, rgba(196, 163, 90, 0.1), transparent 52%),
+    radial-gradient(ellipse at 20% 80%, rgba(80, 120, 160, 0.05), transparent 45%);
   opacity: var(--flicker-opacity);
   transition: opacity 40ms linear;
 }
@@ -80,16 +82,18 @@ kbd {
   inset: -8%;
   z-index: 34;
   background:
-    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.35) 82%, rgba(0, 0, 0, 0.72) 100%),
-    radial-gradient(ellipse at center, transparent 48%, rgba(120, 18, 18, calc(var(--chase-vignette) * 0.42)) 100%);
+    radial-gradient(ellipse at center, transparent 48%, rgba(0, 0, 0, 0.42) 78%, rgba(0, 0, 0, 0.82) 100%),
+    radial-gradient(ellipse at center, transparent 42%, rgba(100, 12, 12, calc(var(--chase-vignette) * 0.5)) 100%);
   transform: scale(var(--breath-scale));
   transition: transform 1.8s ease-in-out;
 }
 
 .play ~ .breath,
 body:has(#playScreen:not([hidden])) .breath {
-  background: radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.28) 85%, rgba(0, 0, 0, 0.62) 100%);
-  opacity: 0.85;
+  background:
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.28) 86%, rgba(0, 0, 0, 0.62) 100%),
+    radial-gradient(ellipse at 50% 60%, transparent 48%, rgba(70, 10, 10, calc(var(--chase-vignette) * 0.4)) 100%);
+  opacity: 0.78;
 }
 
 .shell {

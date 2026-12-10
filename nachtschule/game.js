@@ -386,14 +386,16 @@
     preserveDrawingBuffer: true,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setClearColor(0x050708, 1);
+  renderer.setClearColor(0x020304, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.28;
+  renderer.toneMappingExposure = 1.05;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x070b09, 0.018);
-  scene.background = new THREE.Color(0x050708);
+  scene.fog = new THREE.FogExp2(0x06090c, 0.022);
+  scene.background = new THREE.Color(0x020304);
+  const FOG_BASE = 0.022;
+  const FOG_TENSION = 0.014;
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 80);
   camera.rotation.order = "YXZ";
@@ -419,40 +421,126 @@
     ctx.fillRect(x, y, w, h);
   }
 
-  const texWall = makeCanvasTexture(128, (ctx, s) => {
-    ctx.fillStyle = "#3a463e";
+  const texWall = makeCanvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = "#4a5248";
     ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 90; i++) {
+    // Peeling institutional paint + plaster undercoat
+    for (let i = 0; i < 140; i++) {
       const x = (Math.random() * s) | 0;
       const y = (Math.random() * s) | 0;
-      const g = 48 + ((Math.random() * 28) | 0);
-      ctx.fillStyle = `rgba(${g},${g + 8},${g + 4},${0.08 + Math.random() * 0.12})`;
-      ctx.fillRect(x, y, 2 + ((Math.random() * 10) | 0), 2 + ((Math.random() * 8) | 0));
+      const g = 58 + ((Math.random() * 36) | 0);
+      ctx.fillStyle = `rgba(${g - 8},${g},${g - 4},${0.06 + Math.random() * 0.14})`;
+      ctx.fillRect(x, y, 3 + ((Math.random() * 18) | 0), 2 + ((Math.random() * 12) | 0));
     }
-    for (let i = 0; i < 3; i++) {
-      const x = ((i * 37 + 11) % s);
-      ctx.fillStyle = "rgba(20,28,24,0.08)";
-      ctx.fillRect(x, s * 0.15, 3, s * 0.7);
+    // Vertical water / rust streaks
+    for (let i = 0; i < 8; i++) {
+      const x = ((i * 31 + 17) % s);
+      const grd = ctx.createLinearGradient(x, 0, x + 6, s);
+      grd.addColorStop(0, "rgba(28,36,30,0)");
+      grd.addColorStop(0.35, "rgba(42,55,38,0.22)");
+      grd.addColorStop(1, "rgba(22,28,20,0.45)");
+      ctx.fillStyle = grd;
+      ctx.fillRect(x, s * 0.08, 4 + (i % 3), s * 0.85);
     }
-    ctx.fillStyle = "rgba(18,22,20,0.18)";
-    ctx.fillRect(0, s * 0.72, s, s * 0.28);
+    // Mold blotches
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = `rgba(${20 + ((Math.random() * 30) | 0)},${40 + ((Math.random() * 40) | 0)},${18 + ((Math.random() * 20) | 0)},${0.12 + Math.random() * 0.2})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        Math.random() * s, s * (0.55 + Math.random() * 0.4),
+        6 + Math.random() * 18, 4 + Math.random() * 12,
+        Math.random() * Math.PI, 0, Math.PI * 2
+      );
+      ctx.fill();
+    }
+    // Dirty wainscot band
+    ctx.fillStyle = "rgba(22,18,14,0.38)";
+    ctx.fillRect(0, s * 0.68, s, s * 0.32);
+    ctx.fillStyle = "rgba(70,55,38,0.25)";
+    ctx.fillRect(0, s * 0.66, s, 4);
+    // Scuffs / scratches
+    for (let i = 0; i < 25; i++) {
+      ctx.strokeStyle = `rgba(10,12,10,${0.08 + Math.random() * 0.15})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const y = s * 0.7 + Math.random() * s * 0.25;
+      ctx.moveTo(Math.random() * s, y);
+      ctx.lineTo(Math.random() * s, y + (Math.random() - 0.5) * 8);
+      ctx.stroke();
+    }
+  });
+
+  const texWallClass = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#3e463c";
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 60; i++) {
+      const shade = 48 + ((Math.random() * 24) | 0);
+      ctx.fillStyle = `rgba(${shade},${shade + 6},${shade - 4},0.12)`;
+      ctx.fillRect((Math.random() * s) | 0, (Math.random() * s) | 0, 8, 5);
+    }
+    // Chalk dust smear
+    ctx.fillStyle = "rgba(210,210,200,0.06)";
+    ctx.fillRect(s * 0.1, s * 0.2, s * 0.8, s * 0.35);
+    ctx.fillStyle = "rgba(18,20,16,0.3)";
+    ctx.fillRect(0, s * 0.7, s, s * 0.3);
+  });
+
+  const texWallWC = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#2a3432";
+    ctx.fillRect(0, 0, s, s);
+    const tile = s / 6;
+    for (let gy = 0; gy < 6; gy++) {
+      for (let gx = 0; gx < 6; gx++) {
+        const sick = (gx + gy) % 3 === 0;
+        const shade = sick ? 36 + ((Math.random() * 10) | 0) : 42 + ((Math.random() * 14) | 0);
+        ctx.fillStyle = sick
+          ? `rgb(${shade - 4},${shade + 10},${shade})`
+          : `rgb(${shade},${shade + 4},${shade + 2})`;
+        ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
+      }
+    }
+    ctx.strokeStyle = "rgba(8,10,10,0.55)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * tile, 0);
+      ctx.lineTo(i * tile, s);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i * tile);
+      ctx.lineTo(s, i * tile);
+      ctx.stroke();
+    }
+    // Mold in corners
+    ctx.fillStyle = "rgba(30,70,40,0.35)";
+    ctx.fillRect(0, s * 0.75, s * 0.35, s * 0.25);
+    ctx.fillStyle = "rgba(40,80,50,0.2)";
+    ctx.fillRect(s * 0.6, 0, s * 0.4, s * 0.2);
   });
 
   const texFloor = makeCanvasTexture(128, (ctx, s) => {
-    ctx.fillStyle = "#1a221e";
+    ctx.fillStyle = "#121816";
     ctx.fillRect(0, 0, s, s);
     const tile = s / 4;
     for (let gy = 0; gy < 4; gy++) {
       for (let gx = 0; gx < 4; gx++) {
-        const shade = 22 + ((gx + gy) % 2) * 6 + ((Math.random() * 5) | 0);
-        ctx.fillStyle = `rgb(${shade},${shade + 4},${shade + 2})`;
+        const shade = 18 + ((gx + gy) % 2) * 5 + ((Math.random() * 6) | 0);
+        ctx.fillStyle = `rgb(${shade},${shade + 3},${shade + 1})`;
         ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
       }
     }
-    for (let i = 0; i < 40; i++) {
-      noiseRect(ctx, (Math.random() * s) | 0, (Math.random() * s) | 0, 3, 1, 0.15);
+    for (let i = 0; i < 55; i++) {
+      noiseRect(ctx, (Math.random() * s) | 0, (Math.random() * s) | 0, 4, 2, 0.18);
     }
-    ctx.strokeStyle = "rgba(8,10,9,0.55)";
+    // Dirty footprints / scuff arcs
+    for (let i = 0; i < 12; i++) {
+      ctx.strokeStyle = `rgba(0,0,0,${0.12 + Math.random() * 0.15})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(Math.random() * s, Math.random() * s, 4 + Math.random() * 8, 0, Math.PI * 1.2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(4,6,5,0.7)";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       ctx.beginPath();
@@ -467,104 +555,187 @@
   });
 
   const texFloorClass = makeCanvasTexture(128, (ctx, s) => {
-    ctx.fillStyle = "#243028";
+    ctx.fillStyle = "#1c2218";
     ctx.fillRect(0, 0, s, s);
     for (let y = 0; y < s; y += 8) {
-      const shade = 30 + ((y / 8) % 2) * 5;
-      ctx.fillStyle = `rgb(${shade + 4},${shade + 10},${shade})`;
+      const shade = 26 + ((y / 8) % 2) * 5;
+      ctx.fillStyle = `rgb(${shade + 6},${shade + 8},${shade})`;
       ctx.fillRect(0, y, s, 7);
-      ctx.fillStyle = "rgba(10,12,10,0.35)";
+      ctx.fillStyle = "rgba(6,8,6,0.4)";
       ctx.fillRect(0, y + 6, s, 1);
+    }
+    for (let i = 0; i < 20; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${0.1 + Math.random() * 0.15})`;
+      ctx.fillRect((Math.random() * s) | 0, (Math.random() * s) | 0, 10, 3);
     }
   });
 
   const texFloorWC = makeCanvasTexture(64, (ctx, s) => {
-    ctx.fillStyle = "#1e2826";
+    ctx.fillStyle = "#161e1c";
     ctx.fillRect(0, 0, s, s);
     const tile = s / 4;
     for (let gy = 0; gy < 4; gy++) {
       for (let gx = 0; gx < 4; gx++) {
-        const shade = 28 + ((gx + gy) % 2) * 8;
-        ctx.fillStyle = `rgb(${shade},${shade + 6},${shade + 4})`;
+        const shade = 24 + ((gx + gy) % 2) * 7;
+        ctx.fillStyle = `rgb(${shade - 2},${shade + 5},${shade + 3})`;
         ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
       }
     }
-    ctx.strokeStyle = "rgba(60,80,75,0.35)";
+    ctx.fillStyle = "rgba(40,90,70,0.18)";
+    ctx.fillRect(s * 0.2, s * 0.3, s * 0.5, s * 0.4);
+    ctx.strokeStyle = "rgba(50,70,65,0.4)";
     ctx.strokeRect(2, 2, s - 4, s - 4);
   });
 
   const texFloorGym = makeCanvasTexture(128, (ctx, s) => {
-    ctx.fillStyle = "#2a2418";
+    ctx.fillStyle = "#221c12";
     ctx.fillRect(0, 0, s, s);
     for (let x = 0; x < s; x += 10) {
-      const shade = 38 + ((x / 10) % 2) * 6;
-      ctx.fillStyle = `rgb(${shade + 8},${shade},${shade - 6})`;
+      const shade = 34 + ((x / 10) % 2) * 6;
+      ctx.fillStyle = `rgb(${shade + 10},${shade},${shade - 8})`;
       ctx.fillRect(x, 0, 9, s);
-      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      ctx.fillStyle = "rgba(0,0,0,0.3)";
       ctx.fillRect(x + 8, 0, 1, s);
     }
-    ctx.strokeStyle = "rgba(180,160,90,0.25)";
+    ctx.strokeStyle = "rgba(160,40,40,0.35)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(s * 0.12, s * 0.12, s * 0.76, s * 0.76);
+    ctx.strokeStyle = "rgba(180,160,90,0.2)";
     ctx.lineWidth = 2;
-    ctx.strokeRect(s * 0.15, s * 0.15, s * 0.7, s * 0.7);
+    ctx.beginPath();
+    ctx.arc(s / 2, s / 2, s * 0.18, 0, Math.PI * 2);
+    ctx.stroke();
   });
 
-  const texCeil = makeCanvasTexture(64, (ctx, s) => {
-    ctx.fillStyle = "#141a17";
+  const texCeil = makeCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = "#0e1210";
     ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 30; i++) {
-      ctx.fillStyle = `rgba(255,255,240,${0.015 + Math.random() * 0.03})`;
-      ctx.fillRect((Math.random() * s) | 0, (Math.random() * s) | 0, 4, 3);
+    // Acoustic tile grid
+    const tile = s / 4;
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const shade = 16 + ((gx + gy) % 2) * 3;
+        ctx.fillStyle = `rgb(${shade},${shade + 2},${shade})`;
+        ctx.fillRect(gx * tile + 1, gy * tile + 1, tile - 2, tile - 2);
+      }
     }
-    ctx.strokeStyle = "rgba(0,0,0,0.35)";
-    ctx.strokeRect(1, 1, s - 2, s - 2);
+    // Water stains
+    for (let i = 0; i < 6; i++) {
+      const cx = Math.random() * s;
+      const cy = Math.random() * s;
+      const grd = ctx.createRadialGradient(cx, cy, 2, cx, cy, 18 + Math.random() * 22);
+      grd.addColorStop(0, "rgba(55,42,28,0.55)");
+      grd.addColorStop(0.55, "rgba(40,32,22,0.28)");
+      grd.addColorStop(1, "rgba(20,18,14,0)");
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+    for (let i = 0; i <= 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * tile, 0);
+      ctx.lineTo(i * tile, s);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i * tile);
+      ctx.lineTo(s, i * tile);
+      ctx.stroke();
+    }
   });
 
   const texLocker = makeCanvasTexture(64, (ctx, s) => {
     const grd = ctx.createLinearGradient(0, 0, s, 0);
-    grd.addColorStop(0, "#2e3c48");
-    grd.addColorStop(0.45, "#4a5c6a");
-    grd.addColorStop(1, "#334450");
+    grd.addColorStop(0, "#1e2a34");
+    grd.addColorStop(0.4, "#3a4c58");
+    grd.addColorStop(0.7, "#2e3e4a");
+    grd.addColorStop(1, "#243038");
     ctx.fillStyle = grd;
     ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    ctx.fillRect(4, 4, s * 0.2, s - 8);
-    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.fillRect(3, 3, s * 0.18, s - 6);
+    // Rust patches
+    ctx.fillStyle = "rgba(90,45,22,0.35)";
+    ctx.fillRect(s * 0.55, s * 0.7, s * 0.4, s * 0.25);
+    ctx.fillStyle = "rgba(0,0,0,0.3)";
     ctx.fillRect(0, s * 0.48, s, 2);
     for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillStyle = "rgba(0,0,0,0.4)";
       ctx.fillRect(10, 10 + i * 5, s - 28, 2);
     }
+    // Dent / scratch
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+    ctx.beginPath();
+    ctx.moveTo(s * 0.2, s * 0.3);
+    ctx.lineTo(s * 0.75, s * 0.55);
+    ctx.stroke();
+  });
+
+  const texBoard = makeCanvasTexture(64, (ctx, s) => {
+    ctx.fillStyle = "#1a2818";
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = "rgba(200,200,190,0.08)";
+    for (let i = 0; i < 30; i++) {
+      ctx.fillRect((Math.random() * s) | 0, (Math.random() * s) | 0, 8, 1);
+    }
+    // Ghost chalk scribbles
+    ctx.strokeStyle = "rgba(210,210,200,0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(8, 18);
+    ctx.lineTo(40, 14);
+    ctx.lineTo(28, 32);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(12, 40);
+    ctx.quadraticCurveTo(32, 28, 50, 44);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(180,40,40,0.35)";
+    ctx.font = "10px sans-serif";
+    ctx.fillText("RAUS", 18, 55);
   });
 
   const mats = {
     wall: new THREE.MeshLambertMaterial({ map: texWall, color: 0xffffff }),
-    wallTrim: new THREE.MeshLambertMaterial({ color: 0x5a4a38 }),
-    wainscot: new THREE.MeshLambertMaterial({ color: 0x3a342c }),
+    wallClass: new THREE.MeshLambertMaterial({ map: texWallClass, color: 0xffffff }),
+    wallWC: new THREE.MeshLambertMaterial({ map: texWallWC, color: 0xffffff }),
+    wallTrim: new THREE.MeshLambertMaterial({ color: 0x4a3a28 }),
+    wainscot: new THREE.MeshLambertMaterial({ color: 0x2e2820 }),
     floor: new THREE.MeshLambertMaterial({ map: texFloor, color: 0xffffff }),
     floorClass: new THREE.MeshLambertMaterial({ map: texFloorClass, color: 0xffffff }),
     floorWC: new THREE.MeshLambertMaterial({ map: texFloorWC, color: 0xffffff }),
     floorGym: new THREE.MeshLambertMaterial({ map: texFloorGym, color: 0xffffff }),
     ceil: new THREE.MeshLambertMaterial({ map: texCeil, color: 0xffffff }),
     // Plain body — vent texture only on doors so sides don’t read as front faces
-    locker: new THREE.MeshLambertMaterial({ color: 0x3a4a56 }),
+    locker: new THREE.MeshLambertMaterial({ color: 0x2a3844 }),
     lockerDoor: new THREE.MeshLambertMaterial({ map: texLocker, color: 0xffffff }),
-    lockerHandle: new THREE.MeshLambertMaterial({ color: 0xc4a35a, emissive: 0xc4a35a, emissiveIntensity: 0.22 }),
-    exitFrame: new THREE.MeshLambertMaterial({ color: 0x1a3020, emissive: 0x3a5a28, emissiveIntensity: 0.55 }),
+    lockerHandle: new THREE.MeshLambertMaterial({ color: 0xb8924a, emissive: 0x6a4a20, emissiveIntensity: 0.18 }),
+    exitFrame: new THREE.MeshLambertMaterial({ color: 0x1a2014, emissive: 0x2a4818, emissiveIntensity: 0.45 }),
     exitGlow: new THREE.MeshBasicMaterial({ color: 0xc4a35a }),
-    door: new THREE.MeshLambertMaterial({ color: 0x4a3428 }),
-    doorFrame: new THREE.MeshLambertMaterial({ color: 0x2a241c }),
-    board: new THREE.MeshLambertMaterial({ color: 0x2a3828 }),
-    boardFrame: new THREE.MeshLambertMaterial({ color: 0x5a4a30 }),
-    propDark: new THREE.MeshLambertMaterial({ color: 0x1c2220 }),
-    propMetal: new THREE.MeshLambertMaterial({ color: 0x6a5a48 }),
+    emergency: new THREE.MeshLambertMaterial({ color: 0x4a1010, emissive: 0xaa1818, emissiveIntensity: 0.85 }),
+    door: new THREE.MeshLambertMaterial({ color: 0x3a281c }),
+    doorFrame: new THREE.MeshLambertMaterial({ color: 0x1e1812 }),
+    board: new THREE.MeshLambertMaterial({ map: texBoard, color: 0xffffff }),
+    boardFrame: new THREE.MeshLambertMaterial({ color: 0x4a3a24 }),
+    propDark: new THREE.MeshLambertMaterial({ color: 0x141816 }),
+    propMetal: new THREE.MeshLambertMaterial({ color: 0x5a5040 }),
+    propRust: new THREE.MeshLambertMaterial({ color: 0x5a3020 }),
+    propCloth: new THREE.MeshLambertMaterial({ color: 0x2a2430 }),
+    propPlastic: new THREE.MeshLambertMaterial({ color: 0x3a4840 }),
+    chalk: new THREE.MeshLambertMaterial({ color: 0xd8d4c8 }),
     windowNight: new THREE.MeshLambertMaterial({
-      color: 0x1a2838,
-      emissive: 0x6a90b8,
-      emissiveIntensity: 0.35,
+      color: 0x0c1520,
+      emissive: 0x4a6a90,
+      emissiveIntensity: 0.55,
     }),
-    moonGlow: new THREE.MeshBasicMaterial({ color: 0x9bb8d4 }),
-    pipe: new THREE.MeshLambertMaterial({ color: 0x4a4540 }),
-    ground: new THREE.MeshLambertMaterial({ color: 0x0a0e0c }),
+    moonGlow: new THREE.MeshBasicMaterial({ color: 0x7a9ab8 }),
+    pipe: new THREE.MeshLambertMaterial({ color: 0x3a3834 }),
+    cable: new THREE.MeshLambertMaterial({ color: 0x1a1814 }),
+    bulbDead: new THREE.MeshLambertMaterial({ color: 0x2a2820 }),
+    bulbLit: new THREE.MeshLambertMaterial({ color: 0xffe8b0, emissive: 0xffd080, emissiveIntensity: 0.7 }),
+    ground: new THREE.MeshLambertMaterial({ color: 0x060808 }),
+    stain: new THREE.MeshLambertMaterial({ color: 0x1a100c, transparent: true, opacity: 0.55 }),
   };
 
   const worldRoot = new THREE.Group();
@@ -573,14 +744,19 @@
   const lockerMeshes = new Map();
   const exitPulseMeshes = [];
   const hallwayLights = [];
+  const deadFixtures = [];
+  const emergencyLights = [];
+  const moonPoolLights = [];
   let teacherMesh = null;
   let teacherMat = null;
   let teacherBubbleVisibleUntil = 0;
   const teacherBubbleWorld = new THREE.Vector3();
   let flashlight = null;
   let ambientLight = null;
+  let hemiLight = null;
   let exitLight = null;
   let worldBuilt = false;
+  let blackoutT = 0;
 
   const boxGeoCache = new Map();
   function boxGeo(w, h, d) {
@@ -783,13 +959,15 @@
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     if (facingX) {
-      addBox(g, mats.doorFrame, 0.14, 2.45, 0.95, 0, 1.22, 0);
-      addBox(g, mats.door, 0.06, 2.15, 0.75, 0.04, 1.12, -0.05);
-      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.1, 1.05, 0.28);
+      addBox(g, mats.doorFrame, 0.16, 2.55, 1.05, 0, 1.27, 0);
+      addBox(g, mats.door, 0.06, 2.2, 0.78, 0.05, 1.15, -0.08);
+      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.11, 1.05, 0.28);
+      addBox(g, mats.propMetal, 0.08, 0.08, 0.02, 0.09, 2.05, 0.35);
     } else {
-      addBox(g, mats.doorFrame, 0.95, 2.45, 0.14, 0, 1.22, 0);
-      addBox(g, mats.door, 0.75, 2.15, 0.06, -0.05, 1.12, 0.04);
-      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.28, 1.05, 0.1);
+      addBox(g, mats.doorFrame, 1.05, 2.55, 0.16, 0, 1.27, 0);
+      addBox(g, mats.door, 0.78, 2.2, 0.06, -0.08, 1.15, 0.05);
+      addBox(g, mats.lockerHandle, 0.04, 0.04, 0.04, 0.28, 1.05, 0.11);
+      addBox(g, mats.propMetal, 0.02, 0.08, 0.08, 0.35, 2.05, 0.09);
     }
     parent.add(g);
   }
@@ -798,25 +976,192 @@
     const g = new THREE.Group();
     g.position.set(x, y, z);
     g.rotation.y = rotY;
-    addBox(g, mats.boardFrame, 0.85, 0.55, 0.04, 0, 0, 0);
-    addBox(g, mats.board, 0.75, 0.45, 0.03, 0, 0, 0.02);
-    addBox(g, mats.exitGlow, 0.12, 0.16, 0.01, -0.2, 0.05, 0.04);
-    addBox(g, mats.propMetal, 0.14, 0.1, 0.01, 0.12, -0.05, 0.04);
+    addBox(g, mats.boardFrame, 0.95, 0.62, 0.04, 0, 0, 0);
+    addBox(g, mats.board, 0.85, 0.52, 0.03, 0, 0, 0.02);
+    addBox(g, mats.emergency, 0.14, 0.18, 0.01, -0.28, 0.08, 0.04);
+    addBox(g, mats.propMetal, 0.16, 0.12, 0.01, 0.18, -0.08, 0.04);
+    addBox(g, mats.chalk, 0.08, 0.1, 0.01, 0.02, 0.12, 0.04);
     parent.add(g);
   }
 
   function addTrashCan(parent, x, z) {
-    addBox(parent, mats.propDark, 0.28, 0.42, 0.28, x, 0.21, z);
-    addBox(parent, mats.propMetal, 0.3, 0.04, 0.3, x, 0.42, z);
+    addBox(parent, mats.propDark, 0.3, 0.48, 0.3, x, 0.24, z);
+    addBox(parent, mats.propRust, 0.32, 0.04, 0.32, x, 0.48, z);
+    addBox(parent, mats.propDark, 0.12, 0.08, 0.12, x + 0.05, 0.52, z + 0.02);
   }
 
   function addFireExt(parent, x, z, rotY) {
     const g = new THREE.Group();
-    g.position.set(x, 1.1, z);
+    g.position.set(x, 1.15, z);
     g.rotation.y = rotY;
-    addBox(g, mats.exitFrame, 0.14, 0.45, 0.14, 0, 0, 0);
-    addBox(g, mats.propMetal, 0.06, 0.08, 0.06, 0, 0.28, 0.04);
+    addBox(g, mats.emergency, 0.16, 0.5, 0.16, 0, 0, 0);
+    addBox(g, mats.propMetal, 0.07, 0.1, 0.07, 0, 0.3, 0.05);
+    addBox(g, mats.propMetal, 0.22, 0.04, 0.04, 0, 0.18, -0.1);
     parent.add(g);
+  }
+
+  function addRadiator(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.35, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.propRust, 0.85, 0.55, 0.12, 0, 0, 0);
+    for (let i = -3; i <= 3; i++) {
+      addBox(g, mats.propMetal, 0.06, 0.48, 0.1, i * 0.11, 0, 0.02);
+    }
+    addBox(g, mats.pipe, 0.08, 0.08, 0.2, -0.4, -0.2, 0);
+    parent.add(g);
+  }
+
+  function addBlackboard(parent, x, y, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.boardFrame, 1.6, 0.95, 0.05, 0, 0, 0);
+    addBox(g, mats.board, 1.48, 0.82, 0.04, 0, 0.02, 0.02);
+    addBox(g, mats.chalk, 0.5, 0.04, 0.06, 0, -0.48, 0.06);
+    addBox(g, mats.propDark, 0.06, 0.08, 0.04, 0.35, -0.48, 0.08);
+    parent.add(g);
+  }
+
+  function addDesk(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.door, 0.7, 0.05, 0.45, 0, 0.72, 0);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, -0.28, 0.35, -0.16);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, 0.28, 0.35, -0.16);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, -0.28, 0.35, 0.16);
+    addBox(g, mats.propDark, 0.05, 0.7, 0.05, 0.28, 0.35, 0.16);
+    addBox(g, mats.propCloth, 0.32, 0.05, 0.32, 0, 0.42, -0.55);
+    addBox(g, mats.propDark, 0.04, 0.4, 0.04, -0.12, 0.2, -0.55);
+    addBox(g, mats.propDark, 0.04, 0.4, 0.04, 0.12, 0.2, -0.55);
+    parent.add(g);
+  }
+
+  function addToilet(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.propPlastic, 0.38, 0.4, 0.48, 0, 0.2, 0);
+    addBox(g, mats.propPlastic, 0.36, 0.35, 0.12, 0, 0.55, -0.18);
+    addBox(g, mats.propMetal, 0.08, 0.08, 0.08, 0.12, 0.72, -0.18);
+    addBox(g, mats.propDark, 0.42, 1.5, 0.04, 0, 0.75, -0.35);
+    parent.add(g);
+  }
+
+  function addSink(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.85, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.propPlastic, 0.5, 0.12, 0.35, 0, 0, 0);
+    addBox(g, mats.propMetal, 0.06, 0.18, 0.06, 0, 0.12, -0.08);
+    addBox(g, mats.pipe, 0.05, 0.4, 0.05, 0, -0.28, 0);
+    parent.add(g);
+  }
+
+  function addGymBench(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.door, 1.4, 0.08, 0.32, 0, 0.38, 0);
+    addBox(g, mats.propDark, 0.08, 0.36, 0.28, -0.55, 0.18, 0);
+    addBox(g, mats.propDark, 0.08, 0.36, 0.28, 0.55, 0.18, 0);
+    parent.add(g);
+  }
+
+  function addGymMat(parent, x, z) {
+    addBox(parent, mats.propCloth, 1.2, 0.06, 0.7, x, 0.04, z);
+  }
+
+  function addHoop(parent, x, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.propMetal, 0.12, 2.6, 0.12, 0, 1.3, 0);
+    addBox(g, mats.propPlastic, 0.9, 0.65, 0.05, 0, 2.55, 0.2);
+    addBox(g, mats.emergency, 0.45, 0.05, 0.45, 0, 2.35, 0.42);
+    parent.add(g);
+  }
+
+  function addClock(parent, x, y, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.propDark, 0.32, 0.32, 0.05, 0, 0, 0);
+    addBox(g, mats.chalk, 0.26, 0.26, 0.03, 0, 0, 0.02);
+    addBox(g, mats.propDark, 0.02, 0.1, 0.02, 0, 0.04, 0.04);
+    addBox(g, mats.propDark, 0.08, 0.02, 0.02, 0.03, 0, 0.04);
+    parent.add(g);
+  }
+
+  function addWetFloor(parent, x, z) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    addBox(g, mats.exitGlow, 0.35, 0.55, 0.08, 0, 0.35, 0);
+    addBox(g, mats.propDark, 0.4, 0.04, 0.25, 0, 0.02, 0);
+    addBox(g, mats.stain, 0.9, 0.01, 0.6, 0.1, 0.015, 0.15);
+    parent.add(g);
+  }
+
+  function addShoePile(parent, x, z) {
+    addBox(parent, mats.propDark, 0.22, 0.08, 0.1, x, 0.04, z);
+    addBox(parent, mats.propCloth, 0.2, 0.07, 0.09, x + 0.12, 0.04, z + 0.08);
+    addBox(parent, mats.propRust, 0.16, 0.06, 0.08, x - 0.08, 0.035, z + 0.1);
+  }
+
+  function addCableHang(parent, x, z) {
+    addBox(parent, mats.cable, 0.04, 0.9, 0.04, x, WALL_H - 0.55, z);
+    addBox(parent, mats.bulbDead, 0.1, 0.14, 0.1, x, WALL_H - 1.05, z);
+  }
+
+  function addCeilingStain(parent, x, z, w) {
+    addBox(parent, mats.stain, w || 1.2, 0.02, (w || 1.2) * 0.7, x, WALL_H - 0.04, z);
+  }
+
+  function addFluorescentFixture(parent, x, z, lit) {
+    const g = new THREE.Group();
+    g.position.set(x, WALL_H - 0.12, z);
+    addBox(g, mats.propMetal, 1.15, 0.06, 0.28, 0, 0, 0);
+    addBox(g, lit ? mats.bulbLit : mats.bulbDead, 1.0, 0.04, 0.16, 0, -0.04, 0);
+    if (!lit) {
+      addBox(g, mats.cable, 0.03, 0.35, 0.03, 0.4, -0.2, 0);
+      deadFixtures.push(g);
+    }
+    parent.add(g);
+    return g;
+  }
+
+  function addEmergencyExitSign(parent, x, y, z, rotY) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    addBox(g, mats.propDark, 0.45, 0.22, 0.04, 0, 0, 0);
+    addBox(g, mats.emergency, 0.38, 0.14, 0.03, 0, 0, 0.02);
+    const pl = new THREE.PointLight(0xaa2218, 6, 4.5, 2);
+    pl.position.set(0, 0, 0.2);
+    g.add(pl);
+    emergencyLights.push(pl);
+    parent.add(g);
+  }
+
+  function addRoomCladding(parent, x, z, tile) {
+    // Thin interior wall cladding so rooms read differently without breaking merged walls
+    let mat = mats.wallClass;
+    if (tile === 5) mat = mats.wallWC;
+    else if (tile === 6) mat = mats.wallTrim;
+    const h = WALL_H * 0.55;
+    if (MAP[Math.floor(z)]?.[Math.floor(x) - 1] === 0) {
+      addBox(parent, mat, 0.04, h, 0.92, x - 0.46, h / 2, z);
+    }
+    if (MAP[Math.floor(z)]?.[Math.floor(x) + 1] === 0) {
+      addBox(parent, mat, 0.04, h, 0.92, x + 0.46, h / 2, z);
+    }
+    if (MAP[Math.floor(z) - 1]?.[Math.floor(x)] === 0) {
+      addBox(parent, mat, 0.92, h, 0.04, x, h / 2, z - 0.46);
+    }
+    if (MAP[Math.floor(z) + 1]?.[Math.floor(x)] === 0) {
+      addBox(parent, mat, 0.92, h, 0.04, x, h / 2, z + 0.46);
+    }
   }
 
   /** Merge consecutive wall tiles into long solid blocks (fewer gaps / floaters). */
@@ -936,7 +1281,12 @@
     lockerMeshes.clear();
     exitPulseMeshes.length = 0;
     hallwayLights.length = 0;
+    deadFixtures.length = 0;
+    emergencyLights.length = 0;
+    moonPoolLights.length = 0;
     exitLight = null;
+    hemiLight = null;
+    blackoutT = 0;
 
     // Exterior ground slab so floors never float over void
     addBox(worldRoot, mats.ground, W + 8, 0.5, H + 8, W / 2, -0.25, H / 2);
@@ -954,31 +1304,67 @@
           const nearWalk =
             walkable(x + 1, y) || walkable(x - 1, y) || walkable(x, y + 1) || walkable(x, y - 1);
           const onRim = x === 0 || y === 0 || x === W - 1 || y === H - 1;
-          if (nearWalk && onRim && ((x + y) % 4 === 0)) {
+          if (nearWalk && ((x + y) % 3 === 0)) {
             let wx = cx;
             let wz = cz;
-            if (x === 0) wx = cx + 0.52;
-            else if (x === W - 1) wx = cx - 0.52;
-            if (y === 0) wz = cz + 0.52;
-            else if (y === H - 1) wz = cz - 0.52;
-            if (x === 0 || x === W - 1) {
-              addBox(worldRoot, mats.windowNight, 0.04, 0.75, 0.55, wx, 1.9, cz);
-              addBox(worldRoot, mats.moonGlow, 0.02, 0.55, 0.4, wx + (x === 0 ? 0.02 : -0.02), 1.9, cz);
-            } else {
-              addBox(worldRoot, mats.windowNight, 0.55, 0.75, 0.04, cx, 1.9, wz);
-              addBox(worldRoot, mats.moonGlow, 0.4, 0.55, 0.02, cx, 1.9, wz + (y === 0 ? 0.02 : -0.02));
+            let inwardX = 0;
+            let inwardZ = 0;
+            if (x === 0 || (!onRim && walkable(x + 1, y) && !walkable(x - 1, y))) {
+              wx = cx + 0.48;
+              inwardX = 1;
+            } else if (x === W - 1 || (!onRim && walkable(x - 1, y) && !walkable(x + 1, y))) {
+              wx = cx - 0.48;
+              inwardX = -1;
+            }
+            if (y === 0 || (!onRim && walkable(x, y + 1) && !walkable(x, y - 1))) {
+              wz = cz + 0.48;
+              inwardZ = 1;
+            } else if (y === H - 1 || (!onRim && walkable(x, y - 1) && !walkable(x, y + 1))) {
+              wz = cz - 0.48;
+              inwardZ = -1;
+            }
+            const tall = (x + y) % 6 === 0;
+            const wh = tall ? 1.05 : 0.72;
+            const wy = tall ? 1.85 : 1.95;
+            if (Math.abs(inwardX) && !Math.abs(inwardZ)) {
+              addBox(worldRoot, mats.windowNight, 0.05, wh, 0.62, wx, wy, cz);
+              addBox(worldRoot, mats.moonGlow, 0.02, wh * 0.72, 0.42, wx + inwardX * 0.03, wy, cz);
+              addBox(worldRoot, mats.propMetal, 0.06, wh + 0.12, 0.7, wx - inwardX * 0.02, wy, cz);
+              // Cross muntin
+              addBox(worldRoot, mats.propDark, 0.03, wh, 0.03, wx + inwardX * 0.01, wy, cz);
+              addBox(worldRoot, mats.propDark, 0.03, 0.03, 0.62, wx + inwardX * 0.01, wy, cz);
+              if ((x + y) % 5 === 0) {
+                const pool = new THREE.PointLight(0x6a88aa, 4.5, 5.5, 2);
+                pool.position.set(wx + inwardX * 0.8, 1.4, cz);
+                worldRoot.add(pool);
+                moonPoolLights.push(pool);
+              }
+            } else if (Math.abs(inwardZ)) {
+              addBox(worldRoot, mats.windowNight, 0.62, wh, 0.05, cx, wy, wz);
+              addBox(worldRoot, mats.moonGlow, 0.42, wh * 0.72, 0.02, cx, wy, wz + inwardZ * 0.03);
+              addBox(worldRoot, mats.propMetal, 0.7, wh + 0.12, 0.06, cx, wy, wz - inwardZ * 0.02);
+              addBox(worldRoot, mats.propDark, 0.03, wh, 0.03, cx, wy, wz + inwardZ * 0.01);
+              addBox(worldRoot, mats.propDark, 0.62, 0.03, 0.03, cx, wy, wz + inwardZ * 0.01);
+              if ((x + y) % 5 === 0) {
+                const pool = new THREE.PointLight(0x6a88aa, 4.5, 5.5, 2);
+                pool.position.set(cx, 1.4, wz + inwardZ * 0.8);
+                worldRoot.add(pool);
+                moonPoolLights.push(pool);
+              }
             }
           }
           continue;
         }
 
-        // No per-tile wainscot stubs — those read as random mini-walls at edges.
-        // Solid merged walls already form the corridor shell.
+        if (tile === 4 || tile === 5 || tile === 6) {
+          if ((x + y * 2) % 4 === 0) addRoomCladding(worldRoot, cx, cz, tile);
+        }
 
         if (tile === 2) {
           const L = buildLocker(x, y);
           worldRoot.add(L);
           lockerMeshes.set(`${x},${y}`, L);
+          if ((x + y) % 5 === 0) addShoePile(worldRoot, cx + 0.35, cz + 0.2);
         }
 
         if (tile === 3) {
@@ -989,26 +1375,51 @@
           addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.65, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
-          exitLight = new THREE.PointLight(0xc4a35a, 28, 7.5, 2);
+          addEmergencyExitSign(worldRoot, cx, 2.55, cz - 0.15, 0);
+          exitLight = new THREE.PointLight(0xc4a35a, 22, 8.5, 2);
           exitLight.position.set(cx, 2.3, cz);
           worldRoot.add(exitLight);
         }
 
-        if (tile === 4 && ((x + y * 3) % 5 === 0)) {
-          addBox(worldRoot, mats.door, 0.55, 0.06, 0.35, cx, 0.72, cz);
-          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx - 0.2, 0.35, cz - 0.12);
-          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx + 0.2, 0.35, cz - 0.12);
-          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx - 0.2, 0.35, cz + 0.12);
-          addBox(worldRoot, mats.propDark, 0.05, 0.7, 0.05, cx + 0.2, 0.35, cz + 0.12);
+        // Classrooms — desks, blackboards, radiators, clocks
+        if (tile === 4) {
+          if ((x + y * 3) % 7 === 0) addDesk(worldRoot, cx, cz, (y < level.hallY0 ? Math.PI : 0));
+          if ((x * 5 + y) % 11 === 0) {
+            const againstN = MAP[y - 1]?.[x] === 0;
+            const againstS = MAP[y + 1]?.[x] === 0;
+            if (againstN) addBlackboard(worldRoot, cx, 1.7, cz - 0.42, 0);
+            else if (againstS) addBlackboard(worldRoot, cx, 1.7, cz + 0.42, Math.PI);
+          }
+          if ((x + y) % 9 === 0) {
+            const againstW = MAP[y]?.[x - 1] === 0;
+            if (againstW) addRadiator(worldRoot, cx - 0.4, cz, Math.PI / 2);
+            else addRadiator(worldRoot, cx + 0.4, cz, -Math.PI / 2);
+          }
+          if ((x + y * 2) % 13 === 0) addClock(worldRoot, cx, 2.4, cz, 0);
         }
 
-        if (tile === 5 && ((x + y) % 3 === 0)) {
-          addBox(worldRoot, mats.propDark, 0.45, 1.35, 0.12, cx, 0.7, cz);
-          addBox(worldRoot, mats.propMetal, 0.12, 0.08, 0.12, cx + 0.18, 0.9, cz + 0.1);
+        // WC — stalls, sinks, wet floor, mold stains
+        if (tile === 5) {
+          if ((x + y) % 3 === 0) addToilet(worldRoot, cx, cz, 0);
+          if ((x * 2 + y) % 4 === 0) addSink(worldRoot, cx, cz, Math.PI / 2);
+          if ((x + y) % 5 === 0) addWetFloor(worldRoot, cx + 0.2, cz + 0.15);
+          if ((x + y) % 4 === 0) addCeilingStain(worldRoot, cx, cz, 0.9);
         }
 
-        if (tile === 6 && ((x + y * 2) % 7 === 0)) {
-          addBox(worldRoot, mats.wallTrim, 0.9, 0.35, 0.35, cx, 0.2, cz);
+        // Gym — benches, mats, hoop, court props
+        if (tile === 6) {
+          if ((x + y * 2) % 8 === 0) addGymBench(worldRoot, cx, cz, (x % 2 === 0 ? 0 : Math.PI / 2));
+          if ((x * 3 + y) % 9 === 0) addGymMat(worldRoot, cx, cz);
+          if ((x + y) % 17 === 0) addHoop(worldRoot, cx, cz, 0);
+          if ((x + y) % 6 === 0) addCeilingStain(worldRoot, cx, cz, 1.6);
+        }
+
+        // Hall debris / stains
+        if (tile === 1 && (x + y * 5) % 19 === 0) {
+          addBox(worldRoot, mats.stain, 0.7, 0.01, 0.4, cx, 0.02, cz);
+        }
+        if (tile === 1 && (x * 3 + y) % 23 === 0) {
+          addBox(worldRoot, mats.propDark, 0.25, 0.08, 0.18, cx, 0.05, cz);
         }
       }
     }
@@ -1022,8 +1433,9 @@
     const midY = level.midY;
     const boards = [
       [W * 0.22, level.hallY0 - 0.15, Math.PI],
-      [W * 0.48, level.hallY0 - 0.15, Math.PI],
-      [W * 0.7, level.hallY1 + 0.15, 0],
+      [W * 0.38, level.hallY1 + 0.15, 0],
+      [W * 0.55, level.hallY0 - 0.15, Math.PI],
+      [W * 0.72, level.hallY1 + 0.15, 0],
       [level.qx - 0.15, (level.hallY1 + level.gymTop) / 2, Math.PI / 2],
     ];
     for (const [bx, bz, rot] of boards) {
@@ -1031,8 +1443,26 @@
     }
     if (!solidAt(SPAWN.x, SPAWN.y - 1.2)) addTrashCan(worldRoot, SPAWN.x - 0.8, SPAWN.y - 1.1);
     if (!solidAt(level.qx + 1, level.gymTop - 1)) addTrashCan(worldRoot, level.qx + 1.2, level.gymTop - 1.2);
+    if (!solidAt(W * 0.4, midY + 1.1)) addTrashCan(worldRoot, W * 0.4, midY + 1.15);
     addFireExt(worldRoot, Math.min(W - 4, SPAWN.x + 4), level.hallY0 - 0.35, Math.PI);
     addFireExt(worldRoot, level.qx + level.qw / 2, level.hallY1 + 0.35, 0);
+    addFireExt(worldRoot, W * 0.6, level.hallY0 - 0.35, Math.PI);
+    addWetFloor(worldRoot, W * 0.33, midY + 0.4);
+    addWetFloor(worldRoot, level.qx + 1, (level.hallY1 + level.gymTop) / 2);
+
+    // Radiators along corridor walls
+    for (let x = 7; x < W - 7; x += 7) {
+      if (!solidAt(x + 0.5, midY)) {
+        addRadiator(worldRoot, x + 0.5, level.hallY0 - 0.32, 0);
+        addRadiator(worldRoot, x + 2.5, level.hallY1 + 0.32, Math.PI);
+      }
+    }
+
+    // Clocks + emergency signs in hall
+    addClock(worldRoot, W * 0.3, 2.55, level.hallY0 - 0.12, Math.PI);
+    addClock(worldRoot, W * 0.65, 2.55, level.hallY1 + 0.12, 0);
+    addEmergencyExitSign(worldRoot, SPAWN.x + (level.lookYaw < 0 ? 2 : -2), 2.5, midY - 0.05, level.lookYaw < 0 ? -Math.PI / 2 : Math.PI / 2);
+    addEmergencyExitSign(worldRoot, level.qx + level.qw / 2, 2.5, level.gymTop - 0.2, Math.PI);
 
     // Decorative wall Spinde along flur edges
     for (let x = 8; x < W - 8; x += 9) {
@@ -1051,46 +1481,103 @@
         addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
         addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
         worldRoot.add(g);
+        if (x % 18 === 8) addShoePile(worldRoot, x + 0.7, lz + (rot === 0 ? 0.25 : -0.25));
       }
     }
 
-    for (let x = 6; x < W - 6; x += 5) {
-      addBox(worldRoot, mats.pipe, 3.2, 0.07, 0.07, x + 0.5, WALL_H - 0.25, midY);
+    // Overhead pipes + hanging dead cables
+    for (let x = 5; x < W - 5; x += 4) {
+      addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.22, midY - 0.35);
+      addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.32, midY + 0.4);
+      if (x % 8 === 5) addCableHang(worldRoot, x + 1.2, midY + 0.15);
+      if (x % 12 === 5) addCeilingStain(worldRoot, x + 0.5, midY, 1.4);
+    }
+    for (let z = level.hallY1 + 2; z < level.gymTop; z += 3) {
+      addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, level.qx + level.qw / 2, WALL_H - 0.25, z);
+      if (z % 6 < 3) addCableHang(worldRoot, level.qx + 0.5, z);
     }
     for (let z = level.gymTop + 1; z < H - 4; z += 3) {
-      addBox(worldRoot, mats.pipe, 8.0, 0.07, 0.07, level.gymCx, WALL_H - 0.25, z);
+      addBox(worldRoot, mats.pipe, 8.0, 0.08, 0.08, level.gymCx, WALL_H - 0.22, z);
+      addBox(worldRoot, mats.pipe, 6.0, 0.06, 0.06, level.gymCx + 1, WALL_H - 0.35, z + 0.5);
     }
 
+    // Flickering / dead fluorescent rows
+    let lightI = 0;
     for (const [lx, lz] of level.lightSpots) {
       if (solidAt(lx, lz)) continue;
-      const pl = new THREE.PointLight(0xd8c090, 18, 11, 2);
-      pl.position.set(lx, 2.65, lz);
-      worldRoot.add(pl);
-      hallwayLights.push(pl);
-      addBox(worldRoot, mats.propMetal, 0.7, 0.05, 0.28, lx, WALL_H - 0.2, lz);
-      addBox(worldRoot, mats.wallTrim, 0.5, 0.06, 0.16, lx, WALL_H - 0.28, lz);
+      const dead = lightI % 4 === 2;
+      const sick = lightI % 3 === 1;
+      addFluorescentFixture(worldRoot, lx, lz, !dead);
+      if (!dead) {
+        const color = sick ? 0xc8a060 : 0xd8e0d0;
+        const pl = new THREE.PointLight(color, sick ? 14 : 18, 11, 2);
+        pl.position.set(lx, 2.55, lz);
+        pl.userData = { base: sick ? 14 : 18, sick, phase: lightI * 1.7 };
+        worldRoot.add(pl);
+        hallwayLights.push(pl);
+      }
+      lightI++;
+    }
+    // Extra dark gaps — isolated class / gym fixtures
+    for (let x = 4; x < W - 4; x += 6) {
+      for (let y = 2; y < level.hallY0 - 1; y += 4) {
+        if (MAP[y]?.[x] === 4 && !solidAt(x + 0.5, y + 0.5)) {
+          const dead = (x + y) % 5 === 0;
+          addFluorescentFixture(worldRoot, x + 0.5, y + 0.5, !dead);
+          if (!dead) {
+            const pl = new THREE.PointLight(0xb8a878, 8, 7, 2);
+            pl.position.set(x + 0.5, 2.5, y + 0.5);
+            pl.userData = { base: 8, sick: true, phase: x * 0.3 };
+            worldRoot.add(pl);
+            hallwayLights.push(pl);
+          }
+        }
+      }
+    }
+    // Gym / aula light grid — keep the big room readable in the fog
+    for (let gi = 0; gi < 4; gi++) {
+      const gx = level.gymCx + (gi % 2 === 0 ? -3.5 : 3.5);
+      const gz = level.gymTop + 2.5 + Math.floor(gi / 2) * 4.5;
+      if (solidAt(gx, gz)) continue;
+      addFluorescentFixture(worldRoot, gx, gz, true);
+      const gpl = new THREE.PointLight(0xc8b898, 18, 13, 2);
+      gpl.position.set(gx, 2.75, gz);
+      gpl.userData = { base: 18, sick: gi === 1, phase: gi * 0.9 };
+      worldRoot.add(gpl);
+      hallwayLights.push(gpl);
+    }
+    if (!solidAt(level.qx + level.qw / 2, level.gymTop - 1)) {
+      const qpl = new THREE.PointLight(0xb8a070, 12, 9, 2);
+      qpl.position.set(level.qx + level.qw / 2, 2.6, level.gymTop - 1);
+      qpl.userData = { base: 12, sick: true, phase: 2.1 };
+      worldRoot.add(qpl);
+      hallwayLights.push(qpl);
+      addFluorescentFixture(worldRoot, level.qx + level.qw / 2, level.gymTop - 1, true);
     }
 
-    const moon = new THREE.DirectionalLight(0x8aa8c8, 0.32);
-    moon.position.set(-6, 8, -3);
+    const moon = new THREE.DirectionalLight(0x6a84a0, 0.22);
+    moon.position.set(-8, 10, -4);
     worldRoot.add(moon);
+    const moonFill = new THREE.DirectionalLight(0x3a4a58, 0.08);
+    moonFill.position.set(5, 4, 8);
+    worldRoot.add(moonFill);
 
     teacherMesh = buildTeacher();
     worldRoot.add(teacherMesh);
 
-    ambientLight = new THREE.AmbientLight(0x3a4840, 0.7);
+    ambientLight = new THREE.AmbientLight(0x243038, 0.42);
     worldRoot.add(ambientLight);
-    const hemi = new THREE.HemisphereLight(0x4a5a58, 0x0a0c0a, 0.5);
-    worldRoot.add(hemi);
+    hemiLight = new THREE.HemisphereLight(0x3a4858, 0x0c0a08, 0.42);
+    worldRoot.add(hemiLight);
 
     if (flashlight) {
       camera.remove(flashlight);
       if (flashlight.target) camera.remove(flashlight.target);
     }
-    flashlight = new THREE.SpotLight(0xfff2d8, 48, 22, Math.PI / 3.8, 0.42, 1.2);
-    flashlight.position.set(0.12, -0.08, 0.05);
+    flashlight = new THREE.SpotLight(0xffe8c0, 55, 18, Math.PI / 4.2, 0.48, 1.35);
+    flashlight.position.set(0.14, -0.1, 0.04);
     camera.add(flashlight);
-    flashlight.target.position.set(0, 0, -1);
+    flashlight.target.position.set(0, -0.05, -1);
     camera.add(flashlight.target);
     scene.add(camera);
 
@@ -1689,40 +2176,72 @@
   function updateAtmosphere(dt) {
     flickerT += dt;
     breathT += dt;
+    blackoutT = Math.max(0, blackoutT - dt);
+
     let f = 0;
     const pulse = Math.sin(flickerT * 1.7) * 0.5 + 0.5;
-    if (Math.random() < 0.035 + state.tension * 0.05) f = 0.55 + Math.random() * 0.45;
-    else f = 0.08 + pulse * 0.12 + state.tension * 0.15;
-    root.style.setProperty("--flicker-opacity", String(f * 0.55));
+    if (Math.random() < 0.04 + state.tension * 0.07) f = 0.65 + Math.random() * 0.35;
+    else f = 0.1 + pulse * 0.14 + state.tension * 0.18;
+    root.style.setProperty("--flicker-opacity", String(f * 0.62));
 
-    const b = 1 + Math.sin(breathT * 0.7) * 0.018 + state.tension * 0.02;
+    // Occasional corridor blackout (horror beat)
+    if (blackoutT <= 0 && Math.random() < 0.004 + state.tension * 0.012) {
+      blackoutT = 0.18 + Math.random() * 0.35;
+    }
+
+    const b = 1 + Math.sin(breathT * 0.7) * 0.02 + state.tension * 0.025;
     root.style.setProperty("--breath-scale", String(b));
 
     if (nearbyLockerRattle > 0) nearbyLockerRattle -= dt;
 
+    // Fog thickens when tension rises — corridor eats the distance
+    if (scene.fog) {
+      const fogTarget = FOG_BASE + state.tension * FOG_TENSION + (blackoutT > 0 ? 0.012 : 0);
+      scene.fog.density += (fogTarget - scene.fog.density) * Math.min(1, dt * 2.2);
+    }
+
+    renderer.toneMappingExposure = 0.95 + (1 - state.tension) * 0.16
+      + Math.sin(breathT * 0.9) * 0.025
+      - (blackoutT > 0 ? 0.28 : 0);
+
     if (!reduceMotion) {
-      const fov = BASE_FOV + state.tension * 8 + Math.sin(breathT * 1.4) * (0.6 + state.tension * 1.2);
+      const fov = BASE_FOV + state.tension * 9 + Math.sin(breathT * 1.4) * (0.7 + state.tension * 1.3);
       if (Math.abs(camera.fov - fov) > 0.05) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
       }
     }
 
-    const flick = (Math.random() < 0.04 + state.tension * 0.06)
-      ? 7 + Math.random() * 10
-      : 18 + pulse * 8;
     for (const pl of hallwayLights) {
-      pl.intensity = flick * (1 + state.tension * 0.2);
+      const base = pl.userData?.base || 12;
+      const phase = pl.userData?.phase || 0;
+      const sick = pl.userData?.sick;
+      let wave = 0.72 + Math.sin(flickerT * (sick ? 7.5 : 2.4) + phase) * (sick ? 0.28 : 0.12);
+      if (Math.random() < 0.035 + state.tension * 0.05) wave *= 0.25 + Math.random() * 0.35;
+      if (blackoutT > 0) wave *= 0.08;
+      pl.intensity = base * wave * (1 + state.tension * 0.15);
+    }
+    for (const pl of emergencyLights) {
+      pl.intensity = (blackoutT > 0 ? 10 : 5.5) + Math.sin(breathT * 5.5) * 2.5;
+    }
+    for (const pl of moonPoolLights) {
+      pl.intensity = 3.8 + Math.sin(breathT * 0.55) * 0.8;
     }
     if (flashlight) {
-      flashlight.intensity = state.player.hidden ? 8 : (42 + state.tension * 12);
-      flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 3.8;
+      flashlight.intensity = state.player.hidden
+        ? 6
+        : (48 + state.tension * 16 + (blackoutT > 0 ? 22 : 0));
+      flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 4.2;
+      flashlight.color.setHex(blackoutT > 0 ? 0xffd8a0 : 0xffe8c0);
     }
     if (exitLight) {
-      exitLight.intensity = 28 + Math.sin(breathT * 2.2) * 12;
+      exitLight.intensity = 18 + Math.sin(breathT * 2.2) * 10 + (blackoutT > 0 ? 8 : 0);
     }
     if (ambientLight) {
-      ambientLight.intensity = 0.55 + (1 - state.tension) * 0.22;
+      ambientLight.intensity = (blackoutT > 0 ? 0.14 : 0.36) + (1 - state.tension) * 0.12;
+    }
+    if (hemiLight) {
+      hemiLight.intensity = blackoutT > 0 ? 0.18 : 0.4;
     }
     const exitPulse = 0.75 + Math.sin(breathT * 2.8) * 0.35;
     for (const m of exitPulseMeshes) {
@@ -2046,6 +2565,8 @@
       p.sprinting = false;
       p.staminaLocked = false;
       syncStaminaUI();
+      hideTeacherBubble();
+      teacherBarkT = 8;
       return { px: p.x, py: p.y, yaw: look.yaw, seed: level.seed };
     },
     poseSpinde() {
@@ -2064,21 +2585,47 @@
       state.teacher.mode = "patrol";
       p.stamina = 0.7;
       syncStaminaUI();
+      hideTeacherBubble();
+      teacherBarkT = 8;
       return { px: p.x, py: p.y, yaw: look.yaw, locker: L };
     },
     poseGym() {
       if (!running) resetGame();
       const p = state.player;
-      p.x = level.qx + level.qw / 2;
-      p.y = level.gymTop - 1.5;
+      p.x = level.gymCx;
+      p.y = level.gymTop + 2.5;
       p.hidden = false;
       look.yaw = Math.PI;
-      look.pitch = -0.08;
+      look.pitch = -0.12;
       state.teacher.x = level.teacher.x;
       state.teacher.y = level.teacher.y;
       state.teacher.mode = "patrol";
       hideTeacherBubble();
       return { px: p.x, py: p.y, yaw: look.yaw };
+    },
+    poseClassroom() {
+      if (!running) resetGame();
+      const p = state.player;
+      // Stand mid-classroom looking at the north blackboard wall
+      let found = null;
+      for (let y = 3; y < level.hallY0 - 1; y++) {
+        for (let x = 5; x < W - 5; x++) {
+          if (MAP[y][x] === 4 && MAP[y - 1]?.[x] === 4 && MAP[y + 1]?.[x] === 4) {
+            found = { x: x + 0.5, y: y + 0.5 };
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (!found) return null;
+      p.x = found.x;
+      p.y = found.y;
+      p.hidden = false;
+      look.yaw = Math.PI; // face south toward hall / desks depth
+      look.pitch = -0.08;
+      hideTeacherBubble();
+      teacherBarkT = 8;
+      return found;
     },
     poseNearExit() {
       if (!running) resetGame();

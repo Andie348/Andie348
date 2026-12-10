@@ -2,6 +2,10 @@
 
 Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschule** bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und **finde den Ausgang** selbst (kein Kompass — nur sanfte Nähe-Hinweise).
 
+## Atmosphäre
+
+Dichte Fog, flackernde/tote Neonröhren, Mondlicht durch Fenster, Notlicht-Rot, Schimmel-Texturen, Klassen/WC/Turnhalle mit eigenen Props (Tafeln, Bänke, Spinde, nasse Böden). Gameplay bleibt: Random Maps, klassisches FPS, 2D-Lehrer, Spinde, Ausdauer.
+
 ## Karte
 
 Pro Start / Neustart erzeugt `generateSchool()` eine andere Mittelkorridor-Schule (Klassen, WC, Quergang, Turnhalle, Spinde). Typologie und CC0-Referenz: [`docs/floorplan.md`](docs/floorplan.md).
