@@ -2,7 +2,7 @@
 
 ## Basis
 
-Playable **Erdgeschoss** layouts are generated at runtime by `generateSchool()` in `game.js` (new seed each start/restart). The generator follows a Prussian **Flurschule** typology expanded into a multi-wing campus (parallel corridors + Quergänge), not a fixed CAD copy.
+Playable **Erdgeschoss** layouts are generated at runtime by `generateSchool()` in `game.js`. Solo **Spiel starten** / restart always picks a **fresh random seed** (never reuses the previous solo seed). Multiplayer host rolls one shared seed per round; guests keep that host seed. The generator follows a Prussian **Flurschule** typology expanded into a multi-wing campus (parallel corridors + Quergänge), not a fixed CAD copy.
 
 Primary historical reference (CC0 / public domain):
 

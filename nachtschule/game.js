@@ -26,8 +26,35 @@
     };
   }
 
+  let lastSoloSeed = null;
+
+  /** Cryptographically strong when available; never returns the previous solo seed. */
   function newSeed() {
-    return ((Math.random() * 0xffffffff) ^ (performance.now() | 0)) >>> 0;
+    let r = 0;
+    try {
+      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+        const buf = new Uint32Array(1);
+        crypto.getRandomValues(buf);
+        r = buf[0] >>> 0;
+      }
+    } catch (_) { /* fall through */ }
+    if (!r) r = ((Math.random() * 0xffffffff) ^ (Date.now() | 0)) >>> 0;
+    r = (r ^ ((performance.now() * 1000) | 0)) >>> 0;
+    if (r === 0) r = 0xa11ce >>> 0;
+    if (lastSoloSeed != null && r === lastSoloSeed) {
+      r = (r ^ 0x9e3779b9 ^ ((lastSoloSeed << 7) >>> 0)) >>> 0;
+      if (r === 0 || r === lastSoloSeed) r = (lastSoloSeed + 0x6d2b79f5) >>> 0;
+    }
+    return r >>> 0;
+  }
+
+  /** True only for explicit MP start payloads — never MouseEvent / DOM objects. */
+  function isMpStartOpts(opts) {
+    if (!opts || typeof opts !== "object" || Array.isArray(opts)) return false;
+    if (typeof opts.seed !== "number" && typeof opts.seed !== "string") return false;
+    if (!Number.isFinite(Number(opts.seed))) return false;
+    // Require seat and/or host so random objects cannot sticky-bind a session
+    return ("seat" in opts) || ("host" in opts);
   }
 
   /**
@@ -3531,19 +3558,23 @@
 
   /**
    * Start / restart a run.
-   * - no arg / null → new random school (solo)
+   * - no arg / null / Event → always a fresh random school (solo); never reuses last seed
    * - number → fixed seed for QA (wall-decor / Spinde audits)
-   * - { seed, seat, host } → multiplayer shared seed (Flieger pattern)
+   * - { seed, seat|host } → multiplayer shared seed (Flieger pattern; guests keep host seed)
    */
   function resetGame(opts) {
     clearInputState();
-    const mpOpts = opts && typeof opts === "object" ? opts : null;
-    const seed =
-      mpOpts && mpOpts.seed != null
-        ? (mpOpts.seed >>> 0)
-        : typeof opts === "number"
-          ? (opts >>> 0)
-          : newSeed();
+    const mpOpts = isMpStartOpts(opts) ? opts : null;
+    let seed;
+    if (mpOpts) {
+      seed = (Number(mpOpts.seed) >>> 0);
+    } else if (typeof opts === "number" && Number.isFinite(opts)) {
+      seed = opts >>> 0;
+    } else {
+      // Solo Spiel starten / Nochmal — never sticky last layout seed
+      seed = newSeed();
+      lastSoloSeed = seed;
+    }
     if (!mpOpts) {
       mpSession = null;
       if (window.NachtschuleMP && window.NachtschuleMP.isPlaying()) {
@@ -3555,6 +3586,8 @@
         seat: mpOpts.seat | 0,
         host: !!mpOpts.host,
       };
+      // MP round seed is intentional sticky for guests; remember so solo after MP still refreshes
+      lastSoloSeed = seed;
     }
     skinDemoActive = false;
     clearRemoteMeshes();
@@ -4149,18 +4182,23 @@
     heroLoop();
   }
 
+  function startSoloFresh() {
+    // Explicit null — ignore click Event if listener is ever rebound to resetGame directly
+    resetGame(null);
+  }
+
   document.getElementById("startBtn").addEventListener("click", () => {
-    resetGame();
+    startSoloFresh();
   });
   document.getElementById("winAgain").addEventListener("click", () => {
     const MP = window.NachtschuleMP;
     if (MP && MP.isActive()) returnToMenu(true);
-    else resetGame();
+    else startSoloFresh();
   });
   document.getElementById("loseAgain").addEventListener("click", () => {
     const MP = window.NachtschuleMP;
     if (MP && MP.isActive()) returnToMenu(true);
-    else resetGame();
+    else startSoloFresh();
   });
 
   const howBtn = document.getElementById("howBtn");
@@ -4325,6 +4363,8 @@
   // Demo / QA helpers (no gameplay effect unless called)
   window.__nachtschule = {
     start: resetGame,
+    /** Solo only: always a brand-new layout seed (ignores sticky last / Events). */
+    startSolo: startSoloFresh,
     clearInput: clearInputState,
     seed: () => level?.seed,
     lockerSize: () => ({ w: LOCKER_W, h: LOCKER_H, d: LOCKER_D, nudge: LOCKER_WALL_NUDGE }),
