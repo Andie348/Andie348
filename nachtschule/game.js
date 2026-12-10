@@ -526,7 +526,16 @@
   const root = document.documentElement;
   let sprintHeld = false;
 
-  const TEACHER_LINE = "raus raus raus ich muss nach abudabi";
+  // Recorded Lehrer lines — play one at a time, volume by player distance
+  const LEHRER_VOICE_URLS = [
+    "audio/emanuel-raus.mp3",
+    "audio/raus_mit_die_viecher.mp3",
+    "audio/raus.mp3",
+    "audio/ich-muss-raus.mp3",
+  ];
+  const LEHRER_VOICE_NEAR = 1.5;   // full volume at/under this distance
+  const LEHRER_VOICE_FAR = 15;     // mute beyond chase hearing range
+  const LEHRER_VOICE_MAX_GAIN = 0.92;
 
   // Classic FPS input — track KeyboardEvent.code only; wipe on blur/unlock/restart
   const pressed = new Set();
@@ -537,6 +546,12 @@
   let ambienceNode = null;
   let teacherVoice = null;
   let teacherBarkT = 0;
+  let lehrerVoiceBuffers = null;
+  let lehrerVoiceLoadPromise = null;
+  let lehrerClipGain = null;
+  let lehrerClipSource = null;
+  let lehrerClipPlaying = false;
+  let lehrerLastClipIdx = -1;
   let running = false;
   let lastTs = 0;
   let flickerT = 0;
@@ -1969,6 +1984,8 @@
       ambienceNode = { osc, gain, filter };
     }
     ensureTeacherVoice();
+    ensureLehrerClipGain();
+    preloadLehrerVoices();
   }
 
   function ensureTeacherVoice() {
@@ -2053,6 +2070,84 @@
     }
   }
 
+  function teacherDistToPlayer() {
+    return Math.hypot(state.player.x - state.teacher.x, state.player.y - state.teacher.y);
+  }
+
+  /** Smooth falloff 1 (near) → 0 (beyond chase hearing range). */
+  function lehrerProximityFactor(dist) {
+    if (dist >= LEHRER_VOICE_FAR) return 0;
+    if (dist <= LEHRER_VOICE_NEAR) return 1;
+    const t = 1 - (dist - LEHRER_VOICE_NEAR) / (LEHRER_VOICE_FAR - LEHRER_VOICE_NEAR);
+    return t * t * (3 - 2 * t);
+  }
+
+  function ensureLehrerClipGain() {
+    if (!audioCtx) return null;
+    if (!lehrerClipGain) {
+      lehrerClipGain = audioCtx.createGain();
+      lehrerClipGain.gain.value = 0.0001;
+      lehrerClipGain.connect(audioCtx.destination);
+    }
+    return lehrerClipGain;
+  }
+
+  function preloadLehrerVoices() {
+    if (!audioCtx) return Promise.resolve(null);
+    if (lehrerVoiceBuffers) return Promise.resolve(lehrerVoiceBuffers);
+    if (lehrerVoiceLoadPromise) return lehrerVoiceLoadPromise;
+    lehrerVoiceLoadPromise = Promise.all(
+      LEHRER_VOICE_URLS.map(async (url) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Lehrer voice HTTP ${res.status}: ${url}`);
+        const ab = await res.arrayBuffer();
+        return audioCtx.decodeAudioData(ab.slice(0));
+      })
+    )
+      .then((bufs) => {
+        lehrerVoiceBuffers = bufs;
+        return bufs;
+      })
+      .catch((err) => {
+        console.warn("Lehrer voices failed to load", err);
+        lehrerVoiceLoadPromise = null;
+        return null;
+      });
+    return lehrerVoiceLoadPromise;
+  }
+
+  function setLehrerClipVolumeFromDist(dist) {
+    if (!lehrerClipGain || !audioCtx) return;
+    const prox = lehrerProximityFactor(dist);
+    const target =
+      muted || !running || !lehrerClipPlaying
+        ? 0.0001
+        : Math.max(0.0001, prox * LEHRER_VOICE_MAX_GAIN);
+    lehrerClipGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.08);
+  }
+
+  /** Hard-stop only on win/lose/reset — never used mid-chase to cut a line. */
+  function stopLehrerClip() {
+    if (lehrerClipSource) {
+      try {
+        lehrerClipSource.onended = null;
+        lehrerClipSource.stop();
+      } catch (_) { /* already stopped */ }
+      lehrerClipSource = null;
+    }
+    lehrerClipPlaying = false;
+    if (lehrerClipGain && audioCtx) {
+      lehrerClipGain.gain.cancelScheduledValues(audioCtx.currentTime);
+      lehrerClipGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.04);
+    }
+  }
+
+  function nextLehrerBarkGap() {
+    return state.teacher.mode === "chase"
+      ? 0.85 + Math.random() * 0.75
+      : 1.7 + Math.random() * 1.5;
+  }
+
   function showTeacherBubble(ms) {
     if (!teacherBubble) return;
     teacherBubble.hidden = false;
@@ -2063,44 +2158,57 @@
 
   function barkRaus() {
     if (!running) return;
-    // Bubble always (dims when muted); audio only when unmuted
-    showTeacherBubble(3800);
+    // Never interrupt a clip mid-playback
+    if (lehrerClipPlaying) return;
 
-    if (muted) return;
+    // Bubble always (dims when muted); hold bark timer until clip ends / mute gap
+    teacherBarkT = 99;
+    showTeacherBubble(2800);
+
+    if (muted) {
+      teacherBarkT = nextLehrerBarkGap() + 1.2;
+      return;
+    }
+
     ensureAudio();
-    if (!audioCtx) return;
-
-    // Harsh layered blurt under the spoken line
-    const t0 = audioCtx.currentTime;
-    const o = audioCtx.createOscillator();
-    const nGain = audioCtx.createGain();
-    const filt = audioCtx.createBiquadFilter();
-    o.type = "square";
-    o.frequency.setValueAtTime(175, t0);
-    o.frequency.exponentialRampToValueAtTime(72, t0 + 0.55);
-    filt.type = "bandpass";
-    filt.frequency.value = 640;
-    filt.Q.value = 2.8;
-    nGain.gain.setValueAtTime(0.0001, t0);
-    nGain.gain.exponentialRampToValueAtTime(0.065, t0 + 0.04);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
-    o.connect(filt);
-    filt.connect(nGain);
-    nGain.connect(audioCtx.destination);
-    o.start(t0);
-    o.stop(t0 + 0.75);
-
-    try {
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(TEACHER_LINE);
-        u.lang = "de-DE";
-        u.rate = 0.95;
-        u.pitch = 0.35;
-        u.volume = 0.95;
-        window.speechSynthesis.speak(u);
+    if (!audioCtx) {
+      teacherBarkT = nextLehrerBarkGap();
+      return;
+    }
+    ensureLehrerClipGain();
+    preloadLehrerVoices().then((bufs) => {
+      if (!bufs || !bufs.length || !running || muted || lehrerClipPlaying) {
+        if (running) teacherBarkT = nextLehrerBarkGap();
+        return;
       }
-    } catch (_) { /* ignore */ }
+      let idx = Math.floor(Math.random() * bufs.length);
+      if (bufs.length > 1 && idx === lehrerLastClipIdx) {
+        idx = (idx + 1) % bufs.length;
+      }
+      lehrerLastClipIdx = idx;
+      const buf = bufs[idx];
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(lehrerClipGain);
+      lehrerClipSource = src;
+      lehrerClipPlaying = true;
+      setLehrerClipVolumeFromDist(teacherDistToPlayer());
+      showTeacherBubble(Math.max(1600, buf.duration * 1000 + 250));
+      src.onended = () => {
+        if (lehrerClipSource === src) {
+          lehrerClipSource = null;
+          lehrerClipPlaying = false;
+          if (running) teacherBarkT = nextLehrerBarkGap();
+        }
+      };
+      try {
+        src.start(0);
+      } catch (_) {
+        lehrerClipSource = null;
+        lehrerClipPlaying = false;
+        if (running) teacherBarkT = nextLehrerBarkGap();
+      }
+    });
   }
 
   function beep(freq, dur, vol) {
@@ -2229,8 +2337,8 @@
     clearInputState();
     exitPointerLock();
     setTeacherVoiceLevel(0.0001);
+    stopLehrerClip();
     hideTeacherBubble();
-    try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     beep(70, 0.45, 0.08);
     playScreen.hidden = true;
     loseScreen.hidden = false;
@@ -2245,8 +2353,8 @@
     clearInputState();
     exitPointerLock();
     setTeacherVoiceLevel(0.0001);
+    stopLehrerClip();
     hideTeacherBubble();
-    try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
     beep(320, 0.15, 0.05);
     setTimeout(() => beep(420, 0.2, 0.05), 120);
     playScreen.hidden = true;
@@ -2299,6 +2407,7 @@
     state.spindLoot = 0;
     state.safeStreak = 0;
     softHintT = 0;
+    stopLehrerClip();
     teacherBarkT = 0.55;
     teacherBubbleVisibleUntil = 0;
     if (teacherBubble) {
@@ -2319,7 +2428,8 @@
     lastTs = 0;
     ensureAudio();
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-    setTeacherVoiceLevel(0.028);
+    setLehrerClipVolumeFromDist(teacherDistToPlayer());
+    setTeacherVoiceLevel(0.01 * lehrerProximityFactor(teacherDistToPlayer()));
     pointerHint.hidden = false;
     requestAnimationFrame(frame);
     setTimeout(() => {
@@ -2502,14 +2612,14 @@
     state.tension += (target - state.tension) * Math.min(1, dt * 3);
     setAmbience(state.tension);
 
-    // Continuous teacher vocal; louder when close / chasing
-    const voiceBase = 0.022 + state.tension * 0.05;
-    const nearBoost = Math.max(0, 1 - dist / 14) * 0.03;
-    setTeacherVoiceLevel(voiceBase + nearBoost);
+    // Soft continuous growl underlayer + recorded lines, both proximity-scaled
+    const prox = lehrerProximityFactor(dist);
+    const voiceBase = (0.01 + state.tension * 0.028) * prox;
+    setTeacherVoiceLevel(voiceBase);
+    setLehrerClipVolumeFromDist(dist);
 
     teacherBarkT -= dt;
-    if (teacherBarkT <= 0) {
-      teacherBarkT = t.mode === "chase" ? 2.2 + Math.random() * 0.8 : 3.4 + Math.random() * 1.4;
+    if (teacherBarkT <= 0 && !lehrerClipPlaying) {
       barkRaus();
     }
 
@@ -2785,12 +2895,18 @@
     if (muted) {
       if (ambienceNode && audioCtx) ambienceNode.gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
       setTeacherVoiceLevel(0.0001);
-      try { window.speechSynthesis?.cancel(); } catch (_) { /* ignore */ }
+      // Silence clips via gain — do not stop mid-clip so unmute can resume level
+      setLehrerClipVolumeFromDist(teacherDistToPlayer());
     } else {
       ensureAudio();
       if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
       setAmbience(state.tension);
-      if (running) setTeacherVoiceLevel(0.028 + state.tension * 0.04);
+      if (running) {
+        const dist = teacherDistToPlayer();
+        const prox = lehrerProximityFactor(dist);
+        setTeacherVoiceLevel((0.01 + state.tension * 0.028) * prox);
+        setLehrerClipVolumeFromDist(dist);
+      }
     }
   });
 
