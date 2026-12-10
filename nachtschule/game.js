@@ -3634,7 +3634,7 @@
       if (window.NachtschuleMP) window.NachtschuleMP.buildMp();
     }
     document.getElementById("startBtn")?.focus();
-    requestAnimationFrame(heroLoop);
+    heroLoop();
   }
 
   document.getElementById("startBtn").addEventListener("click", () => {
@@ -3688,7 +3688,7 @@
           if (msg) mpToast(msg);
           const panel = document.getElementById("mpPanel");
           if (panel) panel.hidden = false;
-          requestAnimationFrame(heroLoop);
+          heroLoop();
         }
       },
     });
@@ -3790,15 +3790,15 @@
     if (running || worldBuilt) resize();
   });
 
-  function heroLoop(ts) {
+  // Start menu: keep overlay vars static. Animated breath/flicker (esp. random
+  // spikes + scale) made hover hit-testing and button paint flicker on the menu.
+  function heroLoop() {
     if (!startScreen || startScreen.hidden) return;
-    const t = ts / 1000;
-    const f = 0.1 + (Math.sin(t * 2.1) * 0.5 + 0.5) * 0.12 + (Math.random() < 0.02 ? 0.4 : 0);
-    root.style.setProperty("--flicker-opacity", String(f));
-    root.style.setProperty("--breath-scale", String(1 + Math.sin(t * 0.65) * 0.02));
-    requestAnimationFrame(heroLoop);
+    root.style.setProperty("--flicker-opacity", "0.08");
+    root.style.setProperty("--breath-scale", "1");
+    root.style.setProperty("--chase-vignette", "0");
   }
-  requestAnimationFrame(heroLoop);
+  heroLoop();
 
   document.getElementById("startBtn").focus();
 
