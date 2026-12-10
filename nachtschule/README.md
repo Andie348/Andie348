@@ -1,6 +1,6 @@
 # Nachtschule
 
-Browser-Horror in der Egoperspektive: große alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer (Beine, Sticker-Kopf, „raus raus raus ich muss nach abudabi“) und finde den Ausgang.
+Browser-Horror in der Egoperspektive: große alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und finde den Ausgang.
 
 ## Spielen
 
@@ -15,6 +15,7 @@ Dann `http://127.0.0.1:8765` öffnen.
 ### Steuerung
 
 - **Bewegen:** WASD / Pfeiltasten / Touch-Stick — klassisch relativ zur Blickrichtung (W = vorwärts)
+- **Sprinten:** Shift halten / Button „Sprinten“ — verbraucht Ausdauer, regeneriert in Ruhe
 - **Umschauen:** Maus (Pointer Lock) / auf dem Bildschirm wischen (Touch)
 - **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind oder Ausgang)
 - Im Spind stillhalten, bis der Lehrer vorbei ist
