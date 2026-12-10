@@ -1511,10 +1511,12 @@
     const tex = loader.load("lehrer-sticker.webp");
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    // Binary cutout alpha (exterior only). alphaTest discards fringe; do not
+    // key on luminance — dark clothing in the sticker must stay opaque.
     teacherMat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
-      alphaTest: 0.12,
+      alphaTest: 0.5,
       side: THREE.DoubleSide,
       depthWrite: true,
     });
