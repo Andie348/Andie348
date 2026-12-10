@@ -1,10 +1,10 @@
 # Nachtschule
 
-Browser-Horror in der Egoperspektive: große alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und folge den goldenen EXIT-Zeichen zum Ost-Nebeneingang.
+Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschule** bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und **finde den Ausgang** selbst (kein Kompass — nur sanfte Nähe-Hinweise).
 
-## Karte / Bauplan
+## Karte
 
-Das Erdgeschoss folgt einer klassischen preußischen **Flurschule** (Mittelkorridor, Klassen beiderseits, WC, Turnhalle/Aula). Grundlage und Lizenz: siehe [`docs/floorplan.md`](docs/floorplan.md) (CC0-Referenz: Gemeindeschulhaus Kurfürstenstraße, Berlin 1869).
+Pro Start / Neustart erzeugt `generateSchool()` eine andere Mittelkorridor-Schule (Klassen, WC, Quergang, Turnhalle, Spinde). Typologie und CC0-Referenz: [`docs/floorplan.md`](docs/floorplan.md).
 
 ## Spielen
 
@@ -22,6 +22,7 @@ Dann `http://127.0.0.1:8765` öffnen.
 - **Sprinten:** Shift halten / Button „Sprinten“ — verbraucht Ausdauer, regeneriert in Ruhe
 - **Umschauen:** Maus (Pointer Lock) / auf dem Bildschirm wischen (Touch)
 - **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind oder Ausgang)
+- Sticky Keys werden bei Unlock, Blur und Neustart geleert
 - Im Spind stillhalten, bis der Lehrer vorbei ist
 - ♪ = Stumm
 

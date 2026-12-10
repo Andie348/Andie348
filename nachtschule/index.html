@@ -27,22 +27,22 @@
         <div class="hero-vignette"></div>
       </div>
       <div class="hero-copy">
-        <p class="hero-kicker">Flurschule nach Bauplan · Mitternacht · 3D</p>
+        <p class="hero-kicker">Zufällige Flurschule · Mitternacht · 3D</p>
         <h1 class="hero-title" id="gameTitle">Nachtschule</h1>
         <p class="hero-lead">
-          Der Lehrer jagt dich durch die Flurschule. Duck in die Spinde, folge den goldenen EXIT-Zeichen nach Osten – und raus.
+          Jede Nacht eine neue Schule. Versteck dich in den Spinden vor dem Lehrer – und finde selbst den Ausgang.
         </p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary" id="startBtn">Spiel starten</button>
           <button type="button" class="btn btn-ghost" id="howBtn" aria-expanded="false" aria-controls="howPanel">Steuerung</button>
         </div>
         <div class="how-panel" id="howPanel" hidden>
-          <p><strong>Ziel:</strong> Ost-Nebeneingang (goldene EXIT-Pfeile)</p>
-          <p><kbd>WASD</kbd> / Pfeile / Stick — Bewegen</p>
+          <p><strong>Ziel:</strong> Ausgang suchen (kein Kompass)</p>
+          <p><kbd>WASD</kbd> / Pfeile / Stick — Bewegen (Blickrichtung)</p>
           <p><kbd>Shift</kbd> / Sprinten — Laufen (Ausdauer)</p>
           <p>Maus / Rechts wischen — Umschauen</p>
           <p><kbd>E</kbd> / Interagieren — Spind / Ausgang</p>
-          <p>Spinde: rein wenn er kommt, stillhalten, Ausdauer zurück.</p>
+          <p>Spinde: rein wenn er kommt, stillhalten.</p>
         </div>
       </div>
     </section>
@@ -56,7 +56,7 @@
       </div>
 
       <div class="hud" id="hud">
-        <p class="hud-hint" id="hint">Ziel: Ausgang Osten. Spinde: E</p>
+        <p class="hud-hint" id="hint">Finde den Ausgang. Spinde: E</p>
         <div class="hud-meters">
           <div class="stamina" id="staminaBar" role="meter" aria-label="Ausdauer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
             <span class="stamina-label">Ausdauer</span>
