@@ -41,8 +41,9 @@ Peer-to-Peer über **WebRTC** (Datenkanäle). Kurze 6-Zeichen-Codes werden über
 2. Ein Gerät: **Mehrspieler → Spiel erstellen** → 6-Zeichen-Code **kopieren/teilen**.
 3. Die anderen: **Mehrspieler → Spiel beitreten** → Code eingeben → **Weiter**.
 4. Gastgeber startet, sobald mind. ein Mitspieler verbunden ist. Alle bekommen **dieselbe Schulkarte** (gemeinsamer Seed).
-5. Capsule-Avatare zeigen die anderen Schüler; der **Lehrer** läuft host-autoritativ (Gastgeber simuliert, Gäste empfangen).
-6. Solo bleibt unverändert über **Spiel starten**.
+5. Andere Schüler erscheinen als **gekleidete Low-Poly-Figuren** (Oberteil, Hose, Haare, Accessoire). Die Kleidung wird pro Sitzplatz aus dem gemeinsamen Runden-Seed gewürfelt — gleiche Outfits auf allen Clients.
+6. Der **Lehrer**-Sticker bleibt unverändert und läuft host-autoritativ (Gastgeber simuliert, Gäste empfangen).
+7. Solo bleibt unverändert über **Spiel starten**.
 
 Am zuverlässigsten im **selben WLAN**. Wenn kurze Codes ausfallen: im Lobby-Hinweis „Mit langen Codes verbinden“ (manueller SDP-Tausch wie beim Flieger).
 
