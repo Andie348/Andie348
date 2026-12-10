@@ -1142,6 +1142,7 @@
   let flashlight = null;
   let ambientLight = null;
   let mpSession = null; // { seed, seat, host } while co-op round is active
+  let skinDemoActive = false; // ?skins=1 lineup for QA / demos (solo only)
   let mpToastT = 0;
   const MODE_FROM_NET = ["patrol", "search", "chase"];
   let hemiLight = null;
@@ -1156,6 +1157,7 @@
     let g = boxGeoCache.get(key);
     if (!g) {
       g = new THREE.BoxGeometry(w, h, d);
+      g.userData.shared = true;
       boxGeoCache.set(key, g);
     }
     return g;
@@ -1270,7 +1272,8 @@
     for (const [, g] of remoteMeshes) {
       remoteRoot.remove(g);
       g.traverse((o) => {
-        if (o.geometry) o.geometry.dispose();
+        // Never dispose shared boxGeo cache entries (world + skins reuse them)
+        if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
         if (o.material) {
           if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
           else o.material.dispose();
@@ -1280,32 +1283,274 @@
     remoteMeshes.clear();
   }
 
-  function makeRemoteAvatar(name) {
+  /** Mix session seed + seat so every client builds the same outfit for that pupil. */
+  function skinSeedForSeat(seat) {
+    const base = mpSession ? mpSession.seed >>> 0 : 0xa11ce;
+    const s = (seat | 0) + 1;
+    return (Math.imul(base ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(s, 0xc2b2ae35)) >>> 0;
+  }
+
+  function pickWardrobe(rand) {
+    const skinTones = [0xc8a882, 0xb8926a, 0x8d623f, 0x5c3a24, 0xe0c4a0, 0x9a6b48];
+    const hairColors = [0x1a1210, 0x3a2214, 0x6a3a18, 0x8a6a40, 0xc4a060, 0x2a2a32, 0xd8d0c4];
+    const tops = [
+      { kind: "hoodie", colors: [0x2a4a6a, 0x4a2a3a, 0x2a5a3a, 0x5a3a1a, 0x3a3a4a, 0x6a1a1a] },
+      { kind: "tee", colors: [0xc4c4c8, 0x2a2a28, 0x8a2a2a, 0x2a4a8a, 0x3a6a4a, 0xc4a040] },
+      { kind: "jacket", colors: [0x1a1a1c, 0x2a3a28, 0x3a2a1a, 0x1a2a4a, 0x4a1a1a] },
+      { kind: "sweater", colors: [0x4a3a4a, 0x3a4a5a, 0x5a3a2a, 0x2a4a3a, 0x5a2a3a] },
+      { kind: "vest", colors: [0x2a2a2c, 0x3a4a2a, 0x4a2a2a, 0x2a3a5a] },
+    ];
+    const bottoms = [
+      { kind: "jeans", colors: [0x2a3a5a, 0x1a2a3a, 0x3a4a6a, 0x2a2a3a] },
+      { kind: "joggers", colors: [0x2a2a28, 0x3a3a3c, 0x1a2a2a, 0x3a2a2a] },
+      { kind: "cargo", colors: [0x4a4a30, 0x3a3a28, 0x2a2a20, 0x4a3a28] },
+      { kind: "skirt", colors: [0x2a2a32, 0x3a1a1a, 0x1a2a3a, 0x3a2a1a] },
+    ];
+    const shoes = [0x1a1a1a, 0xe8e8e8, 0x8a1a1a, 0x2a4a8a, 0xc4a040, 0x3a3a3a];
+    const accessories = ["none", "none", "beanie", "cap", "backpack", "backpack", "headphones", "scarf"];
+    const hairStyles = ["short", "messy", "bun", "long", "undercut", "spiky"];
+
+    const top = tops[(rand() * tops.length) | 0];
+    const bottom = bottoms[(rand() * bottoms.length) | 0];
+    return {
+      skin: skinTones[(rand() * skinTones.length) | 0],
+      hair: hairColors[(rand() * hairColors.length) | 0],
+      hairStyle: hairStyles[(rand() * hairStyles.length) | 0],
+      topKind: top.kind,
+      topColor: top.colors[(rand() * top.colors.length) | 0],
+      bottomKind: bottom.kind,
+      bottomColor: bottom.colors[(rand() * bottom.colors.length) | 0],
+      shoeColor: shoes[(rand() * shoes.length) | 0],
+      accessory: accessories[(rand() * accessories.length) | 0],
+      accent: [0xc4a35a, 0x6a8aaa, 0xaa6a6a, 0x6aaa7a, 0x8a6aaa][(rand() * 5) | 0],
+    };
+  }
+
+  function matLambert(color) {
+    return new THREE.MeshLambertMaterial({ color });
+  }
+
+  /**
+   * Readable low-poly Schüler with randomized clothes.
+   * Seeded by seat (+ session seed) so remotes match across peers.
+   */
+  function makeCharacterSkin(seed, name) {
+    const rand = mulberry32(seed >>> 0);
+    const w = pickWardrobe(rand);
     const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.28, 0.85, 4, 8),
-      new THREE.MeshLambertMaterial({ color: 0x6a8a9a })
-    );
-    body.position.y = 0.95;
-    g.add(body);
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 10, 8),
-      new THREE.MeshLambertMaterial({ color: 0xc4b49a })
-    );
-    head.position.y = 1.72;
-    g.add(head);
-    const glow = new THREE.PointLight(0x88aabb, 4, 4.5, 2);
-    glow.position.y = 1.4;
+    const parts = [];
+
+    const add = (mesh) => {
+      parts.push(mesh);
+      g.add(mesh);
+      return mesh;
+    };
+    const box = (mat, ww, hh, dd, x, y, z) => {
+      const m = new THREE.Mesh(boxGeo(ww, hh, dd), mat);
+      m.position.set(x, y, z);
+      return add(m);
+    };
+    const cyl = (mat, rTop, rBot, hh, x, y, z, radSeg = 8) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, hh, radSeg), mat);
+      m.position.set(x, y, z);
+      return add(m);
+    };
+    const sph = (mat, r, x, y, z, wSeg = 10, hSeg = 8) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, wSeg, hSeg), mat);
+      m.position.set(x, y, z);
+      return add(m);
+    };
+
+    const skinMat = matLambert(w.skin);
+    const hairMat = matLambert(w.hair);
+    const topMat = matLambert(w.topColor);
+    const botMat = matLambert(w.bottomColor);
+    const shoeMat = matLambert(w.shoeColor);
+    const accentMat = matLambert(w.accent);
+    const darkMat = matLambert(0x1a1816);
+
+    // Legs / bottoms
+    if (w.bottomKind === "skirt") {
+      box(botMat, 0.42, 0.38, 0.38, 0, 0.78, 0);
+      cyl(skinMat, 0.07, 0.08, 0.55, -0.1, 0.38, 0, 6);
+      cyl(skinMat, 0.07, 0.08, 0.55, 0.1, 0.38, 0, 6);
+    } else {
+      const legH = w.bottomKind === "joggers" ? 0.72 : 0.78;
+      const legR = w.bottomKind === "cargo" ? 0.1 : 0.085;
+      cyl(botMat, legR, legR + 0.01, legH, -0.12, 0.42, 0, 7);
+      cyl(botMat, legR, legR + 0.01, legH, 0.12, 0.42, 0, 7);
+      if (w.bottomKind === "cargo") {
+        box(darkMat, 0.1, 0.12, 0.06, -0.2, 0.55, -0.08);
+        box(darkMat, 0.1, 0.12, 0.06, 0.2, 0.55, -0.08);
+      }
+    }
+    // Shoes (toe toward local −Z)
+    box(shoeMat, 0.16, 0.1, 0.28, -0.12, 0.05, -0.04);
+    box(shoeMat, 0.16, 0.1, 0.28, 0.12, 0.05, -0.04);
+
+    // Hips / waist
+    box(botMat, 0.4, 0.22, 0.24, 0, 0.88, 0);
+
+    // Torso by top kind
+    // Mesh faces local −Z (Three.js camera forward) so rotation.y = look yaw is correct in MP
+    if (w.topKind === "hoodie") {
+      box(topMat, 0.46, 0.52, 0.3, 0, 1.22, 0);
+      // hood flap
+      box(topMat, 0.36, 0.14, 0.22, 0, 1.52, 0.02);
+      box(darkMat, 0.18, 0.28, 0.04, 0, 1.2, -0.16);
+    } else if (w.topKind === "jacket") {
+      box(topMat, 0.48, 0.5, 0.3, 0, 1.22, 0);
+      box(matLambert(w.skin), 0.2, 0.28, 0.06, 0, 1.18, -0.14);
+      box(accentMat, 0.06, 0.4, 0.04, -0.14, 1.22, -0.16);
+      box(accentMat, 0.06, 0.4, 0.04, 0.14, 1.22, -0.16);
+    } else if (w.topKind === "vest") {
+      box(matLambert(0xd8d0c0), 0.4, 0.42, 0.24, 0, 1.2, 0); // shirt under
+      box(topMat, 0.44, 0.46, 0.28, 0, 1.22, 0.02);
+      box(matLambert(0xd8d0c0), 0.16, 0.3, 0.08, 0, 1.18, -0.14);
+    } else if (w.topKind === "sweater") {
+      box(topMat, 0.44, 0.5, 0.28, 0, 1.22, 0);
+      box(accentMat, 0.44, 0.06, 0.29, 0, 1.42, 0);
+    } else {
+      // tee
+      box(topMat, 0.4, 0.42, 0.24, 0, 1.2, 0);
+      box(topMat, 0.52, 0.12, 0.2, 0, 1.38, 0);
+    }
+
+    // Arms
+    const sleeveMat = w.topKind === "tee" ? skinMat : topMat;
+    const armLen = w.topKind === "tee" ? 0.48 : 0.52;
+    cyl(sleeveMat, 0.07, 0.075, armLen, -0.3, 1.12, 0, 6);
+    cyl(sleeveMat, 0.07, 0.075, armLen, 0.3, 1.12, 0, 6);
+    sph(skinMat, 0.07, -0.3, 0.84, 0, 8, 6);
+    sph(skinMat, 0.07, 0.3, 0.84, 0, 8, 6);
+
+    // Neck + head
+    cyl(skinMat, 0.07, 0.08, 0.12, 0, 1.52, 0, 6);
+    const head = sph(skinMat, 0.2, 0, 1.72, 0, 12, 10);
+
+    // Hair
+    if (w.hairStyle === "short") {
+      sph(hairMat, 0.21, 0, 1.78, 0.02, 10, 8);
+      box(hairMat, 0.38, 0.1, 0.36, 0, 1.86, 0.02);
+    } else if (w.hairStyle === "messy") {
+      sph(hairMat, 0.22, 0, 1.8, 0.02, 10, 8);
+      box(hairMat, 0.16, 0.12, 0.14, -0.12, 1.92, -0.02);
+      box(hairMat, 0.14, 0.14, 0.12, 0.1, 1.94, 0.04);
+      box(hairMat, 0.12, 0.1, 0.12, 0.02, 1.96, -0.06);
+    } else if (w.hairStyle === "bun") {
+      sph(hairMat, 0.2, 0, 1.76, 0.02, 10, 8);
+      sph(hairMat, 0.1, 0, 1.96, 0.08, 8, 6);
+    } else if (w.hairStyle === "long") {
+      sph(hairMat, 0.21, 0, 1.78, 0.02, 10, 8);
+      box(hairMat, 0.36, 0.42, 0.12, 0, 1.55, 0.16);
+    } else if (w.hairStyle === "undercut") {
+      box(hairMat, 0.36, 0.12, 0.34, 0, 1.88, 0);
+      box(hairMat, 0.32, 0.08, 0.2, 0, 1.82, 0.1);
+    } else {
+      // spiky
+      sph(hairMat, 0.18, 0, 1.76, 0, 8, 6);
+      box(hairMat, 0.08, 0.16, 0.08, -0.1, 1.92, -0.02);
+      box(hairMat, 0.08, 0.18, 0.08, 0, 1.96, 0);
+      box(hairMat, 0.08, 0.14, 0.08, 0.1, 1.9, -0.02);
+    }
+
+    // Face (simple eyes — readable at hallway distance; toward local −Z)
+    box(darkMat, 0.05, 0.04, 0.03, -0.07, 1.74, -0.17);
+    box(darkMat, 0.05, 0.04, 0.03, 0.07, 1.74, -0.17);
+
+    // Accessories
+    if (w.accessory === "beanie") {
+      box(accentMat, 0.4, 0.16, 0.4, 0, 1.9, 0);
+      box(accentMat, 0.42, 0.08, 0.42, 0, 1.82, 0);
+    } else if (w.accessory === "cap") {
+      box(accentMat, 0.38, 0.1, 0.38, 0, 1.9, 0);
+      box(accentMat, 0.28, 0.04, 0.22, 0, 1.86, -0.22);
+    } else if (w.accessory === "backpack") {
+      box(accentMat, 0.36, 0.42, 0.18, 0, 1.22, 0.22);
+      box(darkMat, 0.08, 0.3, 0.04, -0.16, 1.35, 0.1);
+      box(darkMat, 0.08, 0.3, 0.04, 0.16, 1.35, 0.1);
+    } else if (w.accessory === "headphones") {
+      box(darkMat, 0.42, 0.06, 0.06, 0, 1.82, 0);
+      box(darkMat, 0.1, 0.14, 0.1, -0.22, 1.72, 0);
+      box(darkMat, 0.1, 0.14, 0.1, 0.22, 1.72, 0);
+    } else if (w.accessory === "scarf") {
+      box(accentMat, 0.32, 0.1, 0.28, 0, 1.5, -0.02);
+      box(accentMat, 0.1, 0.28, 0.08, 0.12, 1.36, -0.12);
+    }
+
+    // Soft fill so fog does not erase silhouettes
+    const glow = new THREE.PointLight(w.topColor, 2.8, 3.8, 2);
+    glow.position.set(0, 1.35, -0.1);
     g.add(glow);
-    g.userData = { body, name: name || "Schüler" };
+
+    g.userData = {
+      name: name || "Schüler",
+      seatSeed: seed >>> 0,
+      wardrobe: w,
+      head,
+      parts,
+      glow,
+    };
     return g;
+  }
+
+  function makeRemoteAvatar(seat, name) {
+    return makeCharacterSkin(skinSeedForSeat(seat), name);
+  }
+
+  function placeSkinDemoLineup(sessionSeed) {
+    clearRemoteMeshes();
+    skinDemoActive = true;
+    const yaw = level.lookYaw;
+    // Match wishToWorld / camera forward: (-sin, -cos), right (cos, -sin)
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    // Temporarily bind session seed so seat outfits match the MP formula
+    const prev = mpSession;
+    mpSession = { seed: sessionSeed >>> 0, seat: 0, host: true };
+    for (let i = 0; i < 5; i++) {
+      const seat = i + 1;
+      const g = makeRemoteAvatar(seat, "Schüler " + seat);
+      const side = (i - 2) * 1.05;
+      g.position.set(
+        SPAWN.x + fx * 2.6 + rx * side,
+        0,
+        SPAWN.y + fz * 2.6 + rz * side
+      );
+      // Face the camera (mesh faces local −Z / look yaw; turn 180° toward player)
+      g.rotation.y = yaw + Math.PI;
+      if (g.userData.glow) {
+        g.userData.glow.intensity = 6.5;
+        g.userData.glow.distance = 5.5;
+      }
+      // Extra fill so demo outfits read in hallway fog
+      const fill = new THREE.PointLight(0xffe8c8, 5, 4.5, 2);
+      fill.position.set(0, 1.5, -0.45);
+      g.add(fill);
+      remoteMeshes.set(1000 + seat, g);
+      remoteRoot.add(g);
+    }
+    mpSession = prev;
+    // Hide Lehrer for the outfit lineup (sticker unchanged — just not in the way)
+    if (teacherMesh) teacherMesh.visible = false;
+    state.teacher.x = SPAWN.x - fx * 40;
+    state.teacher.y = SPAWN.y - fz * 40;
+    state.teacher.mode = "patrol";
+    state.caughtGrace = 999;
+    look.pitch = -0.05;
   }
 
   function syncRemoteAvatars() {
     const MP = window.NachtschuleMP;
     if (!MP || !mpActive()) {
-      if (remoteMeshes.size) clearRemoteMeshes();
+      if (!skinDemoActive && remoteMeshes.size) clearRemoteMeshes();
       return;
+    }
+    if (skinDemoActive) {
+      clearRemoteMeshes();
+      skinDemoActive = false;
     }
     const live = new Set();
     for (const [idStr, R] of Object.entries(MP.remotes)) {
@@ -1318,7 +1563,7 @@
       live.add(id);
       let g = remoteMeshes.get(id);
       if (!g) {
-        g = makeRemoteAvatar(R.name);
+        g = makeRemoteAvatar(id, R.name);
         remoteMeshes.set(id, g);
         remoteRoot.add(g);
       }
@@ -3053,6 +3298,7 @@
         host: !!mpOpts.host,
       };
     }
+    skinDemoActive = false;
     clearRemoteMeshes();
     applyLevel(generateSchool(seed));
     buildWorld();
@@ -3103,6 +3349,11 @@
     playScreen.hidden = false;
     const mpPanel = document.getElementById("mpPanel");
     if (mpPanel) mpPanel.hidden = true;
+    // Solo QA / demo: ?skins=1 places five clothed pupils in front of spawn
+    if (!mpSession && new URLSearchParams(location.search).get("skins") === "1") {
+      placeSkinDemoLineup(seed);
+      hintEl.textContent = "Skin-Demo · fünf zufällige Schüler-Outfits (Seed + Sitz)";
+    }
     running = true;
     lastTs = 0;
     ensureAudio();
@@ -3437,6 +3688,9 @@
     camera.rotation.x = look.pitch;
 
     if (teacherMesh) {
+      if (skinDemoActive) {
+        teacherMesh.visible = false;
+      }
       const ud = teacherMesh.userData;
       const chase = t.mode === "chase";
       const walkBob = Math.sin(t.bob) * (chase ? 0.06 : 0.035);
