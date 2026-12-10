@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="himmels-build" content="gauges-bottom-v27">
+<meta name="himmels-build" content="gauges-compact-v28">
 <title>Himmelsstürmer – 3D Flugsimulator</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Cpath d='M16 4l2.2 9.5L28 18v2.4l-9.6-2.2-.7 6 3 2.2V28L16 26.6 11.300 28v-1.600l3-2.2-.7-6L4 20.400V18l9.800-4.500z' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
@@ -2112,19 +2112,21 @@ function drawHud(){
     }
   }
   function dialRead(val,unit,big){
-    const fs=big?18:15;
+    const fs=big?20:16;
     hctx.fillStyle='#fbbf24';hctx.font='800 '+fs+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='bottom';
     hctx.fillText(val,0,-1);
-    hctx.fillStyle='#cbd5e1';hctx.font='700 '+(big?11:9)+'px ui-monospace,Menlo,monospace';hctx.textBaseline='top';
-    hctx.fillText(unit,0,big?12:10);
+    hctx.fillStyle='#e2e8f0';hctx.font='700 '+(big?12:10)+'px ui-monospace,Menlo,monospace';hctx.textBaseline='top';
+    hctx.fillText(unit,0,big?13:11);
   }
 
-  /* Unten am Rand, zwischen Joystick und Waffenknöpfen */
+  /* Unten mittig, eng und groß – ohne schwebende PWR/AGL-Leiste */
   const touchUI=isTouch, shortUI=touchUI&&h<480;
-  const gaugeR=touchUI?(shortUI?38:46):58;
-  const clusterY=h-(touchUI?(shortUI?gaugeR+10:gaugeR+14):70);
-  const gL=touchUI?(shortUI?198:248):w*.16, gR=touchUI?(shortUI?w-236:w-280):w*.84;
-  const gStep=(gR-gL)/3, gx0=gL, gx1=gL+gStep, gx2=gL+gStep*2, gx3=gR;
+  const gaugeR=touchUI?(shortUI?44:56):60;
+  const clusterY=h-(touchUI?(shortUI?gaugeR+8:gaugeR+12):72);
+  const gMin=touchUI?(shortUI?196:238):w*.14, gMax=touchUI?(shortUI?w-228:w-268):w*.86;
+  let gGap=touchUI?(shortUI?gaugeR*2.08:gaugeR*2.12):gaugeR*2.2;
+  while(w/2-1.5*gGap<gMin||w/2+1.5*gGap>gMax)gGap*=0.97;
+  const gx0=w/2-1.5*gGap, gx1=w/2-0.5*gGap, gx2=w/2+0.5*gGap, gx3=w/2+1.5*gGap;
 
   /* Fahrtmesser (ASI) */
   (function(){
@@ -2167,13 +2169,13 @@ function drawHud(){
   /* Höhenmesser */
   (function(){
     const R=dialFace(gx2,clusterY,gaugeR,'ALT'), big=R>=46;
-    const alt=Math.max(0,P.p[1]-GEAR_H);
+    const alt=Math.max(0,P.p[1]-GEAR_H), agl=Math.max(0,Math.round(P.agl||0));
     ticks(R,20,2,.68);
     hctx.fillStyle='#e2e8f0';hctx.font='700 '+(big?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='middle';
     for(let i=0;i<10;i+=2){const a=-Math.PI/2+i*(TAU/10),rr=R*.55;hctx.fillText(String(i),Math.cos(a)*rr,Math.sin(a)*rr);}
     const a100=-Math.PI/2+((alt/1000)%1)*TAU, a1k=-Math.PI/2+((alt/10000)%1)*TAU;
     needle(a1k,R*.72,'#38bdf8',big?2.8:2.2);needle(a100,R,'#f8fafc',big?3.2:2.6);
-    dialRead(String(Math.round(alt)),'m',big);
+    dialRead(String(Math.round(alt)),'m · AGL '+agl,big);
     hctx.restore();
   })();
 
@@ -2191,20 +2193,16 @@ function drawHud(){
     hctx.restore();
   })();
 
-  /* Schub / AGL – knapp über den Instrumenten */
-  (function(){
-    const bw=touchUI?Math.min(gR-gL,w*.42):320,bh=touchUI?16:16,bx=(gx0+gx3)/2-bw/2;
-    const by=clusterY-gaugeR-(touchUI?28:24);
-    hctx.fillStyle='rgba(2,6,17,.88)';rrect(bx-10,by-18,bw+20,bh+36,12);hctx.fill();
-    hctx.strokeStyle='rgba(226,232,240,.28)';hctx.stroke();
-    hctx.fillStyle='#cbd5e1';hctx.font='800 '+(touchUI?12:10)+'px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='bottom';
-    hctx.fillText('PWR',bx,by-4);
-    hctx.fillStyle='#fbbf24';hctx.textAlign='right';hctx.fillText(Math.round(P.thr*100)+' %',bx+bw,by-4);
-    hctx.fillStyle='rgba(255,255,255,.1)';rrect(bx,by,bw,bh,7);hctx.fill();
+  /* Desktop: schmaler Schubbalken unter den Instrumenten (Touch nutzt den SCHUB-Regler) */
+  if(!touchUI)(function(){
+    const bw=300,bh=14,bx=w/2-bw/2,by=clusterY+gaugeR+18;
+    hctx.fillStyle='rgba(2,6,17,.88)';rrect(bx-8,by-14,bw+16,bh+28,10);hctx.fill();
+    hctx.fillStyle='#cbd5e1';hctx.font='800 10px ui-monospace,Menlo,monospace';hctx.textAlign='left';hctx.textBaseline='bottom';
+    hctx.fillText('PWR',bx,by-3);
+    hctx.fillStyle='#fbbf24';hctx.textAlign='right';hctx.fillText(Math.round(P.thr*100)+' %',bx+bw,by-3);
+    hctx.fillStyle='rgba(255,255,255,.1)';rrect(bx,by,bw,bh,6);hctx.fill();
     const g=hctx.createLinearGradient(bx,0,bx+bw,0);g.addColorStop(0,'#0284c7');g.addColorStop(.7,'#38bdf8');g.addColorStop(1,'#fbbf24');
-    hctx.fillStyle=g;rrect(bx,by,bw*P.thr,bh,7);hctx.fill();
-    hctx.fillStyle='#e2e8f0';hctx.font='800 '+(touchUI?13:11)+'px ui-monospace,Menlo,monospace';hctx.textAlign='center';hctx.textBaseline='top';
-    hctx.fillText('AGL '+Math.max(0,Math.round(P.agl||0))+' m',bx+bw/2,by+bh+5);
+    hctx.fillStyle=g;rrect(bx,by,bw*P.thr,bh,6);hctx.fill();
   })();
 
   /* HSI / Kompassband oben */
