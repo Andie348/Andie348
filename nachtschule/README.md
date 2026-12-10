@@ -1,0 +1,24 @@
+# Nachtschule
+
+Browser-Horrorspiel: alte Schule bei Nacht. Versteck dich in den Spinden vor dem Lehrer und finde den Ausgang.
+
+## Spielen
+
+Öffne `index.html` lokal oder starte einen Static-Server im Ordner:
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Dann `http://127.0.0.1:8765` öffnen.
+
+### Steuerung
+
+- **Bewegen:** WASD / Pfeiltasten / Touch-Stick
+- **Interagieren:** E / Leertaste / Button „Interagieren“ (Spind oder Ausgang)
+- Im Spind stillhalten, bis der Lehrer vorbei ist
+- ♪ = Stumm
+
+## Technik
+
+Statisches HTML/CSS/Canvas-JS, kein Backend.
