@@ -111,13 +111,42 @@
       if (x > 0 && y > 0 && x < W - 1 && y < H - 1) map[y][x] = 1;
     }
 
-    // —— Spinde along Hauptflur walls (leave center free) ——
+    // Prune stray thin/orphan wall stubs (hall-surrounded 1-tile walls at edges)
+    // Keep real door jambs that still touch a room interior.
+    let pruned = true;
+    while (pruned) {
+      pruned = false;
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          if (map[y][x] !== 0) continue;
+          let hallN = 0;
+          let wallN = 0;
+          for (const [dx, dy] of dirs) {
+            const t = map[y + dy][x + dx];
+            if (t === 0) wallN += 1;
+            else if (hallish.has(t)) hallN += 1;
+          }
+          // 3+ hall neighbors = thin stub into corridor (incl. room-lip orphans)
+          if (hallN >= 3 && wallN <= 1) {
+            map[y][x] = 1;
+            pruned = true;
+          }
+        }
+      }
+    }
+
+    // —— Spinde flush along hall walls (doors face corridor) ——
     const lockers = [
-      [8, 9], [12, 9], [16, 9], [24, 9], [28, 9], [32, 9], [36, 9], [40, 9],
+      // Hauptflur north wall → doors face south into flur (avoid door columns)
+      [8, 9], [12, 9], [16, 9], [26, 9], [28, 9], [30, 9], [36, 9], [40, 9],
+      // Hauptflur south wall → doors face north into flur
       [8, 12], [12, 12], [20, 12], [24, 12], [28, 12], [32, 12], [36, 12], [40, 12],
-      [4, 11], [46, 11],
-      [14, 22], [18, 22], [21, 23],
-      [46, 15], [47, 15],
+      // Vestibules against outer walls
+      [1, 11], [48, 11],
+      // Quergang against side walls
+      [13, 18], [13, 20], [18, 18], [18, 20],
+      // EXIT approach against alcove walls
+      [45, 16], [48, 15],
     ];
     for (const [x, y] of lockers) {
       if (map[y]?.[x] === 1) map[y][x] = 2;
@@ -220,8 +249,8 @@
       x: 40.0,
       y: 10.5,
       r: 0.38,
-      speed: 1.95,
-      chaseSpeed: 3.05,
+      speed: 2.05,
+      chaseSpeed: 3.35,
       mode: "patrol",
       patrolIdx: 0,
       searchT: 0,
@@ -232,6 +261,10 @@
     prompt: "",
     tension: 0,
     caughtGrace: 0,
+    objective: "Ausgang",
+    exitHintT: 0,
+    safeStreak: 0,
+    spindLoot: 0,
   };
 
   // —— Three.js ——
@@ -401,8 +434,9 @@
     floorWC: new THREE.MeshLambertMaterial({ map: texFloorWC, color: 0xffffff }),
     floorGym: new THREE.MeshLambertMaterial({ map: texFloorGym, color: 0xffffff }),
     ceil: new THREE.MeshLambertMaterial({ map: texCeil, color: 0xffffff }),
-    locker: new THREE.MeshLambertMaterial({ map: texLocker, color: 0xffffff }),
-    lockerDoor: new THREE.MeshLambertMaterial({ color: 0x4a5c6a }),
+    // Plain body — vent texture only on doors so sides don’t read as front faces
+    locker: new THREE.MeshLambertMaterial({ color: 0x3a4a56 }),
+    lockerDoor: new THREE.MeshLambertMaterial({ map: texLocker, color: 0xffffff }),
     lockerHandle: new THREE.MeshLambertMaterial({ color: 0xc4a35a, emissive: 0xc4a35a, emissiveIntensity: 0.22 }),
     exitFrame: new THREE.MeshLambertMaterial({ color: 0x1a3020, emissive: 0x3a5a28, emissiveIntensity: 0.55 }),
     exitGlow: new THREE.MeshBasicMaterial({ color: 0xc4a35a }),
@@ -426,6 +460,7 @@
   scene.add(worldRoot);
 
   const lockerMeshes = new Map();
+  const exitPulseMeshes = [];
   const hallwayLights = [];
   let teacherMesh = null;
   let teacherMat = null;
@@ -579,24 +614,57 @@
     return g;
   }
 
+  /** Orient Spind so doors face the open corridor and body sits against the wall. */
+  function lockerFacing(tx, ty) {
+    const isSolid = (x, y) => MAP[y]?.[x] === 0;
+    const isOpen = (x, y) => {
+      const t = MAP[y]?.[x];
+      return t === 1 || t === 2 || t === 3 || t === 4 || t === 5 || t === 6;
+    };
+    // rot 0: doors +Z (south); PI: -Z; ±PI/2: ±X
+    const opts = [
+      { rot: 0, bx: 0, by: -1, fx: 0, fy: 1 },
+      { rot: Math.PI, bx: 0, by: 1, fx: 0, fy: -1 },
+      { rot: Math.PI / 2, bx: -1, by: 0, fx: 1, fy: 0 },
+      { rot: -Math.PI / 2, bx: 1, by: 0, fx: -1, fy: 0 },
+    ];
+    let best = opts[0];
+    let bestScore = -1e9;
+    for (const o of opts) {
+      let score = 0;
+      if (isSolid(tx + o.bx, ty + o.by)) score += 4;
+      if (isOpen(tx + o.fx, ty + o.fy)) score += 3;
+      if (isSolid(tx + o.fx, ty + o.fy)) score -= 5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = o;
+      }
+    }
+    return best;
+  }
+
   function buildLocker(tx, ty) {
     const g = new THREE.Group();
     const c = tileCenter(tx, ty);
-    g.position.set(c.x, 0, c.z);
-    addBox(g, mats.locker, 0.9, 2.25, 0.52, 0, 1.125, -0.05);
-    const door = addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, -0.28, 1.12, 0.24);
-    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0, 1.12, 0.24);
-    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0.28, 1.12, 0.24);
-    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, -0.18, 1.1, 0.3);
-    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, 1.1, 0.3);
-    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.38, 1.1, 0.3);
+    const face = lockerFacing(tx, ty);
+    // Sit flush on the wall face; doors stay on the corridor side
+    const nudge = 0.36;
+    g.position.set(c.x + face.bx * nudge, 0, c.z + face.by * nudge);
+    g.rotation.y = face.rot;
+    addBox(g, mats.locker, 0.92, 2.25, 0.3, 0, 1.125, -0.04);
+    const door = addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, -0.28, 1.12, 0.13);
+    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0, 1.12, 0.13);
+    addBox(g, mats.lockerDoor, 0.28, 2.05, 0.05, 0.28, 1.12, 0.13);
+    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, -0.18, 1.1, 0.19);
+    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, 1.1, 0.19);
+    addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.38, 1.1, 0.19);
     for (let col = -1; col <= 1; col++) {
       for (let i = 0; i < 3; i++) {
-        addBox(g, mats.wallTrim, 0.2, 0.025, 0.03, col * 0.28, 1.85 - i * 0.07, 0.27);
+        addBox(g, mats.wallTrim, 0.2, 0.025, 0.03, col * 0.28, 1.85 - i * 0.07, 0.16);
       }
     }
-    addBox(g, mats.propMetal, 0.16, 0.08, 0.02, 0, 1.95, 0.28);
-    g.userData = { door, baseX: c.x, baseZ: c.z, tx, ty };
+    addBox(g, mats.propMetal, 0.16, 0.08, 0.02, 0, 1.95, 0.17);
+    g.userData = { door, baseX: g.position.x, baseZ: g.position.z, tx, ty, face };
     return g;
   }
 
@@ -755,6 +823,7 @@
       worldRoot.remove(ch);
     }
     lockerMeshes.clear();
+    exitPulseMeshes.length = 0;
     hallwayLights.length = 0;
     exitLight = null;
 
@@ -792,18 +861,8 @@
           continue;
         }
 
-        const neighbors = [
-          [1, 0, 0.48, 0, 0.96, 0.08, 0.12],
-          [-1, 0, -0.48, 0, 0.96, 0.08, 0.12],
-          [0, 1, 0, 0.48, 0.12, 0.08, 0.96],
-          [0, -1, 0, -0.48, 0.12, 0.08, 0.96],
-        ];
-        for (const [dx, dy, ox, oz, bw, , bd] of neighbors) {
-          if (!walkable(x + dx, y + dy) && (MAP[y + dy]?.[x + dx] === 0)) {
-            addBox(worldRoot, mats.wainscot, bw, 0.6, bd, cx + ox, 0.3, cz + oz);
-            addBox(worldRoot, mats.wallTrim, bw * 0.98, 0.04, bd * 0.98, cx + ox, 0.62, cz + oz);
-          }
-        }
+        // No per-tile wainscot stubs — those read as random mini-walls at edges.
+        // Solid merged walls already form the corridor shell.
 
         if (tile === 2) {
           const L = buildLocker(x, y);
@@ -814,11 +873,14 @@
         if (tile === 3) {
           addBox(worldRoot, mats.exitFrame, 0.95, 2.4, 0.22, cx, 1.2, cz);
           const bar = addBox(worldRoot, mats.exitGlow, 0.55, 0.08, 0.05, cx, 1.95, cz + 0.12);
-          bar.userData.exitPulse = true;
+          exitPulseMeshes.push(bar);
           addBox(worldRoot, mats.exitGlow, 0.5, 0.04, 0.04, cx, 1.65, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx - 0.22, 1.55, cz + 0.12);
           addBox(worldRoot, mats.exitGlow, 0.08, 0.35, 0.04, cx + 0.22, 1.55, cz + 0.12);
-          exitLight = new THREE.PointLight(0xc4a35a, 34, 10, 2);
+          // Ceiling EXIT plaque readable from the flur
+          addBox(worldRoot, mats.exitFrame, 0.7, 0.28, 0.06, cx, 2.55, cz - 0.35);
+          addBox(worldRoot, mats.exitGlow, 0.55, 0.14, 0.04, cx, 2.55, cz - 0.3);
+          exitLight = new THREE.PointLight(0xc4a35a, 42, 14, 2);
           exitLight.position.set(cx, 2.3, cz);
           worldRoot.add(exitLight);
         }
@@ -865,23 +927,43 @@
     addFireExt(worldRoot, 7.2, 8.7, Math.PI);
     addFireExt(worldRoot, 34.8, 12.3, 0);
 
-    // Wall-mounted Spind banks (decorative) along flur
+    // EXIT path beacons along Hauptflur (point east toward Nebeneingang)
+    const exitBeacons = [
+      [12.5, 10.5], [22.5, 10.5], [32.5, 10.5], [42.5, 11.0], [46.5, 14.2],
+    ];
+    for (const [bx, bz] of exitBeacons) {
+      if (solidAt(bx, bz)) continue;
+      const g = new THREE.Group();
+      g.position.set(bx, 2.42, bz);
+      addBox(g, mats.exitFrame, 0.55, 0.28, 0.06, 0, 0, 0);
+      const glow = addBox(g, mats.exitGlow, 0.4, 0.14, 0.05, 0, 0, 0.05);
+      // Chevron pointing +X (east toward EXIT)
+      addBox(g, mats.exitGlow, 0.14, 0.05, 0.05, 0.2, 0, 0.06);
+      addBox(g, mats.exitGlow, 0.14, 0.05, 0.05, 0.2, 0.07, 0.06);
+      const beaconLight = new THREE.PointLight(0xc4a35a, 10, 5.5, 2);
+      beaconLight.position.set(0, -0.15, 0);
+      g.add(beaconLight);
+      exitPulseMeshes.push(glow);
+      worldRoot.add(g);
+    }
+
+    // Wall-mounted Spind banks (decorative) — flush to flur walls, doors face corridor
+    // North wall: rot 0 → doors +Z (south into flur). South wall: rot PI → doors -Z.
     const decoLockers = [
-      [10.5, 8.85, Math.PI], [19.5, 8.85, Math.PI], [30.5, 8.85, Math.PI], [38.5, 8.85, Math.PI],
-      [10.5, 12.85, 0], [19.5, 12.85, 0], [30.5, 12.85, 0], [38.5, 12.85, 0],
+      [10.5, 8.72, 0], [19.5, 8.72, 0], [30.5, 8.72, 0], [38.5, 8.72, 0],
+      [10.5, 12.98, Math.PI], [19.5, 12.98, Math.PI], [30.5, 12.98, Math.PI], [38.5, 12.98, Math.PI],
     ];
     for (const [lx, lz, rot] of decoLockers) {
-      if (solidAt(lx, lz + (rot === 0 ? -0.4 : 0.4))) continue;
       const g = new THREE.Group();
       g.position.set(lx, 0, lz);
       g.rotation.y = rot;
-      addBox(g, mats.locker, 0.95, 2.15, 0.22, 0, 1.08, 0);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.12);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.12);
-      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.12);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.16);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.16);
-      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.16);
+      addBox(g, mats.locker, 0.95, 2.15, 0.18, 0, 1.08, -0.02);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, -0.3, 1.08, 0.1);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0, 1.08, 0.1);
+      addBox(g, mats.lockerDoor, 0.28, 1.95, 0.04, 0.3, 1.08, 0.1);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, -0.2, 1.05, 0.14);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.1, 1.05, 0.14);
+      addBox(g, mats.lockerHandle, 0.03, 0.08, 0.04, 0.4, 1.05, 0.14);
       worldRoot.add(g);
     }
 
@@ -1162,10 +1244,19 @@
       p.x = L.x + 0.5;
       p.y = L.y + 0.5;
       p.hideStill = 0;
+      state.safeStreak = 0;
       lockerSlats.hidden = false;
-      hintEl.textContent = "Versteckt. Still bleiben. E zum Verlassen.";
-      beep(110, 0.12, 0.035);
-      nearbyLockerRattle = 0.6;
+      // First Spind gives a clear EXIT hint (loot / objective clarity)
+      if (state.spindLoot === 0) {
+        state.spindLoot = 1;
+        hintEl.textContent = "Versteckt. Zettel: Ausgang = Ost-Nebeneingang.";
+        beep(160, 0.1, 0.04);
+        setTimeout(() => beep(240, 0.08, 0.03), 90);
+      } else {
+        hintEl.textContent = "Versteckt. Still bleiben. E zum Raus.";
+        beep(110, 0.12, 0.035);
+      }
+      nearbyLockerRattle = 0.55;
     }
   }
 
@@ -1248,6 +1339,9 @@
     state.tension = 0;
     state.caughtGrace = 0.55;
     state.prompt = "";
+    state.spindLoot = 0;
+    state.safeStreak = 0;
+    state.exitHintT = 2.5;
     teacherBarkT = 0.55;
     teacherBubbleVisibleUntil = 0;
     if (teacherBubble) {
@@ -1256,8 +1350,9 @@
     }
     look.yaw = -Math.PI / 2;
     look.pitch = -0.1;
-    hintEl.textContent = "Finde den Ausgang. Spinde: E / Interagieren";
+    hintEl.textContent = "Ziel: Ausgang Osten. Spinde: E · Lehrer meiden";
     tensionEl.textContent = "";
+    root.style.setProperty("--chase-vignette", "0");
     lockerSlats.hidden = true;
     winScreen.hidden = true;
     loseScreen.hidden = true;
@@ -1286,7 +1381,7 @@
     if (sees) {
       t.mode = "chase";
       t.lastSeen = { x: p.x, y: p.y };
-      t.searchT = 2.8;
+      t.searchT = 3.6;
     } else if (t.mode === "chase") {
       t.mode = "search";
     }
@@ -1296,7 +1391,8 @@
 
     if (t.mode === "chase" && t.lastSeen) {
       target = t.lastSeen;
-      spd = t.chaseSpeed;
+      const close = Math.hypot(p.x - t.x, p.y - t.y);
+      spd = t.chaseSpeed + (close < 5 ? 0.35 : 0);
     } else if (t.mode === "search" && t.lastSeen) {
       target = t.lastSeen;
       t.searchT -= dt;
@@ -1331,11 +1427,22 @@
       return;
     }
 
-    if (p.hidden && dist < 1.4) {
+    if (p.hidden && dist < 1.55) {
       nearbyLockerRattle = Math.max(nearbyLockerRattle, 0.9);
-      if (p.hideStill < 0.55 && dist < 0.85 && state.caughtGrace <= 0) {
+      // Brief settle window — Spinde are useful if you duck in early
+      if (p.hideStill < 0.42 && dist < 0.78 && state.caughtGrace <= 0) {
         catchPlayer();
       }
+    } else if (p.hidden && dist > 3.2) {
+      state.safeStreak += dt;
+      if (state.safeStreak > 1.1 && p.hideStill > 1.4) {
+        state.safeStreak = 0;
+        p.stamina = Math.min(1, p.stamina + 0.18);
+        syncStaminaUI();
+        hintEl.textContent = "Vorbei. Ausdauer + · E zum Raus";
+      }
+    } else if (!p.hidden) {
+      state.safeStreak = 0;
     }
   }
 
@@ -1415,17 +1522,33 @@
       tryMove(p, dx, dy, dt, spd);
     }
 
+    const exitDist = Math.hypot(p.x - (EXIT.x + 0.5), p.y - (EXIT.y + 0.5));
+    state.exitHintT += dt;
+
     if (nearExit(p.x, p.y)) {
-      state.prompt = "Ausgang — E / Interagieren";
+      state.prompt = "AUSGANG — E / Interagieren";
       hintEl.textContent = state.prompt;
     } else {
       const L = nearestLocker(p.x, p.y);
-      if (L) {
-        state.prompt = "Spind — E / Interagieren";
+      const t = state.teacher;
+      const teacherNear = Math.hypot(p.x - t.x, p.y - t.y) < 4.5;
+      if (L && teacherNear && (t.mode === "chase" || t.mode === "search")) {
+        state.prompt = "Spind! Rein — E";
         hintEl.textContent = state.prompt;
-      } else if (state.prompt) {
+      } else if (L) {
+        state.prompt = "Spind — E (verstecken)";
+        hintEl.textContent = state.prompt;
+      } else {
         state.prompt = "";
-        hintEl.textContent = "Finde den Ausgang. Spinde: E / Interagieren";
+        // Periodic compass toward EXIT so the goal stays clear
+        if (state.exitHintT > 4.5 || exitDist < 12) {
+          const east = p.x < EXIT.x - 1;
+          const dir = east ? "→ Osten" : (p.y < EXIT.y - 1 ? "→ Südosten" : "→ Ausgang");
+          hintEl.textContent = exitDist < 8
+            ? `Ausgang nah ${dir}`
+            : `Ziel: Ausgang Ost-Nebeneingang ${dir}`;
+          if (state.exitHintT > 4.5) state.exitHintT = 0;
+        }
       }
     }
   }
@@ -1454,13 +1577,21 @@
       barkRaus();
     }
 
-    if (state.tension > 0.72) {
-      tensionEl.textContent = t.mode === "chase" ? "Er sieht dich" : "Ganz nah…";
+    if (t.mode === "chase") {
+      tensionEl.textContent = "ER SIEHT DICH — Spind / Sprint";
+    } else if (state.tension > 0.72) {
+      tensionEl.textContent = "Ganz nah… still!";
     } else if (state.tension > 0.4) {
       tensionEl.textContent = "Schritte… raus raus…";
+    } else if (state.spindLoot > 0) {
+      tensionEl.textContent = "Hinweis: Ausgang Osten";
     } else {
       tensionEl.textContent = "";
     }
+
+    // Chase vignette pulse via CSS var
+    const chasePulse = t.mode === "chase" ? 0.55 + Math.sin(breathT * 6) * 0.2 : state.tension * 0.25;
+    root.style.setProperty("--chase-vignette", String(chasePulse));
   }
 
   function updateAtmosphere(dt) {
@@ -1496,10 +1627,14 @@
       flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 3.8;
     }
     if (exitLight) {
-      exitLight.intensity = 22 + Math.sin(breathT * 2.2) * 8;
+      exitLight.intensity = 28 + Math.sin(breathT * 2.2) * 12;
     }
     if (ambientLight) {
       ambientLight.intensity = 0.55 + (1 - state.tension) * 0.22;
+    }
+    const exitPulse = 0.75 + Math.sin(breathT * 2.8) * 0.35;
+    for (const m of exitPulseMeshes) {
+      m.scale.set(1, exitPulse, 1);
     }
   }
 
@@ -1567,6 +1702,13 @@
         }
       }
       if (door) door.position.x = -0.28 + rattle;
+      // Nudge Spind when Lehrer is close — readable “use me” under pressure
+      const urg = Math.max(0, 1 - Math.hypot(t.x - (tx + 0.5), t.y - (ty + 0.5)) / 5.5);
+      if (urg > 0.4) {
+        mesh.position.y = Math.sin(performance.now() / 90) * 0.012 * urg;
+      } else {
+        mesh.position.y = 0;
+      }
     }
 
     void dt;
@@ -1818,6 +1960,25 @@
       p.stamina = 0.72;
       p.sprinting = false;
       p.staminaLocked = false;
+      syncStaminaUI();
+      return { px: p.x, py: p.y, yaw: look.yaw };
+    },
+    /** Demo: face a south-wall Spind so doors clearly face the corridor. */
+    poseSpinde() {
+      if (!running) resetGame();
+      const p = state.player;
+      const t = state.teacher;
+      p.x = 12.5;
+      p.y = 11.15;
+      p.hidden = false;
+      p.locker = null;
+      look.yaw = Math.PI; // face +Z (south) toward Spinde doors
+      look.pitch = -0.08;
+      t.x = 28.0;
+      t.y = 10.5;
+      t.mode = "patrol";
+      t.patrolIdx = 2;
+      p.stamina = 0.7;
       syncStaminaUI();
       return { px: p.x, py: p.y, yaw: look.yaw };
     },
