@@ -1,6 +1,6 @@
 # Nachtschule
 
-Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschule** bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, „raus raus raus ich muss nach abudabi“) und **finde den Ausgang** selbst (kein Kompass — nur sanfte Nähe-Hinweise).
+Browser-Horror in der Egoperspektive: jede Runde eine **neue zufällige Flurschule** bei Nacht. Versteck dich in den Spinden vor dem Lehrer (2D-Sticker-Billboard, Nähe-Stimmen aus `audio/` — lauter wenn er nah ist, Clips laufen zu Ende) und **finde den Ausgang** selbst (kein Kompass — nur sanfte Nähe-Hinweise).
 
 ## Atmosphäre
 
