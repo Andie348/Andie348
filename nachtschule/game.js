@@ -908,10 +908,10 @@
   const root = document.documentElement;
   let sprintHeld = false;
 
-  // Standard bubble / TTS spruch (kept alongside recorded MP3s)
-  const TEACHER_LINE = "raus raus raus ich muss nach abudabi";
+  // Classic standard spruch (recorded MP3; bubble caption stays in index.html)
+  const LEHRER_STANDARD_URL = "audio/lehrer-standard.mp3";
 
-  // Recorded Lehrer lines — play one at a time, volume by player distance
+  // Recorded Lehrer Raus lines — play one at a time, volume by player distance
   const LEHRER_VOICE_URLS = [
     "audio/emanuel-raus.mp3",
     "audio/raus_mit_die_viecher.mp3",
@@ -922,7 +922,7 @@
   const LEHRER_VOICE_NEAR = 2.5;   // full volume at/under this distance
   const LEHRER_VOICE_FAR = 28;     // near-mute beyond this (was 15)
   const LEHRER_VOICE_MAX_GAIN = 0.92;
-  const LEHRER_SPRUCH_CHANCE = 0.45; // share of barks that use the classic TTS line
+  const LEHRER_SPRUCH_CHANCE = 0.45; // share of barks that use the classic standard MP3
 
   // Death scream — own bus, high gain; never routed through Lehrer clip gain
   const DEATH_SCREAM_URL = "audio/death-scream.mp3";
@@ -961,10 +961,11 @@
   let teacherBarkT = 0;
   let lehrerVoiceBuffers = null;
   let lehrerVoiceLoadPromise = null;
+  let lehrerStandardBuffer = null;
+  let lehrerStandardLoadPromise = null;
   let lehrerClipGain = null;
   let lehrerClipSource = null;
   let lehrerClipPlaying = false;
-  let lehrerSpeechPlaying = false;
   let lehrerLastClipIdx = -1;
   let deathScreamBuffer = null;
   let deathScreamLoadPromise = null;
@@ -3016,6 +3017,7 @@
     ensureFootstepGain();
     ensureBgmGain();
     preloadLehrerVoices();
+    preloadLehrerStandard();
     preloadDeathScream();
     preloadFootsteps();
     preloadBgm().then((buf) => {
@@ -3120,14 +3122,7 @@
   }
 
   function lehrerLineBusy() {
-    return lehrerClipPlaying || lehrerSpeechPlaying;
-  }
-
-  function cancelLehrerSpeech() {
-    lehrerSpeechPlaying = false;
-    try {
-      window.speechSynthesis?.cancel();
-    } catch (_) { /* ignore */ }
+    return lehrerClipPlaying;
   }
 
   function ensureLehrerClipGain() {
@@ -3164,6 +3159,28 @@
     return lehrerVoiceLoadPromise;
   }
 
+  function preloadLehrerStandard() {
+    if (!audioCtx) return Promise.resolve(null);
+    if (lehrerStandardBuffer) return Promise.resolve(lehrerStandardBuffer);
+    if (lehrerStandardLoadPromise) return lehrerStandardLoadPromise;
+    lehrerStandardLoadPromise = fetch(LEHRER_STANDARD_URL)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Lehrer standard HTTP ${res.status}`);
+        const ab = await res.arrayBuffer();
+        return audioCtx.decodeAudioData(ab.slice(0));
+      })
+      .then((buf) => {
+        lehrerStandardBuffer = buf;
+        return buf;
+      })
+      .catch((err) => {
+        console.warn("Lehrer standard clip failed to load", err);
+        lehrerStandardLoadPromise = null;
+        return null;
+      });
+    return lehrerStandardLoadPromise;
+  }
+
   function setLehrerClipVolumeFromDist(dist) {
     if (!lehrerClipGain || !audioCtx) return;
     const prox = lehrerProximityFactor(dist);
@@ -3188,7 +3205,37 @@
       lehrerClipGain.gain.cancelScheduledValues(audioCtx.currentTime);
       lehrerClipGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.04);
     }
-    cancelLehrerSpeech();
+  }
+
+  /** Start a decoded Lehrer buffer on the shared proximity gain bus; lets the clip finish. */
+  function startLehrerClipFromBuffer(buf) {
+    if (!buf || !audioCtx || !ensureLehrerClipGain() || !running || muted || lehrerLineBusy()) {
+      if (running && !lehrerLineBusy()) teacherBarkT = nextLehrerBarkGap();
+      return false;
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(lehrerClipGain);
+    lehrerClipSource = src;
+    lehrerClipPlaying = true;
+    setLehrerClipVolumeFromDist(teacherDistToPlayer());
+    showTeacherBubble(Math.max(1600, buf.duration * 1000 + 250));
+    src.onended = () => {
+      if (lehrerClipSource === src) {
+        lehrerClipSource = null;
+        lehrerClipPlaying = false;
+        if (running) teacherBarkT = nextLehrerBarkGap();
+      }
+    };
+    try {
+      src.start(0);
+      return true;
+    } catch (_) {
+      lehrerClipSource = null;
+      lehrerClipPlaying = false;
+      if (running) teacherBarkT = nextLehrerBarkGap();
+      return false;
+    }
   }
 
   function ensureDeathScreamGain() {
@@ -3237,7 +3284,7 @@
     }
   }
 
-  /** Loud player scream on Lehrer catch — separate bus from Lehrer MP3/TTS. */
+  /** Loud player scream on Lehrer catch — separate bus from Lehrer MP3 clips. */
   function playDeathScream() {
     if (muted) return;
     ensureAudio();
@@ -3295,62 +3342,17 @@
     teacherBubbleVisibleUntil = performance.now() + (ms || 3200);
   }
 
-  /** Classic TTS spruch + short harsh blurt (pre-#44 path), proximity volume at start. */
-  function playStandardLehrerSpruch(dist) {
-    const prox = lehrerProximityFactor(dist);
-    showTeacherBubble(3800);
-    lehrerSpeechPlaying = true;
-
-    // Harsh layered blurt under the spoken line
-    if (audioCtx) {
-      const t0 = audioCtx.currentTime;
-      const o = audioCtx.createOscillator();
-      const nGain = audioCtx.createGain();
-      const filt = audioCtx.createBiquadFilter();
-      o.type = "square";
-      o.frequency.setValueAtTime(175, t0);
-      o.frequency.exponentialRampToValueAtTime(72, t0 + 0.55);
-      filt.type = "bandpass";
-      filt.frequency.value = 640;
-      filt.Q.value = 2.8;
-      const blurtVol = Math.max(0.0001, prox * 0.065);
-      nGain.gain.setValueAtTime(0.0001, t0);
-      nGain.gain.exponentialRampToValueAtTime(blurtVol, t0 + 0.04);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
-      o.connect(filt);
-      filt.connect(nGain);
-      nGain.connect(audioCtx.destination);
-      o.start(t0);
-      o.stop(t0 + 0.75);
-    }
-
-    let finished = false;
-    const finishSpeech = () => {
-      if (finished) return;
-      finished = true;
-      lehrerSpeechPlaying = false;
-      if (running) teacherBarkT = nextLehrerBarkGap();
-    };
-
-    try {
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(TEACHER_LINE);
-        u.lang = "de-DE";
-        u.rate = 0.95;
-        u.pitch = 0.35;
-        // TTS volume is set at start from distance (API has no continuous gain)
-        u.volume = Math.max(0.04, Math.min(1, prox * 0.95));
-        u.onend = finishSpeech;
-        u.onerror = finishSpeech;
-        window.speechSynthesis.speak(u);
-        // Fallback if onend never fires in some browsers
-        setTimeout(finishSpeech, 6500);
+  /** Classic standard Lehrer spruch MP3 on the shared proximity bus. */
+  function playStandardLehrerSpruch() {
+    ensureLehrerClipGain();
+    preloadLehrerStandard().then((buf) => {
+      if (!buf) {
+        // Standard missing — fall back to one of the four Raus clips
+        playLehrerMp3Clip();
         return;
       }
-    } catch (_) { /* fall through */ }
-    // No TTS available — still count as a short bark beat
-    setTimeout(finishSpeech, 900);
+      startLehrerClipFromBuffer(buf);
+    });
   }
 
   function playLehrerMp3Clip() {
@@ -3365,34 +3367,13 @@
         idx = (idx + 1) % bufs.length;
       }
       lehrerLastClipIdx = idx;
-      const buf = bufs[idx];
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      src.connect(lehrerClipGain);
-      lehrerClipSource = src;
-      lehrerClipPlaying = true;
-      setLehrerClipVolumeFromDist(teacherDistToPlayer());
-      showTeacherBubble(Math.max(1600, buf.duration * 1000 + 250));
-      src.onended = () => {
-        if (lehrerClipSource === src) {
-          lehrerClipSource = null;
-          lehrerClipPlaying = false;
-          if (running) teacherBarkT = nextLehrerBarkGap();
-        }
-      };
-      try {
-        src.start(0);
-      } catch (_) {
-        lehrerClipSource = null;
-        lehrerClipPlaying = false;
-        if (running) teacherBarkT = nextLehrerBarkGap();
-      }
+      startLehrerClipFromBuffer(bufs[idx]);
     });
   }
 
   function barkRaus() {
     if (!running) return;
-    // Never interrupt MP3 or TTS mid-playback
+    // Never interrupt a Lehrer MP3 mid-playback — let clips finish
     if (lehrerLineBusy()) return;
 
     // Bubble always (dims when muted); hold bark timer until line ends / mute gap
@@ -3405,10 +3386,9 @@
     }
 
     ensureAudio();
-    const dist = teacherDistToPlayer();
-    // Mix classic spruch with recorded Raus clips so both stay present
+    // Mix classic standard spruch with the four recorded Raus clips
     if (Math.random() < LEHRER_SPRUCH_CHANCE || !audioCtx) {
-      playStandardLehrerSpruch(dist);
+      playStandardLehrerSpruch();
       return;
     }
     playLehrerMp3Clip();
@@ -4594,8 +4574,6 @@
       // Silence MP3s via gain — do not stop mid-clip so unmute can resume level
       setLehrerClipVolumeFromDist(teacherDistToPlayer());
       setBgmMuted(true);
-      // TTS has no live gain — cancel so mute is immediate
-      cancelLehrerSpeech();
       stopDeathScream();
       if (running && !lehrerClipPlaying) teacherBarkT = nextLehrerBarkGap();
     } else {
@@ -5018,6 +4996,7 @@
         hasFootsteps: !!(footstepBuffers && footstepBuffers.length),
         hasDeath: !!deathScreamBuffer || !!deathScreamLoadPromise,
         hasLehrer: !!(lehrerVoiceBuffers && lehrerVoiceBuffers.length),
+        hasLehrerStandard: !!lehrerStandardBuffer || !!lehrerStandardLoadPromise,
         bgmGain: bgmGain?.gain?.value ?? null,
       };
     },
