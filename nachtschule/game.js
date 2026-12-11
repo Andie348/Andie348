@@ -1039,27 +1039,223 @@
     spindLoot: 0,
   };
 
+  // —— Quality tiers (auto) ——
+  // Weak phones/laptops: fewer PointLights, lower DPR, thinner deco.
+  // Mid/high keep the classic look; adaptive path can still drop DPR at runtime.
+  const QUALITY_TIERS = {
+    high: {
+      id: "high",
+      dprCap: 1.5,
+      toneMapping: "aces",
+      texScale: 1,
+      aniso: 4,
+      camFar: 110,
+      fogBase: 0.022,
+      moonPools: true,
+      exitExtraLights: true,
+      hallwayStep: 1,
+      classLights: true,
+      characterGlow: true,
+      teacherEyeLight: true,
+      windows: true,
+      decoSparse: 1,
+      pipes: true,
+      deskMod: 7,
+      grain: true,
+      lightUpdateEvery: 1,
+      lockerAnimEvery: 1,
+    },
+    mid: {
+      id: "mid",
+      dprCap: 1.25,
+      toneMapping: "aces",
+      texScale: 1,
+      aniso: 2,
+      camFar: 85,
+      fogBase: 0.024,
+      moonPools: false,
+      exitExtraLights: true,
+      hallwayStep: 2,
+      classLights: true,
+      characterGlow: false,
+      teacherEyeLight: true,
+      windows: true,
+      decoSparse: 2,
+      pipes: true,
+      deskMod: 11,
+      grain: true,
+      lightUpdateEvery: 2,
+      lockerAnimEvery: 2,
+    },
+    low: {
+      id: "low",
+      dprCap: 1,
+      toneMapping: "linear",
+      texScale: 0.5,
+      aniso: 1,
+      camFar: 58,
+      fogBase: 0.028,
+      moonPools: false,
+      exitExtraLights: false,
+      hallwayStep: 3,
+      classLights: false,
+      characterGlow: false,
+      teacherEyeLight: false,
+      windows: false,
+      decoSparse: 3,
+      pipes: false,
+      deskMod: 15,
+      grain: false,
+      lightUpdateEvery: 3,
+      lockerAnimEvery: 3,
+    },
+  };
+
+  function probeGpuRenderer() {
+    try {
+      const c = document.createElement("canvas");
+      const gl = c.getContext("webgl") || c.getContext("experimental-webgl");
+      if (!gl) return "";
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      if (!info) return "";
+      return String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL) || "");
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function detectQualityTier() {
+    let score = 2;
+    const mem = typeof navigator.deviceMemory === "number" ? navigator.deviceMemory : null;
+    const cores = navigator.hardwareConcurrency || 4;
+    const dpr = window.devicePixelRatio || 1;
+    let mobile = false;
+    try {
+      mobile =
+        window.matchMedia("(pointer: coarse)").matches ||
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+    } catch (_) {
+      mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+    }
+    if (mem != null && mem <= 2) score -= 2;
+    else if (mem != null && mem <= 4) score -= 1;
+    if (cores <= 2) score -= 2;
+    else if (cores <= 4) score -= 1;
+    if (mobile) score -= 1;
+    if (dpr >= 3) score -= 1;
+    const gpu = probeGpuRenderer().toLowerCase();
+    if (
+      /mali-[45]|adreno [1-5]\d\d|adreno 3|powervr|intel hd|intel\(r\) hd|intel\(r\) uhd graphics 6|swiftshader|llvmpipe|microsoft basic|softpipe|gdi generic/.test(
+        gpu
+      )
+    ) {
+      score -= 1;
+    }
+    if (/nvidia|geforce|radeon rx|apple m[1-4]|adreno 7|mali-g7|mali-g8/.test(gpu)) {
+      score += 1;
+    }
+    if (score <= 0) return "low";
+    if (score === 1) return "mid";
+    return "high";
+  }
+
+  let qualityId = detectQualityTier();
+  let quality = QUALITY_TIERS[qualityId];
+  let adaptiveFloor = qualityId; // never auto-upgrade past initial detect
+  let fpsEma = 60;
+  let fpsSampleT = 0;
+  let lowFpsStreak = 0;
+  let lightUpdateClock = 0;
+  let lockerAnimClock = 0;
+
+  function applyQualityDom() {
+    const rootEl = document.documentElement;
+    rootEl.classList.remove("ns-quality-low", "ns-quality-mid", "ns-quality-high");
+    rootEl.classList.add(`ns-quality-${quality.id}`);
+  }
+
+  function setPixelRatioForQuality() {
+    const cap = quality.dprCap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+  }
+
+  function applyToneMapping() {
+    if (quality.toneMapping === "linear") {
+      renderer.toneMapping = THREE.LinearToneMapping;
+    } else {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    }
+  }
+
+  function downgradeQuality(reason) {
+    const order = ["high", "mid", "low"];
+    const idx = order.indexOf(qualityId);
+    if (idx < 0 || idx >= order.length - 1) {
+      // Already low — squeeze DPR further
+      if (quality.dprCap > 0.75) {
+        quality = { ...quality, dprCap: 0.75 };
+        setPixelRatioForQuality();
+        resize();
+      }
+      return false;
+    }
+    qualityId = order[idx + 1];
+    quality = { ...QUALITY_TIERS[qualityId] };
+    applyToneMapping();
+    setPixelRatioForQuality();
+    applyQualityDom();
+    if (camera) {
+      camera.far = quality.camFar;
+      camera.updateProjectionMatrix();
+    }
+    // Runtime light cull for tiers that drop pools / extras
+    if (!quality.moonPools) {
+      for (const pl of moonPoolLights) {
+        pl.visible = false;
+        pl.intensity = 0;
+      }
+    }
+    if (!quality.teacherEyeLight && teacherMesh?.userData?.eyeLight) {
+      teacherMesh.userData.eyeLight.visible = false;
+      teacherMesh.userData.eyeLight.intensity = 0;
+    }
+    resize();
+    try {
+      console.info("[Nachtschule] quality →", qualityId, reason || "");
+    } catch (_) { /* ignore */ }
+    return true;
+  }
+
   // —— Three.js ——
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: false,
     powerPreference: "high-performance",
-    preserveDrawingBuffer: true,
+    // preserveDrawingBuffer costs a full resolve every frame; unused here
+    preserveDrawingBuffer: false,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  setPixelRatioForQuality();
   renderer.setClearColor(0x020304, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  applyToneMapping();
   renderer.toneMappingExposure = 1.05;
+  applyQualityDom();
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x06090c, 0.022);
+  scene.fog = new THREE.FogExp2(0x06090c, quality.fogBase);
   scene.background = new THREE.Color(0x020304);
-  const FOG_BASE = 0.022;
   const FOG_TENSION = 0.014;
 
-  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 110);
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, quality.camFar);
   camera.rotation.order = "YXZ";
+
+  function texSize(base) {
+    const s = Math.max(32, Math.round(base * quality.texScale));
+    // Keep power-of-two-ish for mips; clamp to nearest lower pot if needed
+    let p = 32;
+    while (p * 2 <= s) p *= 2;
+    return p;
+  }
 
   function makeCanvasTexture(size, draw) {
     const c = document.createElement("canvas");
@@ -1072,8 +1268,14 @@
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    tex.minFilter =
+      quality.id === "low"
+        ? THREE.LinearMipmapNearestFilter
+        : THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = Math.min(
+      quality.aniso,
+      renderer.capabilities.getMaxAnisotropy?.() || 1
+    );
     return tex;
   }
 
@@ -1082,7 +1284,7 @@
     ctx.fillRect(x, y, w, h);
   }
 
-  const texWall = makeCanvasTexture(256, (ctx, s) => {
+  const texWall = makeCanvasTexture(texSize(256), (ctx, s) => {
     ctx.fillStyle = "#4a5248";
     ctx.fillRect(0, 0, s, s);
     // Peeling institutional paint + plaster undercoat
@@ -1131,7 +1333,7 @@
     }
   });
 
-  const texWallClass = makeCanvasTexture(128, (ctx, s) => {
+  const texWallClass = makeCanvasTexture(texSize(128), (ctx, s) => {
     ctx.fillStyle = "#3e463c";
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 60; i++) {
@@ -1146,7 +1348,7 @@
     ctx.fillRect(0, s * 0.7, s, s * 0.3);
   });
 
-  const texWallWC = makeCanvasTexture(128, (ctx, s) => {
+  const texWallWC = makeCanvasTexture(texSize(128), (ctx, s) => {
     ctx.fillStyle = "#2a3432";
     ctx.fillRect(0, 0, s, s);
     const tile = s / 6;
@@ -1179,7 +1381,7 @@
     ctx.fillRect(s * 0.6, 0, s * 0.4, s * 0.2);
   });
 
-  const texFloor = makeCanvasTexture(128, (ctx, s) => {
+  const texFloor = makeCanvasTexture(texSize(128), (ctx, s) => {
     ctx.fillStyle = "#121816";
     ctx.fillRect(0, 0, s, s);
     const tile = s / 4;
@@ -1215,7 +1417,7 @@
     }
   });
 
-  const texFloorClass = makeCanvasTexture(128, (ctx, s) => {
+  const texFloorClass = makeCanvasTexture(texSize(128), (ctx, s) => {
     ctx.fillStyle = "#1c2218";
     ctx.fillRect(0, 0, s, s);
     for (let y = 0; y < s; y += 8) {
@@ -1231,7 +1433,7 @@
     }
   });
 
-  const texFloorWC = makeCanvasTexture(64, (ctx, s) => {
+  const texFloorWC = makeCanvasTexture(texSize(64), (ctx, s) => {
     ctx.fillStyle = "#161e1c";
     ctx.fillRect(0, 0, s, s);
     const tile = s / 4;
@@ -1248,7 +1450,7 @@
     ctx.strokeRect(2, 2, s - 4, s - 4);
   });
 
-  const texFloorGym = makeCanvasTexture(128, (ctx, s) => {
+  const texFloorGym = makeCanvasTexture(texSize(128), (ctx, s) => {
     ctx.fillStyle = "#221c12";
     ctx.fillRect(0, 0, s, s);
     for (let x = 0; x < s; x += 10) {
@@ -1268,7 +1470,7 @@
     ctx.stroke();
   });
 
-  const texCeil = makeCanvasTexture(128, (ctx, s) => {
+  const texCeil = makeCanvasTexture(texSize(128), (ctx, s) => {
     ctx.fillStyle = "#0e1210";
     ctx.fillRect(0, 0, s, s);
     // Acoustic tile grid
@@ -1306,7 +1508,7 @@
     }
   });
 
-  const texLocker = makeCanvasTexture(64, (ctx, s) => {
+  const texLocker = makeCanvasTexture(texSize(64), (ctx, s) => {
     const grd = ctx.createLinearGradient(0, 0, s, 0);
     grd.addColorStop(0, "#1e2a34");
     grd.addColorStop(0.4, "#3a4c58");
@@ -1333,7 +1535,7 @@
     ctx.stroke();
   });
 
-  const texBoard = makeCanvasTexture(64, (ctx, s) => {
+  const texBoard = makeCanvasTexture(texSize(64), (ctx, s) => {
     ctx.fillStyle = "#1a2818";
     ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = "rgba(200,200,190,0.08)";
@@ -1780,10 +1982,13 @@
       box(accentMat, 0.1, 0.28, 0.08, 0.12, 1.36, -0.12);
     }
 
-    // Soft fill so fog does not erase silhouettes
-    const glow = new THREE.PointLight(w.topColor, 2.8, 3.8, 2);
-    glow.position.set(0, 1.35, -0.1);
-    g.add(glow);
+    // Soft fill so fog does not erase silhouettes (skipped on low/mid — PointLights dominate GPU)
+    let glow = null;
+    if (quality.characterGlow) {
+      glow = new THREE.PointLight(w.topColor, 2.8, 3.8, 2);
+      glow.position.set(0, 1.35, -0.1);
+      g.add(glow);
+    }
 
     g.userData = {
       name: name || "Schüler",
@@ -1828,9 +2033,11 @@
         g.userData.glow.distance = 5.5;
       }
       // Extra fill so demo outfits read in hallway fog
-      const fill = new THREE.PointLight(0xffe8c8, 5, 4.5, 2);
-      fill.position.set(0, 1.5, -0.45);
-      g.add(fill);
+      if (quality.characterGlow) {
+        const fill = new THREE.PointLight(0xffe8c8, 5, 4.5, 2);
+        fill.position.set(0, 1.5, -0.45);
+        g.add(fill);
+      }
       remoteMeshes.set(1000 + seat, g);
       remoteRoot.add(g);
     }
@@ -1976,7 +2183,10 @@
     ctx.fillText("EXIT", 256, 86);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    tex.anisotropy = Math.min(
+      quality.aniso,
+      renderer.capabilities.getMaxAnisotropy?.() || 1
+    );
     tex.needsUpdate = true;
     return tex;
   }
@@ -2024,20 +2234,24 @@
     const sign = new THREE.Mesh(boxGeo(0.96, 0.38, 0.05), signMat);
     sign.position.set(0, 2.72, 0.14);
     g.add(sign);
-    // Small white accent lights so EXIT reads even in fog
-    const signLit = new THREE.PointLight(0xffffff, 14, 4, 2);
-    signLit.position.set(0, 2.72, 0.35);
-    g.add(signLit);
+    // Keep one strong EXIT light always; extra spill/core only on mid/high
+    if (quality.exitExtraLights) {
+      const signLit = new THREE.PointLight(0xffffff, 14, 4, 2);
+      signLit.position.set(0, 2.72, 0.35);
+      g.add(signLit);
+    }
 
-    exitLight = new THREE.PointLight(0xffffff, 90, 14, 1.6);
+    exitLight = new THREE.PointLight(0xffffff, quality.exitExtraLights ? 90 : 110, 14, 1.6);
     exitLight.position.set(0, 1.35, -0.35);
     g.add(exitLight);
-    const spill = new THREE.PointLight(0xffffff, 42, 9, 1.8);
-    spill.position.set(0, 1.15, 0.45);
-    g.add(spill);
-    const core = new THREE.PointLight(0xffffff, 55, 5.5, 1.4);
-    core.position.set(0, 1.2, -0.7);
-    g.add(core);
+    if (quality.exitExtraLights) {
+      const spill = new THREE.PointLight(0xffffff, 42, 9, 1.8);
+      spill.position.set(0, 1.15, 0.45);
+      g.add(spill);
+      const core = new THREE.PointLight(0xffffff, 55, 5.5, 1.4);
+      core.position.set(0, 1.2, -0.7);
+      g.add(core);
+    }
 
     parent.add(g);
     return g;
@@ -2057,7 +2271,10 @@
     const loader = new THREE.TextureLoader();
     const tex = loader.load("lehrer-sticker.webp");
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 1);
+    tex.anisotropy = Math.min(
+      quality.aniso,
+      renderer.capabilities.getMaxAnisotropy?.() || 1
+    );
     // Binary cutout alpha (exterior only). alphaTest discards fringe; do not
     // key on luminance — dark clothing in the sticker must stay opaque.
     teacherMat = new THREE.MeshBasicMaterial({
@@ -2072,9 +2289,12 @@
     plane.position.set(0, 1.22, 0);
     g.add(plane);
 
-    const eyeLight = new THREE.PointLight(0xff2208, 12, 6.5, 2);
-    eyeLight.position.set(0, 1.45, 0.35);
-    g.add(eyeLight);
+    let eyeLight = null;
+    if (quality.teacherEyeLight) {
+      eyeLight = new THREE.PointLight(0xff2208, 12, 6.5, 2);
+      eyeLight.position.set(0, 1.45, 0.35);
+      g.add(eyeLight);
+    }
 
     const bubbleAnchor = new THREE.Object3D();
     bubbleAnchor.position.set(0, 2.45, 0);
@@ -2589,55 +2809,63 @@
         const cz = y + 0.5;
 
         if (tile === 0) {
-          const nearWalk =
-            walkable(x + 1, y) || walkable(x - 1, y) || walkable(x, y + 1) || walkable(x, y - 1);
-          const onRim = x === 0 || y === 0 || x === W - 1 || y === H - 1;
-          if (nearWalk && ((x + y) % 3 === 0)) {
-            let wx = cx;
-            let wz = cz;
-            let inwardX = 0;
-            let inwardZ = 0;
-            if (x === 0 || (!onRim && walkable(x + 1, y) && !walkable(x - 1, y))) {
-              wx = cx + 0.48;
-              inwardX = 1;
-            } else if (x === W - 1 || (!onRim && walkable(x - 1, y) && !walkable(x + 1, y))) {
-              wx = cx - 0.48;
-              inwardX = -1;
-            }
-            if (y === 0 || (!onRim && walkable(x, y + 1) && !walkable(x, y - 1))) {
-              wz = cz + 0.48;
-              inwardZ = 1;
-            } else if (y === H - 1 || (!onRim && walkable(x, y - 1) && !walkable(x, y + 1))) {
-              wz = cz - 0.48;
-              inwardZ = -1;
-            }
-            const tall = (x + y) % 6 === 0;
-            const wh = tall ? 1.05 : 0.72;
-            const wy = tall ? 1.85 : 1.95;
-            if (Math.abs(inwardX) && !Math.abs(inwardZ)) {
-              addBox(worldRoot, mats.windowNight, 0.05, wh, 0.62, wx, wy, cz);
-              addBox(worldRoot, mats.moonGlow, 0.02, wh * 0.72, 0.42, wx + inwardX * 0.03, wy, cz);
-              addBox(worldRoot, mats.propMetal, 0.06, wh + 0.12, 0.7, wx - inwardX * 0.02, wy, cz);
-              // Cross muntin
-              addBox(worldRoot, mats.propDark, 0.03, wh, 0.03, wx + inwardX * 0.01, wy, cz);
-              addBox(worldRoot, mats.propDark, 0.03, 0.03, 0.62, wx + inwardX * 0.01, wy, cz);
-              if ((x + y) % 5 === 0) {
-                const pool = new THREE.PointLight(0x6a88aa, 4.5, 5.5, 2);
-                pool.position.set(wx + inwardX * 0.8, 1.4, cz);
-                worldRoot.add(pool);
-                moonPoolLights.push(pool);
+          if (quality.windows) {
+            const nearWalk =
+              walkable(x + 1, y) || walkable(x - 1, y) || walkable(x, y + 1) || walkable(x, y - 1);
+            const onRim = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+            // Sparse windows on mid; denser on high
+            const winEvery = quality.decoSparse > 1 ? 5 : 3;
+            if (nearWalk && ((x + y) % winEvery === 0)) {
+              let wx = cx;
+              let wz = cz;
+              let inwardX = 0;
+              let inwardZ = 0;
+              if (x === 0 || (!onRim && walkable(x + 1, y) && !walkable(x - 1, y))) {
+                wx = cx + 0.48;
+                inwardX = 1;
+              } else if (x === W - 1 || (!onRim && walkable(x - 1, y) && !walkable(x + 1, y))) {
+                wx = cx - 0.48;
+                inwardX = -1;
               }
-            } else if (Math.abs(inwardZ)) {
-              addBox(worldRoot, mats.windowNight, 0.62, wh, 0.05, cx, wy, wz);
-              addBox(worldRoot, mats.moonGlow, 0.42, wh * 0.72, 0.02, cx, wy, wz + inwardZ * 0.03);
-              addBox(worldRoot, mats.propMetal, 0.7, wh + 0.12, 0.06, cx, wy, wz - inwardZ * 0.02);
-              addBox(worldRoot, mats.propDark, 0.03, wh, 0.03, cx, wy, wz + inwardZ * 0.01);
-              addBox(worldRoot, mats.propDark, 0.62, 0.03, 0.03, cx, wy, wz + inwardZ * 0.01);
-              if ((x + y) % 5 === 0) {
-                const pool = new THREE.PointLight(0x6a88aa, 4.5, 5.5, 2);
-                pool.position.set(cx, 1.4, wz + inwardZ * 0.8);
-                worldRoot.add(pool);
-                moonPoolLights.push(pool);
+              if (y === 0 || (!onRim && walkable(x, y + 1) && !walkable(x, y - 1))) {
+                wz = cz + 0.48;
+                inwardZ = 1;
+              } else if (y === H - 1 || (!onRim && walkable(x, y - 1) && !walkable(x, y + 1))) {
+                wz = cz - 0.48;
+                inwardZ = -1;
+              }
+              const tall = (x + y) % 6 === 0;
+              const wh = tall ? 1.05 : 0.72;
+              const wy = tall ? 1.85 : 1.95;
+              if (Math.abs(inwardX) && !Math.abs(inwardZ)) {
+                addBox(worldRoot, mats.windowNight, 0.05, wh, 0.62, wx, wy, cz);
+                addBox(worldRoot, mats.moonGlow, 0.02, wh * 0.72, 0.42, wx + inwardX * 0.03, wy, cz);
+                addBox(worldRoot, mats.propMetal, 0.06, wh + 0.12, 0.7, wx - inwardX * 0.02, wy, cz);
+                // Cross muntin — skip on mid to cut draw calls
+                if (quality.decoSparse <= 1) {
+                  addBox(worldRoot, mats.propDark, 0.03, wh, 0.03, wx + inwardX * 0.01, wy, cz);
+                  addBox(worldRoot, mats.propDark, 0.03, 0.03, 0.62, wx + inwardX * 0.01, wy, cz);
+                }
+                if (quality.moonPools && (x + y) % 5 === 0) {
+                  const pool = new THREE.PointLight(0x6a88aa, 4.5, 5.5, 2);
+                  pool.position.set(wx + inwardX * 0.8, 1.4, cz);
+                  worldRoot.add(pool);
+                  moonPoolLights.push(pool);
+                }
+              } else if (Math.abs(inwardZ)) {
+                addBox(worldRoot, mats.windowNight, 0.62, wh, 0.05, cx, wy, wz);
+                addBox(worldRoot, mats.moonGlow, 0.42, wh * 0.72, 0.02, cx, wy, wz + inwardZ * 0.03);
+                addBox(worldRoot, mats.propMetal, 0.7, wh + 0.12, 0.06, cx, wy, wz - inwardZ * 0.02);
+                if (quality.decoSparse <= 1) {
+                  addBox(worldRoot, mats.propDark, 0.03, wh, 0.03, cx, wy, wz + inwardZ * 0.01);
+                  addBox(worldRoot, mats.propDark, 0.62, 0.03, 0.03, cx, wy, wz + inwardZ * 0.01);
+                }
+                if (quality.moonPools && (x + y) % 5 === 0) {
+                  const pool = new THREE.PointLight(0x6a88aa, 4.5, 5.5, 2);
+                  pool.position.set(cx, 1.4, wz + inwardZ * 0.8);
+                  worldRoot.add(pool);
+                  moonPoolLights.push(pool);
+                }
               }
             }
           }
@@ -2645,14 +2873,16 @@
         }
 
         if (tile === 4 || tile === 5 || tile === 6) {
-          if ((x + y * 2) % 4 === 0) addRoomCladding(worldRoot, cx, cz, tile);
+          if (quality.decoSparse <= 2 && (x + y * 2) % (4 * quality.decoSparse) === 0) {
+            addRoomCladding(worldRoot, cx, cz, tile);
+          }
         }
 
         if (tile === 2) {
           const L = buildLocker(x, y);
           worldRoot.add(L);
           lockerMeshes.set(`${x},${y}`, L);
-          if ((x + y) % 5 === 0) addShoePile(worldRoot, cx + 0.35, cz + 0.2);
+          if (quality.decoSparse <= 2 && (x + y) % 5 === 0) addShoePile(worldRoot, cx + 0.35, cz + 0.2);
         }
 
         if (tile === 3) {
@@ -2667,7 +2897,7 @@
             MAP[y]?.[x + 1] !== 0 &&
             MAP[y - 1]?.[x] !== 0 &&
             MAP[y + 1]?.[x] !== 0;
-          if (openFloor && (x + y * 3) % 7 === 0) {
+          if (openFloor && (x + y * 3) % quality.deskMod === 0) {
             // Face toward nearest E–W hall centerline
             let nearest = level.halls?.[0] || { mid: level.midY };
             let best = Math.abs(y - nearest.mid);
@@ -2680,21 +2910,21 @@
             }
             addDesk(worldRoot, cx, cz, y < nearest.mid ? Math.PI : 0);
           }
-          if ((x * 5 + y) % 11 === 0) {
+          if ((x * 5 + y) % (11 * quality.decoSparse) === 0) {
             const m =
               wallMountSide(x, y, "N", 0.48) ||
               wallMountSide(x, y, "S", 0.48) ||
               wallMount(x, y, 0.48);
             if (m) addBlackboard(worldRoot, m.x, 1.65, m.z, m.rotY);
           }
-          if ((x + y) % 9 === 0) {
+          if ((x + y) % (9 * quality.decoSparse) === 0) {
             const m =
               wallMountSide(x, y, "W", 0.46) ||
               wallMountSide(x, y, "E", 0.46) ||
               wallMount(x, y, 0.46);
             if (m) addRadiator(worldRoot, m.x, m.z, m.rotY);
           }
-          if ((x + y * 2) % 13 === 0) {
+          if (quality.decoSparse <= 2 && (x + y * 2) % 13 === 0) {
             const m = wallMount(x, y, 0.48);
             if (m) addClock(worldRoot, m.x, 2.45, m.z, m.rotY);
           }
@@ -2702,16 +2932,16 @@
 
         // WC — stalls/sinks against walls; cones & stains on floor/ceiling
         if (tile === 5) {
-          if ((x + y) % 3 === 0) {
+          if ((x + y) % (3 * quality.decoSparse) === 0) {
             const m = wallMount(x, y, 0.4);
             if (m) addToilet(worldRoot, m.x, m.z, m.rotY);
           }
-          if ((x * 2 + y) % 4 === 0) {
+          if ((x * 2 + y) % (4 * quality.decoSparse) === 0) {
             const m = wallMount(x, y, 0.45);
             if (m) addSink(worldRoot, m.x, m.z, m.rotY);
           }
-          if ((x + y) % 5 === 0) addWetFloor(worldRoot, cx + 0.15, cz + 0.1);
-          if ((x + y) % 4 === 0) addCeilingStain(worldRoot, cx, cz, 0.9);
+          if (quality.decoSparse <= 2 && (x + y) % 5 === 0) addWetFloor(worldRoot, cx + 0.15, cz + 0.1);
+          if (quality.decoSparse <= 1 && (x + y) % 4 === 0) addCeilingStain(worldRoot, cx, cz, 0.9);
         }
 
         // Gym — benches/mats on floor; hoops only on wall tiles
@@ -2721,22 +2951,22 @@
             MAP[y]?.[x + 1] !== 0 &&
             MAP[y - 1]?.[x] !== 0 &&
             MAP[y + 1]?.[x] !== 0;
-          if (openFloor && (x + y * 2) % 8 === 0) {
+          if (openFloor && (x + y * 2) % (8 * quality.decoSparse) === 0) {
             addGymBench(worldRoot, cx, cz, x % 2 === 0 ? 0 : Math.PI / 2);
           }
-          if (openFloor && (x * 3 + y) % 9 === 0) addGymMat(worldRoot, cx, cz);
-          if ((x + y) % 17 === 0) {
+          if (openFloor && quality.decoSparse <= 2 && (x * 3 + y) % 9 === 0) addGymMat(worldRoot, cx, cz);
+          if ((x + y) % (17 * quality.decoSparse) === 0) {
             const m = wallMount(x, y, 0.42);
             if (m) addHoop(worldRoot, m.x, m.z, m.rotY);
           }
-          if ((x + y) % 6 === 0) addCeilingStain(worldRoot, cx, cz, 1.6);
+          if (quality.decoSparse <= 1 && (x + y) % 6 === 0) addCeilingStain(worldRoot, cx, cz, 1.6);
         }
 
         // Hall debris / stains — grounded on floor
-        if (tile === 1 && (x + y * 5) % 19 === 0) {
+        if (quality.decoSparse <= 2 && tile === 1 && (x + y * 5) % 19 === 0) {
           addBox(worldRoot, mats.stain, 0.7, 0.01, 0.4, cx, 0.02, cz);
         }
-        if (tile === 1 && (x * 3 + y) % 23 === 0) {
+        if (quality.decoSparse <= 1 && tile === 1 && (x * 3 + y) % 23 === 0) {
           addBox(worldRoot, mats.propDark, 0.25, 0.08, 0.18, cx, 0.05, cz);
         }
       }
@@ -2782,7 +3012,8 @@
         addClock(worldRoot, m.x, 2.55, m.z, m.rotY);
       });
       // Radiators along corridor walls
-      for (let x = 7; x < W - 7; x += 8) {
+      const radStep = 8 * quality.decoSparse;
+      for (let x = 7; x < W - 7; x += radStep) {
         placeFlushWallDecor("radiator", x, hallNorth, "N", 0.46, (m) => {
           addRadiator(worldRoot, m.x, m.z, m.rotY);
         });
@@ -2791,7 +3022,8 @@
         });
       }
       // Decorative wall Spinde — same wall-only rule as interactive Spinde
-      for (let x = 8; x < W - 8; x += 10) {
+      const decoStep = 10 * quality.decoSparse;
+      for (let x = 8; x < W - 8; x += decoStep) {
         const decoSides = [
           [hallNorth, "N"],
           [hallSouth, "S"],
@@ -2819,17 +3051,22 @@
             addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, 0.1, bodyY, handleZ);
             addBox(g, mats.lockerHandle, 0.03, 0.1, 0.05, col + 0.1, bodyY, handleZ);
             worldRoot.add(g);
-            if (x % 20 === 8) addShoePile(worldRoot, m.x + 0.35, walkRow + 0.55);
+            if (quality.decoSparse <= 1 && x % 20 === 8) addShoePile(worldRoot, m.x + 0.35, walkRow + 0.55);
           });
         }
       }
       // Overhead pipes per hall
-      for (let x = 5; x < W - 5; x += 5) {
-        if (solidAt(x + 0.5, h.mid)) continue;
-        addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.08, h.mid - 0.35);
-        addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.16, h.mid + 0.4);
-        if (x % 10 === 5) addCableHang(worldRoot, x + 1.2, h.mid + 0.15);
-        if (x % 15 === 5) addCeilingStain(worldRoot, x + 0.5, h.mid, 1.4);
+      if (quality.pipes) {
+        const pipeStep = 5 * quality.decoSparse;
+        for (let x = 5; x < W - 5; x += pipeStep) {
+          if (solidAt(x + 0.5, h.mid)) continue;
+          addBox(worldRoot, mats.pipe, 3.6, 0.08, 0.08, x + 0.5, WALL_H - 0.08, h.mid - 0.35);
+          if (quality.decoSparse <= 1) {
+            addBox(worldRoot, mats.pipe, 3.6, 0.06, 0.06, x + 0.8, WALL_H - 0.16, h.mid + 0.4);
+          }
+          if (x % 10 === 5) addCableHang(worldRoot, x + 1.2, h.mid + 0.15);
+          if (quality.decoSparse <= 1 && x % 15 === 5) addCeilingStain(worldRoot, x + 0.5, h.mid, 1.4);
+        }
       }
       if (!solidAt(W * 0.4, h.mid + 0.9)) addTrashCan(worldRoot, W * 0.4, h.mid + 0.95);
       if (!solidAt(W * 0.33, h.mid + 0.4)) addWetFloor(worldRoot, W * 0.33, h.mid + 0.4);
@@ -2842,10 +3079,12 @@
       placeFlushWallDecor("notice-board", qtx, qty, "W", 0.48, (m) => {
         addNoticeBoard(worldRoot, m.x, 1.7, m.z, m.rotY);
       });
-      for (let z = c.y0 + 2; z < c.y1; z += 4) {
-        if (solidAt(c.x + c.w / 2, z)) continue;
-        addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, c.x + c.w / 2, WALL_H - 0.1, z);
-        if (z % 8 < 4) addCableHang(worldRoot, c.x + 0.5, z);
+      if (quality.pipes) {
+        for (let z = c.y0 + 2; z < c.y1; z += 4 * quality.decoSparse) {
+          if (solidAt(c.x + c.w / 2, z)) continue;
+          addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, c.x + c.w / 2, WALL_H - 0.1, z);
+          if (quality.decoSparse <= 1 && z % 8 < 4) addCableHang(worldRoot, c.x + 0.5, z);
+        }
       }
     }
     if (!solidAt(SPAWN.x, SPAWN.y - 1.2)) addTrashCan(worldRoot, SPAWN.x - 0.8, SPAWN.y - 1.1);
@@ -2888,59 +3127,72 @@
           addEmergencyExitSign(worldRoot, m.x, 2.5, m.z, m.rotY);
         });
     }
-    for (let z = level.hallY1 + 2; z < level.gymTop; z += 3) {
-      if (solidAt(level.qx + level.qw / 2, z)) continue;
-      addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, level.qx + level.qw / 2, WALL_H - 0.1, z);
-      if (z % 6 < 3) addCableHang(worldRoot, level.qx + 0.5, z);
-    }
-    for (let z = level.gymTop + 1; z < H - 4; z += 3) {
-      if (solidAt(level.gymCx, z)) continue;
-      addBox(worldRoot, mats.pipe, 8.0, 0.08, 0.08, level.gymCx, WALL_H - 0.08, z);
-      addBox(worldRoot, mats.pipe, 6.0, 0.06, 0.06, level.gymCx + 1, WALL_H - 0.18, z + 0.5);
+    if (quality.pipes) {
+      for (let z = level.hallY1 + 2; z < level.gymTop; z += 3 * quality.decoSparse) {
+        if (solidAt(level.qx + level.qw / 2, z)) continue;
+        addBox(worldRoot, mats.pipe, 0.08, 0.08, 2.8, level.qx + level.qw / 2, WALL_H - 0.1, z);
+        if (quality.decoSparse <= 1 && z % 6 < 3) addCableHang(worldRoot, level.qx + 0.5, z);
+      }
+      for (let z = level.gymTop + 1; z < H - 4; z += 3 * quality.decoSparse) {
+        if (solidAt(level.gymCx, z)) continue;
+        addBox(worldRoot, mats.pipe, 8.0, 0.08, 0.08, level.gymCx, WALL_H - 0.08, z);
+        if (quality.decoSparse <= 1) {
+          addBox(worldRoot, mats.pipe, 6.0, 0.06, 0.06, level.gymCx + 1, WALL_H - 0.18, z + 0.5);
+        }
+      }
     }
 
-    // Flickering / dead fluorescent rows
+    // Flickering / dead fluorescent rows — step skips PointLights on weak GPUs
     let lightI = 0;
+    const hallStep = Math.max(1, quality.hallwayStep | 0);
     for (const [lx, lz] of level.lightSpots) {
       if (solidAt(lx, lz)) continue;
       const dead = lightI % 4 === 2;
       const sick = lightI % 3 === 1;
-      addFluorescentFixture(worldRoot, lx, lz, !dead);
-      if (!dead) {
+      const skipLive = !dead && lightI % hallStep !== 0;
+      if (!skipLive) addFluorescentFixture(worldRoot, lx, lz, !dead);
+      else if (quality.id !== "low") addFluorescentFixture(worldRoot, lx, lz, false);
+      if (!dead && !skipLive) {
         const color = sick ? 0xc8a060 : 0xd8e0d0;
-        const pl = new THREE.PointLight(color, sick ? 14 : 18, 11, 2);
+        // Slightly brighter when sparse so halls stay readable
+        const boost = hallStep > 1 ? 1.25 : 1;
+        const pl = new THREE.PointLight(color, (sick ? 14 : 18) * boost, hallStep > 1 ? 13 : 11, 2);
         pl.position.set(lx, WALL_H - 0.45, lz);
-        pl.userData = { base: sick ? 14 : 18, sick, phase: lightI * 1.7 };
+        pl.userData = { base: (sick ? 14 : 18) * boost, sick, phase: lightI * 1.7 };
         worldRoot.add(pl);
         hallwayLights.push(pl);
       }
       lightI++;
     }
     // Sparse class fixtures across wings (keep light count sane on large maps)
-    for (let x = 5; x < W - 5; x += 9) {
-      for (let y = 3; y < H - 4; y += 7) {
-        if (MAP[y]?.[x] !== 4) continue;
-        if (solidAt(x + 0.5, y + 0.5)) continue;
-        const dead = (x + y) % 5 === 0;
-        addFluorescentFixture(worldRoot, x + 0.5, y + 0.5, !dead);
-        if (!dead) {
-          const pl = new THREE.PointLight(0xb8a878, 8, 7, 2);
-          pl.position.set(x + 0.5, WALL_H - 0.5, y + 0.5);
-          pl.userData = { base: 8, sick: true, phase: x * 0.3 };
-          worldRoot.add(pl);
-          hallwayLights.push(pl);
+    if (quality.classLights) {
+      const classStep = quality.decoSparse > 1 ? 12 : 9;
+      for (let x = 5; x < W - 5; x += classStep) {
+        for (let y = 3; y < H - 4; y += quality.decoSparse > 1 ? 10 : 7) {
+          if (MAP[y]?.[x] !== 4) continue;
+          if (solidAt(x + 0.5, y + 0.5)) continue;
+          const dead = (x + y) % 5 === 0;
+          addFluorescentFixture(worldRoot, x + 0.5, y + 0.5, !dead);
+          if (!dead) {
+            const pl = new THREE.PointLight(0xb8a878, 8, 7, 2);
+            pl.position.set(x + 0.5, WALL_H - 0.5, y + 0.5);
+            pl.userData = { base: 8, sick: true, phase: x * 0.3 };
+            worldRoot.add(pl);
+            hallwayLights.push(pl);
+          }
         }
       }
     }
     // Gym / aula light grid — keep the big room readable in the fog
-    for (let gi = 0; gi < 4; gi++) {
+    const gymLightCount = quality.id === "low" ? 2 : 4;
+    for (let gi = 0; gi < gymLightCount; gi++) {
       const gx = level.gymCx + (gi % 2 === 0 ? -3.5 : 3.5);
       const gz = level.gymTop + 2.5 + Math.floor(gi / 2) * 4.5;
       if (solidAt(gx, gz)) continue;
       addFluorescentFixture(worldRoot, gx, gz, true);
-      const gpl = new THREE.PointLight(0xc8b898, 18, 13, 2);
+      const gpl = new THREE.PointLight(0xc8b898, quality.id === "low" ? 22 : 18, 13, 2);
       gpl.position.set(gx, WALL_H - 0.4, gz);
-      gpl.userData = { base: 18, sick: gi === 1, phase: gi * 0.9 };
+      gpl.userData = { base: quality.id === "low" ? 22 : 18, sick: gi === 1, phase: gi * 0.9 };
       worldRoot.add(gpl);
       hallwayLights.push(gpl);
     }
@@ -2953,26 +3205,30 @@
       addFluorescentFixture(worldRoot, level.qx + level.qw / 2, level.gymTop - 1, true);
     }
 
-    const moon = new THREE.DirectionalLight(0x6a84a0, 0.22);
+    const moon = new THREE.DirectionalLight(0x6a84a0, quality.id === "low" ? 0.28 : 0.22);
     moon.position.set(-8, 10, -4);
     worldRoot.add(moon);
-    const moonFill = new THREE.DirectionalLight(0x3a4a58, 0.08);
-    moonFill.position.set(5, 4, 8);
-    worldRoot.add(moonFill);
+    if (quality.id !== "low") {
+      const moonFill = new THREE.DirectionalLight(0x3a4a58, 0.08);
+      moonFill.position.set(5, 4, 8);
+      worldRoot.add(moonFill);
+    }
 
     teacherMesh = buildTeacher();
     worldRoot.add(teacherMesh);
 
-    ambientLight = new THREE.AmbientLight(0x243038, 0.42);
+    // Slightly higher fill on low so sparse PointLights still read the halls
+    const ambI = quality.id === "low" ? 0.52 : 0.42;
+    ambientLight = new THREE.AmbientLight(0x243038, ambI);
     worldRoot.add(ambientLight);
-    hemiLight = new THREE.HemisphereLight(0x3a4858, 0x0c0a08, 0.42);
+    hemiLight = new THREE.HemisphereLight(0x3a4858, 0x0c0a08, ambI);
     worldRoot.add(hemiLight);
 
     if (flashlight) {
       camera.remove(flashlight);
       if (flashlight.target) camera.remove(flashlight.target);
     }
-    flashlight = new THREE.SpotLight(0xffe8c0, 55, 18, Math.PI / 4.2, 0.48, 1.35);
+    flashlight = new THREE.SpotLight(0xffe8c0, 55, quality.id === "low" ? 14 : 18, Math.PI / 4.2, 0.48, 1.35);
     flashlight.position.set(0.14, -0.1, 0.04);
     camera.add(flashlight);
     flashlight.target.position.set(0, -0.05, -1);
@@ -2986,8 +3242,10 @@
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
     if (w < 2 || h < 2) return;
+    setPixelRatioForQuality();
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    camera.far = quality.camFar;
     camera.updateProjectionMatrix();
   }
 
@@ -4199,25 +4457,29 @@
     updateHorrorEvents(dt);
     const out = lightsOutFactor();
 
-    let f = 0;
-    const pulse = Math.sin(flickerT * 1.7) * 0.5 + 0.5;
-    if (Math.random() < 0.04 + state.tension * 0.07 + out * 0.05) f = 0.65 + Math.random() * 0.35;
-    else f = 0.1 + pulse * 0.14 + state.tension * 0.18 + out * 0.22;
-    root.style.setProperty("--flicker-opacity", String(f * 0.62));
+    if (quality.grain) {
+      let f = 0;
+      const pulse = Math.sin(flickerT * 1.7) * 0.5 + 0.5;
+      const flickHash = Math.sin(flickerT * 19.3) * 0.5 + 0.5;
+      if (flickHash < 0.04 + state.tension * 0.07 + out * 0.05) f = 0.65 + flickHash * 0.35;
+      else f = 0.1 + pulse * 0.14 + state.tension * 0.18 + out * 0.22;
+      root.style.setProperty("--flicker-opacity", String(f * 0.62));
 
-    // Occasional short corridor flicker (horror beat) — separate from timed lights-out
-    if (blackoutT <= 0 && out < 0.85 && Math.random() < 0.004 + state.tension * 0.012) {
-      blackoutT = 0.18 + Math.random() * 0.35;
+      const b = 1 + Math.sin(breathT * 0.7) * 0.02 + state.tension * 0.025;
+      root.style.setProperty("--breath-scale", String(b));
     }
 
-    const b = 1 + Math.sin(breathT * 0.7) * 0.02 + state.tension * 0.025;
-    root.style.setProperty("--breath-scale", String(b));
+    // Occasional short corridor flicker (horror beat) — separate from timed lights-out
+    const blackoutHash = Math.sin(flickerT * 11.7 + breathT) * 0.5 + 0.5;
+    if (blackoutT <= 0 && out < 0.85 && blackoutHash < 0.004 + state.tension * 0.012) {
+      blackoutT = 0.18 + blackoutHash * 0.35;
+    }
 
     if (nearbyLockerRattle > 0) nearbyLockerRattle -= dt;
 
     // Fog thickens when tension rises — corridor eats the distance
     if (scene.fog) {
-      const fogTarget = FOG_BASE + state.tension * FOG_TENSION
+      const fogTarget = quality.fogBase + state.tension * FOG_TENSION
         + (blackoutT > 0 ? 0.012 : 0)
         + out * 0.018;
       scene.fog.density += (fogTarget - scene.fog.density) * Math.min(1, dt * 2.2);
@@ -4228,7 +4490,7 @@
       - (blackoutT > 0 ? 0.28 : 0)
       - out * 0.42;
 
-    if (!reduceMotion) {
+    if (!reduceMotion && quality.id !== "low") {
       const fov = BASE_FOV + state.tension * 9 + Math.sin(breathT * 1.4) * (0.7 + state.tension * 1.3);
       if (Math.abs(camera.fov - fov) > 0.05) {
         camera.fov = fov;
@@ -4236,51 +4498,60 @@
       }
     }
 
-    for (const pl of hallwayLights) {
-      const base = pl.userData?.base || 12;
-      const phase = pl.userData?.phase || 0;
-      const sick = pl.userData?.sick;
-      let wave = 0.72 + Math.sin(flickerT * (sick ? 7.5 : 2.4) + phase) * (sick ? 0.28 : 0.12);
-      if (Math.random() < 0.035 + state.tension * 0.05) wave *= 0.25 + Math.random() * 0.35;
-      if (blackoutT > 0) wave *= 0.08;
-      // Timed lights-out: kill hall fluorescents hard (Notlicht / EXIT stay up)
-      wave *= 1 - out * 0.97;
-      pl.intensity = base * wave * (1 + state.tension * 0.15);
-    }
-    for (const pl of emergencyLights) {
-      pl.intensity = (blackoutT > 0 || out > 0.2 ? 10 + out * 6 : 5.5) + Math.sin(breathT * 5.5) * 2.5;
-    }
-    for (const pl of moonPoolLights) {
-      pl.intensity = (3.8 + out * 1.6) + Math.sin(breathT * 0.55) * 0.8;
-    }
-    if (flashlight) {
-      flashlight.intensity = state.player.hidden
-        ? 6
-        : (48 + state.tension * 16 + (blackoutT > 0 ? 22 : 0) + out * 28);
-      flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 4.2;
-      flashlight.color.setHex(blackoutT > 0 || out > 0.35 ? 0xffd8a0 : 0xffe8c0);
-    }
-    if (exitLight) {
-      // Keep the doorway blazing white — brighter in blackout so EXIT stays findable
-      exitLight.intensity = 82 + Math.sin(breathT * 2.0) * 10
-        + (blackoutT > 0 ? 16 : 0)
-        + out * 28;
-    }
-    if (ambientLight) {
-      ambientLight.intensity = (blackoutT > 0 || out > 0.5 ? 0.14 : 0.36)
-        + (1 - state.tension) * 0.12
-        - out * 0.12;
-    }
-    if (hemiLight) {
-      hemiLight.intensity = blackoutT > 0 || out > 0.5 ? 0.18 : 0.4;
+    lightUpdateClock++;
+    const doLights = lightUpdateClock % Math.max(1, quality.lightUpdateEvery) === 0;
+    if (doLights) {
+      for (const pl of hallwayLights) {
+        const base = pl.userData?.base || 12;
+        const phase = pl.userData?.phase || 0;
+        const sick = pl.userData?.sick;
+        let wave = 0.72 + Math.sin(flickerT * (sick ? 7.5 : 2.4) + phase) * (sick ? 0.28 : 0.12);
+        // Deterministic flicker — avoid Math.random GC / branch noise every frame
+        const flickerHash = Math.sin(flickerT * 37.1 + phase * 4.2) * 0.5 + 0.5;
+        if (flickerHash < 0.035 + state.tension * 0.05) wave *= 0.25 + flickerHash * 0.35;
+        if (blackoutT > 0) wave *= 0.08;
+        // Timed lights-out: kill hall fluorescents hard (Notlicht / EXIT stay up)
+        wave *= 1 - out * 0.97;
+        pl.intensity = base * wave * (1 + state.tension * 0.15);
+      }
+      for (const pl of emergencyLights) {
+        pl.intensity = (blackoutT > 0 || out > 0.2 ? 10 + out * 6 : 5.5) + Math.sin(breathT * 5.5) * 2.5;
+      }
+      for (const pl of moonPoolLights) {
+        if (!pl.visible) continue;
+        pl.intensity = (3.8 + out * 1.6) + Math.sin(breathT * 0.55) * 0.8;
+      }
+      if (flashlight) {
+        flashlight.intensity = state.player.hidden
+          ? 6
+          : (48 + state.tension * 16 + (blackoutT > 0 ? 22 : 0) + out * 28);
+        flashlight.angle = state.player.hidden ? Math.PI / 9 : Math.PI / 4.2;
+        flashlight.color.setHex(blackoutT > 0 || out > 0.35 ? 0xffd8a0 : 0xffe8c0);
+      }
+      if (exitLight) {
+        // Keep the doorway blazing white — brighter in blackout so EXIT stays findable
+        exitLight.intensity = 82 + Math.sin(breathT * 2.0) * 10
+          + (blackoutT > 0 ? 16 : 0)
+          + out * 28;
+      }
+      if (ambientLight) {
+        ambientLight.intensity = (blackoutT > 0 || out > 0.5 ? 0.14 : 0.36)
+          + (1 - state.tension) * 0.12
+          - out * 0.12;
+      }
+      if (hemiLight) {
+        hemiLight.intensity = blackoutT > 0 || out > 0.5 ? 0.18 : 0.4;
+      }
     }
     // Soft scale breathe on bloom only — solid portal slabs stay full size / opaque
-    const exitPulse = 1.0 + Math.sin(breathT * 2.6) * 0.04;
-    for (const m of exitPulseMeshes) {
-      m.scale.set(exitPulse, 1, exitPulse);
-    }
-    for (const mat of exitPortalMats) {
-      mat.opacity = 0.48 + Math.sin(breathT * 2.2) * 0.12;
+    if (quality.id !== "low" || doLights) {
+      const exitPulse = 1.0 + Math.sin(breathT * 2.6) * 0.04;
+      for (const m of exitPulseMeshes) {
+        m.scale.set(exitPulse, 1, exitPulse);
+      }
+      for (const mat of exitPortalMats) {
+        mat.opacity = 0.48 + Math.sin(breathT * 2.2) * 0.12;
+      }
     }
   }
 
@@ -4339,23 +4610,27 @@
       }
     }
 
-    for (const [, mesh] of lockerMeshes) {
-      const { tx, ty, door } = mesh.userData;
-      let rattle = 0;
-      if (nearbyLockerRattle > 0) {
-        const nearTeacher = Math.hypot(t.x - (tx + 0.5), t.y - (ty + 0.5)) < 1.6;
-        const isPlayer = p.locker && p.locker.x === tx && p.locker.y === ty;
-        if (nearTeacher || isPlayer) {
-          rattle = Math.sin(performance.now() / 35) * 0.012;
+    lockerAnimClock++;
+    if (lockerAnimClock % Math.max(1, quality.lockerAnimEvery) === 0) {
+      const now = performance.now();
+      for (const [, mesh] of lockerMeshes) {
+        const { tx, ty, door } = mesh.userData;
+        let rattle = 0;
+        if (nearbyLockerRattle > 0) {
+          const nearTeacher = Math.hypot(t.x - (tx + 0.5), t.y - (ty + 0.5)) < 1.6;
+          const isPlayer = p.locker && p.locker.x === tx && p.locker.y === ty;
+          if (nearTeacher || isPlayer) {
+            rattle = Math.sin(now / 35) * 0.012;
+          }
         }
-      }
-      if (door) door.position.x = -0.28 + rattle;
-      // Nudge Spind when Lehrer is close — readable “use me” under pressure
-      const urg = Math.max(0, 1 - Math.hypot(t.x - (tx + 0.5), t.y - (ty + 0.5)) / 5.5);
-      if (urg > 0.4) {
-        mesh.position.y = Math.sin(performance.now() / 90) * 0.012 * urg;
-      } else {
-        mesh.position.y = 0;
+        if (door) door.position.x = -0.28 + rattle;
+        // Nudge Spind when Lehrer is close — readable “use me” under pressure
+        const urg = Math.max(0, 1 - Math.hypot(t.x - (tx + 0.5), t.y - (ty + 0.5)) / 5.5);
+        if (urg > 0.4) {
+          mesh.position.y = Math.sin(now / 90) * 0.012 * urg;
+        } else {
+          mesh.position.y = 0;
+        }
       }
     }
 
@@ -4369,6 +4644,25 @@
     let dt = (ts - lastTs) / 1000;
     lastTs = ts;
     dt = Math.min(0.05, dt);
+
+    // Adaptive quality: if FPS stays low, drop a tier (or squeeze DPR on low)
+    if (dt > 0) {
+      const fps = 1 / dt;
+      fpsEma = fpsEma * 0.9 + fps * 0.1;
+      fpsSampleT += dt;
+      if (fpsSampleT > 1.6) {
+        fpsSampleT = 0;
+        if (fpsEma < 22) {
+          lowFpsStreak++;
+          if (lowFpsStreak >= 2) {
+            lowFpsStreak = 0;
+            downgradeQuality(`fps~${fpsEma | 0}`);
+          }
+        } else {
+          lowFpsStreak = 0;
+        }
+      }
+    }
 
     updatePlayer(dt);
     updateTeacher(dt);
@@ -4970,8 +5264,37 @@
         activeEvent,
         eventClock,
         nextEventAt,
+        quality: qualityId,
+        dprCap: quality.dprCap,
+        hallLights: hallwayLights.length,
         map: { W, H, exit: { ...EXIT }, spawn: { ...SPAWN }, lockers: LOCKERS.length },
       };
+    },
+    /** QA / debug: current auto quality tier. */
+    getQuality() {
+      return {
+        id: qualityId,
+        initial: adaptiveFloor,
+        dpr: renderer.getPixelRatio(),
+        dprCap: quality.dprCap,
+        fpsEma: +fpsEma.toFixed(1),
+        hallLights: hallwayLights.length,
+        moonPools: moonPoolLights.length,
+        camFar: quality.camFar,
+      };
+    },
+    /** QA: force quality tier before next buildWorld (call then restart). */
+    setQuality(id) {
+      if (!QUALITY_TIERS[id]) return { ok: false, id: qualityId };
+      qualityId = id;
+      adaptiveFloor = id;
+      quality = { ...QUALITY_TIERS[id] };
+      applyToneMapping();
+      setPixelRatioForQuality();
+      applyQualityDom();
+      camera.far = quality.camFar;
+      camera.updateProjectionMatrix();
+      return { ok: true, id: qualityId };
     },
     /** QA: force timed lights-out (default ~3 min). Gameplay stays playable. */
     triggerLightsOut(duration = LIGHTS_OUT_DURATION) {

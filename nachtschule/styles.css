@@ -823,6 +823,26 @@ body:has(#startScreen:not([hidden])) .flicker {
   }
 }
 
+/* Auto quality tiers (set on <html> from game.js) — cheap path for weak GPUs */
+html.ns-quality-low .grain {
+  display: none !important;
+}
+
+html.ns-quality-low .flicker {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+html.ns-quality-low .breath {
+  transform: none !important;
+  transition: none !important;
+  opacity: 0.7;
+}
+
+html.ns-quality-mid .grain {
+  opacity: 0.045;
+}
+
 @media (pointer: coarse), (max-width: 820px) {
   .crosshair {
     opacity: 0.28;
