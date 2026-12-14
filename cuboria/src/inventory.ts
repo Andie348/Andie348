@@ -13,7 +13,7 @@ function emptySlot(): Slot {
 }
 
 export class Inventory {
-  /** 0–8 hotbar, 9–35 bag */
+  /** 0–8 hotbar, 9+ bag storage */
   readonly slots: Slot[];
   /** 2×2 inventory crafting */
   readonly craft2: Slot[];

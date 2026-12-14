@@ -18,7 +18,7 @@ function showMenu(): void {
         </div>
         <p class="controls-note" id="note">
           Du startest ohne Blöcke. Fälle Bäume, craft Bretter (2×2), baue eine Werkbank (3×3),
-          jage Tiere und grabe nach Erzen. E = Inventar.
+          jage Tiere und grabe nach Erzen. Tasche-Button oder E = Inventar.
         </p>
       </div>
     </section>
@@ -31,17 +31,8 @@ function showMenu(): void {
   });
   app.querySelector("#about")!.addEventListener("click", () => {
     note.textContent =
-      "Holz → Bretter → Stöcke/Werkbank. Kohle + Fleisch = gebraten. Spitzhacke abbaut Erze schneller. Herzen/Hunger oben über der Hotbar.";
+      "Holz → Bretter → Stöcke/Werkbank. Kohle + Fleisch = gebraten. Spitzhacke abbaut Erze schneller. Herzen/Hunger oben über der Hotbar. Tasche öffnet das Inventar.";
   });
-}
-
-function isTouchUi(): boolean {
-  return (
-    matchMedia("(pointer: coarse)").matches ||
-    matchMedia("(hover: none)").matches ||
-    "ontouchstart" in window ||
-    (navigator.maxTouchPoints ?? 0) > 0
-  );
 }
 
 function startGame(): void {
@@ -55,17 +46,12 @@ function startGame(): void {
           <span class="ch-v"></span>
           <span class="ch-dot"></span>
         </div>
-        <button type="button" class="inv-toggle" id="btnInv" data-inv-toggle>Inventar (E)</button>
         <div class="hotbar" id="hotbar" aria-label="Hotbar"></div>
       </div>
       <div class="touch-layer" id="touch">
         <div class="look-pad" id="lookPad"></div>
         <div class="joystick" id="joystick"><div class="joystick-knob" id="knob"></div></div>
         <div class="action-btns">
-          <button type="button" class="act inv" id="btnInvAction" data-inv-toggle aria-label="Inventar">
-            <span class="act-icon" aria-hidden="true">▣</span>
-            <span class="act-label">Inventar</span>
-          </button>
           <button type="button" class="act place" id="btnPlace" aria-label="Nutzen/Setzen">
             <span class="act-icon" aria-hidden="true">＋</span>
             <span class="act-label">Nutzen</span>
@@ -80,10 +66,6 @@ function startGame(): void {
           </button>
         </div>
       </div>
-      <button type="button" class="inv-fab" id="btnInvFab" data-inv-toggle aria-label="Inventar">
-        <span class="act-icon" aria-hidden="true">▣</span>
-        <span class="act-label">Inventar</span>
-      </button>
     </div>
   `;
 
@@ -101,18 +83,13 @@ function startGame(): void {
 
   game.attachUI(hud);
 
-  const touchUi = isTouchUi();
-  const fab = app.querySelector<HTMLElement>("#btnInvFab");
-  if (fab) fab.classList.toggle("show", touchUi);
-  if (touchUi) document.body.classList.add("touch-ui");
-
-  // Also bind onclick directly so inventar works even if capture listeners fail
-  for (const btn of app.querySelectorAll<HTMLElement>("[data-inv-toggle]")) {
-    btn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      game.toggleInventory();
-    };
+  if (
+    matchMedia("(pointer: coarse)").matches ||
+    matchMedia("(hover: none)").matches ||
+    "ontouchstart" in window ||
+    (navigator.maxTouchPoints ?? 0) > 0
+  ) {
+    document.body.classList.add("touch-ui");
   }
 
   wireTouch(game);
