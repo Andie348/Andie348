@@ -49,7 +49,6 @@ export class Game {
   private mineProgress = 0;
   private digSoundAcc = 0;
   /** Blocks double-toggle from touchend + synthetic click. */
-  private invGateUntil = 0;
   private crackMesh: THREE.Mesh;
   private crackStage = -1;
   private canvasHost: HTMLElement;
@@ -110,9 +109,23 @@ export class Game {
   }
 
   attachUI(hud: HTMLElement): void {
-    this.ui = new GameUI(hud, this.inventory, () => {
-      this.ui.renderHotbar();
-    });
+    this.ui = new GameUI(
+      hud,
+      this.inventory,
+      () => {
+        this.ui.renderHotbar();
+      },
+      {
+        onOpen: () => {
+          unlockAudio();
+          document.exitPointerLock();
+        },
+        onClose: () => {
+          // Don't auto-relock: locked pointer steals clicks from the Tasche button.
+          // User clicks the world canvas again to resume look (existing click handler).
+        },
+      },
+    );
     this.hooks.onReady(this.ui, this);
   }
 
@@ -124,8 +137,8 @@ export class Game {
     this.hooks.onHint(
       `Karte: ${this.world.profile.name} · Seed ${this.world.seed}` +
         (this.isTouch()
-          ? " · Inventar · Hand: Erde/Holz/Blätter"
-          : " · E Inventar · Hand nur weiche Blöcke · Spitzhacke für Stein"),
+          ? " · Tasche = Inventar · Hand: Erde/Holz/Blätter"
+          : " · E / Tasche = Inventar · Hand nur weiche Blöcke · Spitzhacke für Stein"),
     );
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -167,17 +180,8 @@ export class Game {
   }
 
   toggleInventory(): void {
-    const now = performance.now();
-    if (now < this.invGateUntil) return;
-    this.invGateUntil = now + 500;
-
-    if (this.ui.inventoryOpen) {
-      this.ui.closeInventory();
-      if (!this.isTouch()) this.renderer.domElement.requestPointerLock();
-    } else {
-      document.exitPointerLock();
-      this.ui.openInventory("2");
-    }
+    if (this.ui.inventoryOpen) this.ui.closeInventory();
+    else this.ui.openInventory("2");
   }
 
   private resetMining(): void {
@@ -251,22 +255,6 @@ export class Game {
       if (e.code === "Space" || e.code === "Tab") e.preventDefault();
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
-
-    // Capture-phase: pointerup + click (iOS sometimes skips pointerup on buttons).
-    // invGateUntil prevents open-then-immediate-close from duplicate events.
-    const onInvToggleEvent = (e: Event) => {
-      const t = e.target;
-      if (!(t instanceof Element)) return;
-      const btn = t.closest("[data-inv-toggle]");
-      if (!btn) return;
-      if (e instanceof PointerEvent && e.pointerType === "mouse" && e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      unlockAudio();
-      this.toggleInventory();
-    };
-    document.addEventListener("pointerup", onInvToggleEvent, true);
-    document.addEventListener("click", onInvToggleEvent, true);
 
     el.addEventListener("click", () => {
       if (this.ui.inventoryOpen) return;

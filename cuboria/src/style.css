@@ -339,15 +339,14 @@ button,
   pointer-events: auto;
 }
 
-/* While inventory is open, don't let look/joystick steal taps */
+/* Minecraft-style: hide world HUD while inventory is open */
 body.inv-open .touch-layer,
-body.inv-open .touch-layer > * {
+body.inv-open .hotbar,
+body.inv-open .vitals,
+body.inv-open .crosshair,
+body.inv-open .hint {
+  visibility: hidden !important;
   pointer-events: none !important;
-}
-
-body.inv-open .action-btns,
-body.inv-open .action-btns .act.inv {
-  pointer-events: auto !important;
 }
 
 .joystick {
@@ -433,10 +432,6 @@ body.inv-open .action-btns .act.inv {
 
 .act.jump {
   background: radial-gradient(circle at 30% 25%, #8eb6e8, #3a5f8a 70%);
-}
-
-.act.inv {
-  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
 }
 
 .act.pressed {
@@ -560,76 +555,38 @@ body.inv-open .action-btns .act.inv {
 .pip.food.half { color: #d4a04a; opacity: 0.65; }
 .pip.food.empty { color: #3a3220; opacity: 0.45; }
 
-.inv-toggle {
-  position: absolute;
-  right: max(0.8rem, env(safe-area-inset-right));
-  top: max(0.75rem, env(safe-area-inset-top));
-  pointer-events: auto;
-  z-index: 16;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: #e8f0ea;
-  border-radius: 0.45rem;
-  padding: 0.55rem 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-  min-height: 44px;
-}
-
-/* Always-on-top Inventar FAB for phones/tablets (shown via JS .show) */
-.inv-fab {
-  display: none;
-  position: absolute;
-  right: max(0.7rem, env(safe-area-inset-right));
-  top: max(0.6rem, env(safe-area-inset-top));
-  z-index: 100;
+/* Single inventar access — fixed so nothing in the shell can cover it */
+.bag-btn {
+  position: fixed;
+  right: max(0.75rem, env(safe-area-inset-right));
+  top: max(0.7rem, env(safe-area-inset-top));
+  z-index: 9999;
   pointer-events: auto !important;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  border: 2px solid rgba(243, 246, 239, 0.4);
+  min-width: 96px;
+  min-height: 52px;
+  padding: 0.7rem 1.1rem;
+  border-radius: 0.55rem;
+  border: 2px solid rgba(243, 246, 239, 0.45);
   color: #f3f6ef;
-  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
-  box-shadow:
-    0 10px 22px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.1rem;
+  background: linear-gradient(180deg, #5a7a4a 0%, #2f4a28 100%);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   user-select: none;
-  cursor: pointer;
-  padding: 0;
 }
 
-.inv-fab.show {
-  display: flex;
-}
-
-.inv-fab .act-icon {
-  font-size: 1.45rem;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.inv-fab .act-label {
-  font-size: 0.68rem;
-  font-weight: 600;
-  pointer-events: none;
-}
-
-body.touch-ui .inv-toggle {
+.bag-btn.is-open {
+  /* Panel has its own Schließen — hide to avoid overlap */
   display: none;
 }
 
-body.inv-open .inv-fab {
-  /* Must sit above .inv-panel (200) so the button can close inventar */
-  z-index: 260;
-  pointer-events: auto !important;
+.bag-btn-label {
+  pointer-events: none;
 }
 
 .inv-panel {
@@ -638,7 +595,7 @@ body.inv-open .inv-fab {
   z-index: 200;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.62);
   pointer-events: auto;
 }
 
@@ -646,92 +603,197 @@ body.inv-open .inv-fab {
   display: none !important;
 }
 
-.inv-card {
-  width: min(520px, calc(100% - 1.5rem));
-  max-height: calc(100% - 2rem);
+/* Classic Minecraft inventory panel */
+.mc-inv {
+  --mc-slot: 40px;
+  --mc-gap: 4px;
+  --mc-pad: 14px;
+  position: relative;
+  width: calc(9 * var(--mc-slot) + 8 * var(--mc-gap) + 2 * var(--mc-pad));
+  max-width: calc(100% - 1rem);
+  max-height: calc(100% - 1.25rem);
   overflow: auto;
-  padding: 1rem 1.1rem 1.1rem;
-  border-radius: 0.7rem;
-  border: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(28, 40, 32, 0.97), rgba(12, 18, 14, 0.98));
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-}
-
-.inv-head {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 0.85rem;
-  flex-wrap: wrap;
-}
-
-.inv-sub {
-  color: #9aada1;
-  font-size: 0.9rem;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--mc-pad);
+  border-radius: 0;
+  color: #3f3f3f;
+  background: #c6c6c6;
+  border-width: 4px;
+  border-style: solid;
+  border-color: #ffffff #373737 #373737 #ffffff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  image-rendering: pixelated;
 }
 
 .inv-close {
-  margin-left: auto;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: #e8f0ea;
-  border-radius: 0.35rem;
-  padding: 0.35rem 0.55rem;
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #373737;
+  border-right-color: #fff;
+  border-bottom-color: #fff;
+  background: #c6c6c6;
+  color: #3f3f3f;
+  font-size: 1.25rem;
+  line-height: 1;
   cursor: pointer;
+  padding: 0;
+  font-weight: 700;
+}
+
+.mc-label {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #3f3f3f;
+  text-shadow: 1px 1px 0 #f8f8f8;
+}
+
+.mc-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  min-height: calc(2 * var(--mc-slot) + var(--mc-gap) + 22px);
+}
+
+.mc-player {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+}
+
+.mc-steve {
+  position: relative;
+  width: 56px;
+  height: 100px;
+}
+
+.mc-steve-head {
+  position: absolute;
+  left: 12px;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  background: #c68642;
+  border: 2px solid #5a3a1a;
+  box-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.15);
+}
+
+.mc-steve-body {
+  position: absolute;
+  left: 12px;
+  top: 32px;
+  width: 32px;
+  height: 40px;
+  background: #2b6eb2;
+  border: 2px solid #1a3f6a;
+}
+
+.mc-steve-arms {
+  position: absolute;
+  left: 0;
+  top: 34px;
+  width: 56px;
+  height: 36px;
+  background:
+    linear-gradient(#c68642, #c68642) left / 12px 100% no-repeat,
+    linear-gradient(#c68642, #c68642) right / 12px 100% no-repeat;
+}
+
+.mc-steve-legs {
+  position: absolute;
+  left: 12px;
+  top: 72px;
+  width: 32px;
+  height: 28px;
+  background:
+    linear-gradient(#3d4f9c, #3d4f9c) left / 15px 100% no-repeat,
+    linear-gradient(#3d4f9c, #3d4f9c) right / 15px 100% no-repeat;
+}
+
+.mc-craft-block {
+  flex: 0 0 auto;
 }
 
 .craft-wrap {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  gap: 10px;
 }
 
 .craft-grid {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--mc-gap);
+}
+
+.craft-grid .inv-slot {
+  width: var(--mc-slot);
+  height: var(--mc-slot);
+  min-width: var(--mc-slot);
+  min-height: var(--mc-slot);
 }
 
 .craft-arrow {
-  color: #9aada1;
-  font-size: 1.4rem;
+  width: 22px;
+  height: 18px;
+  background: #8b8b8b;
+  clip-path: polygon(0 30%, 55% 30%, 55% 0, 100% 50%, 55% 100%, 55% 70%, 0 70%);
+  flex: 0 0 auto;
 }
 
 .bag-grid {
   display: grid;
-  grid-template-columns: repeat(9, 52px);
-  gap: 0.3rem;
+  grid-template-columns: repeat(9, var(--mc-slot));
+  gap: var(--mc-gap);
   justify-content: center;
+  margin-bottom: 10px;
+}
+
+.bag-hotbar {
+  display: grid;
+  grid-template-columns: repeat(9, var(--mc-slot));
+  gap: var(--mc-gap);
+  justify-content: center;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 2px solid #a8a8a8;
 }
 
 .inv-slot {
   position: relative;
-  width: 52px;
-  height: 52px;
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0.3rem;
-  background: rgba(0, 0, 0, 0.35);
+  width: var(--mc-slot);
+  height: var(--mc-slot);
+  min-height: var(--mc-slot);
+  border-radius: 0;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  background: #8b8b8b;
+  box-shadow: none;
   display: grid;
   place-items: center;
   padding: 0;
   cursor: pointer;
+  color: #f3f6ef;
 }
 
 .inv-slot.active {
-  border-color: #f3f6ef;
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
 }
 
 .inv-slot.result {
-  width: 56px;
-  height: 56px;
-  border-color: rgba(196, 122, 58, 0.55);
-}
-
-.inv-help {
-  margin: 0.85rem 0 0;
-  color: #9aada1;
-  font-size: 0.82rem;
-  line-height: 1.4;
+  width: calc(var(--mc-slot) + 6px);
+  height: calc(var(--mc-slot) + 6px);
+  min-width: calc(var(--mc-slot) + 6px);
+  min-height: calc(var(--mc-slot) + 6px);
+  flex: 0 0 auto;
 }
 
 .cursor-ghost {
@@ -747,14 +809,18 @@ body.inv-open .inv-fab {
 }
 
 @media (max-width: 640px) {
-  .bag-grid {
-    grid-template-columns: repeat(9, 40px);
+  .mc-inv {
+    --mc-slot: 34px;
+    --mc-gap: 3px;
+    --mc-pad: 10px;
   }
-  .inv-slot {
-    width: 40px;
-    height: 40px;
+
+  .mc-player {
+    min-height: 90px;
   }
-  .craft-grid {
-    grid-template-columns: repeat(2, 40px) !important;
+
+  .mc-steve {
+    transform: scale(0.85);
+    transform-origin: bottom center;
   }
 }
