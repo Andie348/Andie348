@@ -1,18 +1,23 @@
 import * as THREE from "three";
-import { AIR, BLOCKS, HOTBAR, type BlockId } from "./blocks";
+import { AIR, BLOCKS, type BlockId } from "./blocks";
+import { playBreak, playDigHit, playPlace, unlockAudio } from "./audio";
+import { Inventory } from "./inventory";
+import { ItemDrops } from "./items";
 import { buildWorldMesh, disposeWorldMesh } from "./mesher";
 import { Player } from "./player";
-import { raycast } from "./raycast";
+import { raycast, type Hit } from "./raycast";
+import { crackTile, getAtlasTexture, tileUVs } from "./textures";
 import { World } from "./world";
 
 export interface GameHooks {
-  onHotbarChange: (index: number) => void;
+  onHotbarChange: (index: number, inv: Inventory) => void;
   onHint: (text: string) => void;
 }
 
 export class Game {
   readonly world: World;
   readonly player: Player;
+  readonly inventory: Inventory;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
@@ -21,26 +26,32 @@ export class Game {
   private terrain: THREE.Group;
   private dirty = false;
   private keys = new Set<string>();
-  private hotbarIndex = 0;
-  private breakCooldown = 0;
   private placeCooldown = 0;
   private lookDx = 0;
   private lookDy = 0;
   private touchForward = 0;
   private touchStrafe = 0;
-  private wantBreak = false;
-  private wantPlace = false;
+  private miningHeld = false;
+  private placeHeld = false;
   private touchJump = false;
   private pointerLocked = false;
   private running = false;
   private last = 0;
   private hooks: GameHooks;
   private sun: THREE.DirectionalLight;
+  private drops: ItemDrops;
+
+  private mineTarget: { x: number; y: number; z: number } | null = null;
+  private mineProgress = 0;
+  private digSoundAcc = 0;
+  private crackMesh: THREE.Mesh;
+  private crackStage = -1;
 
   constructor(canvasHost: HTMLElement, hooks: GameHooks) {
     this.hooks = hooks;
     this.world = new World();
     this.player = new Player(this.world.findSpawn());
+    this.inventory = new Inventory();
 
     this.scene = new THREE.Scene();
     this.scene.background = this.makeSkyTexture();
@@ -62,12 +73,11 @@ export class Game {
     this.sun = new THREE.DirectionalLight(0xfff1d6, 1.15);
     this.sun.position.set(55, 90, 30);
     this.scene.add(this.sun);
-
-    const hemi = new THREE.HemisphereLight(0xa8d0ff, 0x4a6b3a, 0.42);
-    this.scene.add(hemi);
+    this.scene.add(new THREE.HemisphereLight(0xa8d0ff, 0x4a6b3a, 0.42));
 
     this.terrain = buildWorldMesh(this.world);
     this.scene.add(this.terrain);
+    this.drops = new ItemDrops(this.scene);
 
     const edge = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002));
     this.highlight = new THREE.LineSegments(
@@ -77,24 +87,28 @@ export class Game {
     this.highlight.visible = false;
     this.scene.add(this.highlight);
 
+    this.crackMesh = this.makeCrackMesh();
+    this.crackMesh.visible = false;
+    this.scene.add(this.crackMesh);
+
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
 
-  get selectedBlock(): BlockId {
-    return HOTBAR[this.hotbarIndex]!;
-  }
-
   get hotbarSlot(): number {
-    return this.hotbarIndex;
+    return this.inventory.selected;
   }
 
   start(): void {
     this.running = true;
     this.last = performance.now();
-    this.hooks.onHotbarChange(this.hotbarIndex);
-    this.hooks.onHint(this.isTouch() ? "Joystick · Ziehen zum Umschauen" : "Klick zum Start · WASD bewegen");
+    this.hooks.onHotbarChange(this.inventory.selected, this.inventory);
+    this.hooks.onHint(
+      this.isTouch()
+        ? "Joystick · Rechts ziehen = Blick · Halten zum Abbauen"
+        : "Klick zum Start · Halten = abbauen · Rechtsklick = setzen",
+    );
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -114,12 +128,15 @@ export class Game {
     this.lookDy += dy;
   }
 
-  requestBreak(): void {
-    this.wantBreak = true;
+  setMining(active: boolean): void {
+    unlockAudio();
+    this.miningHeld = active;
+    if (!active) this.resetMining();
   }
 
-  requestPlace(): void {
-    this.wantPlace = true;
+  setPlacing(active: boolean): void {
+    unlockAudio();
+    this.placeHeld = active;
   }
 
   setJump(active: boolean): void {
@@ -127,9 +144,44 @@ export class Game {
   }
 
   selectSlot(index: number): void {
-    if (index < 0 || index >= HOTBAR.length) return;
-    this.hotbarIndex = index;
-    this.hooks.onHotbarChange(index);
+    this.inventory.select(index);
+    this.hooks.onHotbarChange(this.inventory.selected, this.inventory);
+  }
+
+  private resetMining(): void {
+    this.mineTarget = null;
+    this.mineProgress = 0;
+    this.digSoundAcc = 0;
+    this.crackMesh.visible = false;
+    this.crackStage = -1;
+  }
+
+  private makeCrackMesh(): THREE.Mesh {
+    const geo = new THREE.BoxGeometry(1.01, 1.01, 1.01);
+    const mat = new THREE.MeshBasicMaterial({
+      map: getAtlasTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.95,
+      alphaTest: 0.05,
+    });
+    // start with crack0 UVs
+    this.applyCrackUVs(geo, 0);
+    return new THREE.Mesh(geo, mat);
+  }
+
+  private applyCrackUVs(geo: THREE.BufferGeometry, stage: number): void {
+    const uvs = tileUVs(crackTile(stage));
+    const attr = geo.getAttribute("uv") as THREE.BufferAttribute;
+    // BoxGeometry has 6 faces × 4 verts; map each face to the crack tile
+    for (let face = 0; face < 6; face++) {
+      for (let i = 0; i < 4; i++) {
+        const vi = face * 4 + i;
+        const uv = uvs[i]!;
+        attr.setXY(vi, uv[0], uv[1]);
+      }
+    }
+    attr.needsUpdate = true;
   }
 
   private isTouch(): boolean {
@@ -160,24 +212,30 @@ export class Game {
 
     window.addEventListener("keydown", (e) => {
       this.keys.add(e.code);
+      unlockAudio();
       if (e.code === "KeyF") this.player.flying = !this.player.flying;
       const num = Number(e.key);
-      if (num >= 1 && num <= HOTBAR.length) this.selectSlot(num - 1);
-      if (["Space", "Tab"].includes(e.code)) e.preventDefault();
+      if (num >= 1 && num <= 8) this.selectSlot(num - 1);
+      if (e.code === "Space" || e.code === "Tab") e.preventDefault();
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
 
     el.addEventListener("click", () => {
       if (!this.isTouch() && !this.pointerLocked) {
+        unlockAudio();
         el.requestPointerLock();
       }
     });
 
     document.addEventListener("pointerlockchange", () => {
       this.pointerLocked = document.pointerLockElement === el;
+      if (!this.pointerLocked) {
+        this.setMining(false);
+        this.setPlacing(false);
+      }
       this.hooks.onHint(
         this.pointerLocked
-          ? "Linksklick abbauen · Rechtsklick setzen · 1–8 Blöcke · F fliegen"
+          ? "Halten LMB abbauen · RMB setzen · 1–8 Hotbar · F fliegen"
           : "Klick zum Sperren der Maus",
       );
     });
@@ -190,8 +248,12 @@ export class Game {
 
     el.addEventListener("mousedown", (e) => {
       if (!this.pointerLocked) return;
-      if (e.button === 0) this.wantBreak = true;
-      if (e.button === 2) this.wantPlace = true;
+      if (e.button === 0) this.setMining(true);
+      if (e.button === 2) this.setPlacing(true);
+    });
+    window.addEventListener("mouseup", (e) => {
+      if (e.button === 0) this.setMining(false);
+      if (e.button === 2) this.setPlacing(false);
     });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
 
@@ -200,7 +262,7 @@ export class Game {
       (e) => {
         e.preventDefault();
         const dir = e.deltaY > 0 ? 1 : -1;
-        this.selectSlot((this.hotbarIndex + dir + HOTBAR.length) % HOTBAR.length);
+        this.selectSlot((this.inventory.selected + dir + 8) % 8);
       },
       { passive: false },
     );
@@ -221,6 +283,86 @@ export class Game {
     this.terrain = buildWorldMesh(this.world);
     this.scene.add(this.terrain);
     this.dirty = false;
+  }
+
+  private sameBlock(a: { x: number; y: number; z: number } | null, hit: Hit | null): boolean {
+    if (!a || !hit) return false;
+    return a.x === hit.x && a.y === hit.y && a.z === hit.z;
+  }
+
+  private updateMining(dt: number, hit: Hit | null): void {
+    const holding = this.miningHeld || this.keys.has("KeyX");
+    if (!holding) {
+      if (this.mineProgress > 0) this.resetMining();
+      return;
+    }
+
+    if (!hit) {
+      this.resetMining();
+      return;
+    }
+
+    const id = this.world.get(hit.x, hit.y, hit.z) as BlockId;
+    const def = BLOCKS[id];
+    if (!def?.breakable) {
+      this.resetMining();
+      return;
+    }
+
+    if (!this.sameBlock(this.mineTarget, hit)) {
+      this.mineTarget = { x: hit.x, y: hit.y, z: hit.z };
+      this.mineProgress = 0;
+      this.digSoundAcc = 0;
+      this.crackStage = -1;
+    }
+
+    this.mineProgress += dt;
+    this.digSoundAcc += dt;
+    if (this.digSoundAcc >= 0.18) {
+      this.digSoundAcc = 0;
+      playDigHit();
+    }
+
+    const stage = Math.min(4, Math.floor((this.mineProgress / def.hardness) * 5));
+    if (stage !== this.crackStage) {
+      this.crackStage = stage;
+      this.applyCrackUVs(this.crackMesh.geometry, stage);
+    }
+    this.crackMesh.visible = true;
+    this.crackMesh.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+
+    if (this.mineProgress >= def.hardness) {
+      // Break only this exact targeted block — prevents tunneling through stacks.
+      const still = this.world.get(hit.x, hit.y, hit.z);
+      if (still === id) {
+        const dropId = def.drops || id;
+        this.world.set(hit.x, hit.y, hit.z, AIR);
+        this.drops.spawn(dropId, hit.x, hit.y, hit.z);
+        this.dirty = true;
+        playBreak();
+      }
+      this.resetMining();
+    }
+  }
+
+  private updatePlacing(hit: Hit | null): void {
+    if (!(this.placeHeld || this.keys.has("KeyC"))) return;
+    if (this.placeCooldown > 0 || !hit) return;
+    if (!this.inventory.canPlaceSelected()) return;
+
+    const tx = hit.px;
+    const ty = hit.py;
+    const tz = hit.pz;
+    if (this.world.get(tx, ty, tz) !== AIR) return;
+    if (this.blockOverlapsPlayer(tx, ty, tz)) return;
+
+    const placed = this.inventory.consumeSelected();
+    if (placed == null) return;
+    this.world.set(tx, ty, tz, placed);
+    this.dirty = true;
+    this.placeCooldown = 0.22;
+    playPlace();
+    this.hooks.onHotbarChange(this.inventory.selected, this.inventory);
   }
 
   private frame(now: number): void {
@@ -250,7 +392,6 @@ export class Game {
       sprint: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"),
     });
 
-    this.breakCooldown = Math.max(0, this.breakCooldown - dt);
     this.placeCooldown = Math.max(0, this.placeCooldown - dt);
 
     const hit = raycast(this.world, this.player);
@@ -261,34 +402,18 @@ export class Game {
       this.highlight.visible = false;
     }
 
-    if (this.wantBreak && hit && this.breakCooldown <= 0) {
-      const id = this.world.get(hit.x, hit.y, hit.z);
-      if (id !== AIR && BLOCKS[id]?.breakable) {
-        this.world.set(hit.x, hit.y, hit.z, AIR);
-        this.dirty = true;
-        this.breakCooldown = 0.18;
-      }
-    }
-    if (this.wantPlace && hit && this.placeCooldown <= 0) {
-      const tx = hit.px;
-      const ty = hit.py;
-      const tz = hit.pz;
-      if (this.world.get(tx, ty, tz) === AIR && !this.blockOverlapsPlayer(tx, ty, tz)) {
-        this.world.set(tx, ty, tz, this.selectedBlock);
-        this.dirty = true;
-        this.placeCooldown = 0.18;
-      }
-    }
-    this.wantBreak = false;
-    this.wantPlace = false;
+    this.updateMining(dt, hit);
+    this.updatePlacing(hit);
+
+    this.drops.update(dt, this.player.position, this.inventory, () => {
+      this.hooks.onHotbarChange(this.inventory.selected, this.inventory);
+    });
 
     if (this.dirty) this.rebuildTerrain();
 
     const eye = this.player.eye;
     this.camera.position.copy(eye);
-    const target = eye.clone().add(this.player.direction());
-    this.camera.lookAt(target);
-
+    this.camera.lookAt(eye.clone().add(this.player.direction()));
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame((t) => this.frame(t));
   }
