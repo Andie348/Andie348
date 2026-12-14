@@ -53,8 +53,12 @@ function startGame(): void {
         <div class="look-pad" id="lookPad"></div>
         <div class="joystick" id="joystick"><div class="joystick-knob" id="knob"></div></div>
         <div class="action-btns">
-          <button type="button" class="act place" id="btnPlace" aria-label="Nutzen/Setzen">
+          <button type="button" class="act inv" id="btnInvTouch" aria-label="Inventar">
             <span class="act-icon" aria-hidden="true">▣</span>
+            <span class="act-label">Inventar</span>
+          </button>
+          <button type="button" class="act place" id="btnPlace" aria-label="Nutzen/Setzen">
+            <span class="act-icon" aria-hidden="true">＋</span>
             <span class="act-label">Nutzen</span>
           </button>
           <button type="button" class="act break" id="btnBreak" aria-label="Abbauen">
@@ -83,7 +87,20 @@ function startGame(): void {
   });
 
   game.attachUI(hud);
-  app.querySelector("#btnInv")!.addEventListener("click", () => game.toggleInventory());
+  let lastInvToggle = 0;
+  const openInv = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = performance.now();
+    if (now - lastInvToggle < 280) return;
+    lastInvToggle = now;
+    game.toggleInventory();
+  };
+  for (const id of ["#btnInv", "#btnInvTouch"]) {
+    const btn = app.querySelector<HTMLElement>(id);
+    if (!btn) continue;
+    btn.addEventListener("pointerup", openInv);
+  }
 
   wireTouch(game);
   game.start();
@@ -102,8 +119,8 @@ function wireTouch(game: Game): void {
   const origin = { x: 0, y: 0 };
 
   const setKnob = (dx: number, dy: number) => {
-    const max = 52;
-    const dead = 10;
+    const max = 56;
+    const dead = 14;
     const len = Math.hypot(dx, dy);
     if (len < dead) {
       knob.style.transform = "translate(0,0)";
@@ -114,8 +131,9 @@ function wireTouch(game: Game): void {
     const nx = (dx / len) * clamped;
     const ny = (dy / len) * clamped;
     knob.style.transform = `translate(${nx}px, ${ny}px)`;
-    // Soft response after deadzone so walking feels less twitchy
-    const mag = (clamped - dead) / (max - dead);
+    // Ease-in after deadzone (quadratic) for gentler walking
+    const t = (clamped - dead) / (max - dead);
+    const mag = t * t;
     game.setTouchMove(
       Math.max(-1, Math.min(1, (-ny / clamped) * mag)),
       Math.max(-1, Math.min(1, (nx / clamped) * mag)),
@@ -154,6 +172,7 @@ function wireTouch(game: Game): void {
   });
   lookPad.addEventListener("pointermove", (e) => {
     if (e.pointerId !== lookId) return;
+    if (game.ui?.inventoryOpen) return;
     game.addLook(e.clientX - lastX, e.clientY - lastY);
     lastX = e.clientX;
     lastY = e.clientY;
