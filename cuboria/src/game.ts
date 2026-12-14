@@ -48,6 +48,8 @@ export class Game {
   private mineTarget: { x: number; y: number; z: number } | null = null;
   private mineProgress = 0;
   private digSoundAcc = 0;
+  /** Blocks double-toggle from touchend + synthetic click. */
+  private invGateUntil = 0;
   private crackMesh: THREE.Mesh;
   private crackStage = -1;
   private canvasHost: HTMLElement;
@@ -165,6 +167,10 @@ export class Game {
   }
 
   toggleInventory(): void {
+    const now = performance.now();
+    if (now < this.invGateUntil) return;
+    this.invGateUntil = now + 500;
+
     if (this.ui.inventoryOpen) {
       this.ui.closeInventory();
       if (!this.isTouch()) this.renderer.domElement.requestPointerLock();
@@ -245,6 +251,24 @@ export class Game {
       if (e.code === "Space" || e.code === "Tab") e.preventDefault();
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
+
+    // One capture-phase handler for every [data-inv-toggle] button (FAB, action, desktop).
+    // pointerup alone — avoids touchend+click opening then immediately closing.
+    document.addEventListener(
+      "pointerup",
+      (e) => {
+        const t = e.target;
+        if (!(t instanceof Element)) return;
+        const btn = t.closest("[data-inv-toggle]");
+        if (!btn) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        unlockAudio();
+        this.toggleInventory();
+      },
+      true,
+    );
 
     el.addEventListener("click", () => {
       if (this.ui.inventoryOpen) return;
@@ -457,7 +481,7 @@ export class Game {
     }
 
     if (this.lookDx || this.lookDy) {
-      this.player.applyLook(this.lookDx, this.lookDy, this.isTouch() ? 0.0016 : 0.0012);
+      this.player.applyLook(this.lookDx, this.lookDy, this.isTouch() ? 0.0038 : 0.0028);
       this.lookDx = 0;
       this.lookDy = 0;
     }
@@ -494,7 +518,7 @@ export class Game {
     this.updateMining(dt, hit);
     this.updateUse(hit);
 
-    this.drops.update(dt, this.player.position, this.inventory, () => {
+    this.drops.update(dt, this.player.position, this.inventory, this.world, () => {
       this.ui.renderHotbar();
     });
 
