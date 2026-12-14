@@ -1,14 +1,10 @@
 import * as THREE from "three";
-import { AIR, type BlockId } from "./blocks";
+import { AIR, WATER, type BlockId } from "./blocks";
 import { getAtlasTexture, tileIndexFor, tileUVs, type FaceKind } from "./textures";
-import type { World } from "./world";
+import { CHUNK, chunkKey, type ChunkKey, type World } from "./world";
 
 const LEAVES = 6;
 
-/**
- * Corner quads are CCW when viewed from outside (Three.js FrontSide).
- * UV order: bottom-left, bottom-right, top-right, top-left of the face.
- */
 const AXES: Array<{
   dir: [number, number, number];
   face: FaceKind;
@@ -16,7 +12,6 @@ const AXES: Array<{
   corners: Array<[number, number, number]>;
 }> = [
   {
-    // +Y
     dir: [0, 1, 0],
     face: "top",
     shade: 1,
@@ -28,7 +23,6 @@ const AXES: Array<{
     ],
   },
   {
-    // -Y
     dir: [0, -1, 0],
     face: "bottom",
     shade: 0.62,
@@ -40,7 +34,6 @@ const AXES: Array<{
     ],
   },
   {
-    // +Z
     dir: [0, 0, 1],
     face: "side",
     shade: 0.9,
@@ -52,7 +45,6 @@ const AXES: Array<{
     ],
   },
   {
-    // -Z
     dir: [0, 0, -1],
     face: "side",
     shade: 0.8,
@@ -64,7 +56,6 @@ const AXES: Array<{
     ],
   },
   {
-    // +X (fixed winding)
     dir: [1, 0, 0],
     face: "side",
     shade: 0.95,
@@ -76,7 +67,6 @@ const AXES: Array<{
     ],
   },
   {
-    // -X (fixed winding)
     dir: [-1, 0, 0],
     face: "side",
     shade: 0.78,
@@ -91,7 +81,9 @@ const AXES: Array<{
 
 function faceVisible(id: BlockId, neighbor: BlockId): boolean {
   if (neighbor === AIR) return true;
-  // Draw opaque faces against leaves so canopy gaps don't open terrain holes
+  if (neighbor === WATER && id !== WATER) return true;
+  if (id === WATER && neighbor === WATER) return false;
+  if (id === WATER && neighbor !== AIR) return false;
   if (neighbor === LEAVES && id !== LEAVES) return true;
   return false;
 }
@@ -136,54 +128,6 @@ function vertexAO(
   return 1 - (side1 + side2 + cornerSolid) / 6.5;
 }
 
-function appendMeshData(
-  world: World,
-  filter: (id: BlockId) => boolean,
-  positions: number[],
-  colors: number[],
-  uvs: number[],
-  indices: number[],
-  vertexStart: number,
-): number {
-  let vertex = vertexStart;
-  const size = world.size;
-  const height = world.height;
-
-  for (let y = 0; y < height; y++) {
-    for (let z = 0; z < size; z++) {
-      for (let x = 0; x < size; x++) {
-        const id = world.get(x, y, z) as BlockId;
-        if (id === AIR || !filter(id)) continue;
-
-        for (const axis of AXES) {
-          const nx = x + axis.dir[0];
-          const ny = y + axis.dir[1];
-          const nz = z + axis.dir[2];
-          const neighbor = world.get(nx, ny, nz) as BlockId;
-          if (!faceVisible(id, neighbor)) continue;
-
-          const baseUVs = tileUVs(tileIndexFor(id, axis.face));
-
-          for (let i = 0; i < 4; i++) {
-            const c = axis.corners[i]!;
-            const ao = vertexAO(world, x, y, z, axis.dir[0], axis.dir[1], axis.dir[2], c);
-            const shade = axis.shade * (0.72 + ao * 0.28);
-            positions.push(x + c[0], y + c[1], z + c[2]);
-            colors.push(shade, shade, shade);
-            const uv = baseUVs[i]!;
-            uvs.push(uv[0], uv[1]);
-          }
-
-          indices.push(vertex, vertex + 1, vertex + 2, vertex, vertex + 2, vertex + 3);
-          vertex += 4;
-        }
-      }
-    }
-  }
-
-  return vertex;
-}
-
 function makeGeometry(
   positions: number[],
   colors: number[],
@@ -199,33 +143,92 @@ function makeGeometry(
   return geometry;
 }
 
-/** Opaque terrain + separate leaf mesh (alpha holes, double-sided). */
-export function buildWorldMesh(world: World): THREE.Group {
+function disposeGroup(group: THREE.Group): void {
+  for (const child of [...group.children]) {
+    const mesh = child as THREE.Mesh;
+    mesh.geometry.dispose();
+    const mat = mesh.material;
+    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+    else (mat as THREE.Material).dispose();
+    group.remove(mesh);
+  }
+}
+
+/** Build mesh for one chunk (world coordinates). */
+export function buildChunkMesh(world: World, cx: number, cz: number): THREE.Group {
   const atlas = getAtlasTexture();
   const group = new THREE.Group();
+  group.name = chunkKey(cx, cz);
 
   const oPos: number[] = [];
   const oCol: number[] = [];
   const oUv: number[] = [];
   const oIdx: number[] = [];
-  appendMeshData(world, (id) => id !== LEAVES, oPos, oCol, oUv, oIdx, 0);
-
-  const opaque = new THREE.Mesh(
-    makeGeometry(oPos, oCol, oUv, oIdx),
-    new THREE.MeshLambertMaterial({
-      map: atlas,
-      vertexColors: true,
-    }),
-  );
-  opaque.receiveShadow = true;
-  group.add(opaque);
-
   const lPos: number[] = [];
   const lCol: number[] = [];
   const lUv: number[] = [];
   const lIdx: number[] = [];
-  appendMeshData(world, (id) => id === LEAVES, lPos, lCol, lUv, lIdx, 0);
+  const wPos: number[] = [];
+  const wCol: number[] = [];
+  const wUv: number[] = [];
+  const wIdx: number[] = [];
+  let oVert = 0;
+  let lVert = 0;
+  let wVert = 0;
 
+  const x0 = cx * CHUNK;
+  const z0 = cz * CHUNK;
+  const height = world.height;
+
+  for (let y = 0; y < height; y++) {
+    for (let lz = 0; lz < CHUNK; lz++) {
+      for (let lx = 0; lx < CHUNK; lx++) {
+        const x = x0 + lx;
+        const z = z0 + lz;
+        const id = world.get(x, y, z) as BlockId;
+        if (id === AIR) continue;
+        const isLeaf = id === LEAVES;
+        const isWater = id === WATER;
+        const positions = isWater ? wPos : isLeaf ? lPos : oPos;
+        const colors = isWater ? wCol : isLeaf ? lCol : oCol;
+        const uvs = isWater ? wUv : isLeaf ? lUv : oUv;
+        const indices = isWater ? wIdx : isLeaf ? lIdx : oIdx;
+
+        for (const axis of AXES) {
+          const nx = x + axis.dir[0];
+          const ny = y + axis.dir[1];
+          const nz = z + axis.dir[2];
+          const neighbor = world.get(nx, ny, nz) as BlockId;
+          if (!faceVisible(id, neighbor)) continue;
+
+          const baseUVs = tileUVs(tileIndexFor(id, axis.face));
+          const baseVert = isWater ? wVert : isLeaf ? lVert : oVert;
+
+          for (let i = 0; i < 4; i++) {
+            const c = axis.corners[i]!;
+            const ao = vertexAO(world, x, y, z, axis.dir[0], axis.dir[1], axis.dir[2], c);
+            const shade = axis.shade * (0.72 + ao * 0.28) * (isWater ? 0.92 : 1);
+            positions.push(x + c[0], y + c[1], z + c[2]);
+            colors.push(shade, shade, shade);
+            const uv = baseUVs[i]!;
+            uvs.push(uv[0], uv[1]);
+          }
+          indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+          if (isWater) wVert += 4;
+          else if (isLeaf) lVert += 4;
+          else oVert += 4;
+        }
+      }
+    }
+  }
+
+  if (oPos.length > 0) {
+    const opaque = new THREE.Mesh(
+      makeGeometry(oPos, oCol, oUv, oIdx),
+      new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true }),
+    );
+    group.add(opaque);
+  }
   if (lPos.length > 0) {
     const leaves = new THREE.Mesh(
       makeGeometry(lPos, lCol, lUv, lIdx),
@@ -233,22 +236,94 @@ export function buildWorldMesh(world: World): THREE.Group {
         map: atlas,
         vertexColors: true,
         alphaTest: 0.25,
-        side: THREE.FrontSide,
       }),
     );
     group.add(leaves);
+  }
+  if (wPos.length > 0) {
+    const water = new THREE.Mesh(
+      makeGeometry(wPos, wCol, wUv, wIdx),
+      new THREE.MeshLambertMaterial({
+        map: atlas,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    );
+    group.add(water);
   }
 
   return group;
 }
 
-export function disposeWorldMesh(group: THREE.Group): void {
-  for (const child of group.children) {
-    const mesh = child as THREE.Mesh;
-    mesh.geometry.dispose();
-    const mat = mesh.material;
-    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-    else (mat as THREE.Material).dispose();
+/** Manages per-chunk meshes around the player. */
+export class ChunkRenderer {
+  readonly root = new THREE.Group();
+  private meshes = new Map<ChunkKey, THREE.Group>();
+  private world: World;
+
+  constructor(world: World) {
+    this.world = world;
   }
-  group.clear();
+
+  sync(playerX: number, playerZ: number, viewChunks: number): void {
+    this.world.loadAround(playerX, playerZ, viewChunks);
+    const pcx = Math.floor(playerX / CHUNK);
+    const pcz = Math.floor(playerZ / CHUNK);
+
+    const needed = new Set<ChunkKey>();
+    const freshlyMeshed = new Set<ChunkKey>();
+    for (let dz = -viewChunks; dz <= viewChunks; dz++) {
+      for (let dx = -viewChunks; dx <= viewChunks; dx++) {
+        const cx = pcx + dx;
+        const cz = pcz + dz;
+        const key = chunkKey(cx, cz);
+        needed.add(key);
+        if (!this.meshes.has(key) && this.world.ensureChunk(cx, cz)) {
+          const mesh = buildChunkMesh(this.world, cx, cz);
+          this.meshes.set(key, mesh);
+          this.root.add(mesh);
+          freshlyMeshed.add(key);
+        }
+      }
+    }
+
+    // Remesh dirty (skip ones we just built this frame)
+    for (const key of this.world.takeDirty()) {
+      if (!needed.has(key) || freshlyMeshed.has(key)) continue;
+      const [cx, cz] = key.split(",").map(Number) as [number, number];
+      const old = this.meshes.get(key);
+      if (old) {
+        this.root.remove(old);
+        disposeGroup(old);
+      }
+      if (this.world.ensureChunk(cx, cz)) {
+        const mesh = buildChunkMesh(this.world, cx, cz);
+        this.meshes.set(key, mesh);
+        this.root.add(mesh);
+      }
+    }
+
+    // Unload far chunks' meshes (keep block data)
+    for (const [key, mesh] of [...this.meshes]) {
+      if (needed.has(key)) continue;
+      this.root.remove(mesh);
+      disposeGroup(mesh);
+      this.meshes.delete(key);
+    }
+  }
+
+  remeshDirty(): void {
+    for (const key of this.world.takeDirty()) {
+      if (!this.meshes.has(key)) continue;
+      const [cx, cz] = key.split(",").map(Number) as [number, number];
+      const old = this.meshes.get(key)!;
+      this.root.remove(old);
+      disposeGroup(old);
+      const mesh = buildChunkMesh(this.world, cx, cz);
+      this.meshes.set(key, mesh);
+      this.root.add(mesh);
+    }
+  }
 }
