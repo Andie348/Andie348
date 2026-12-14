@@ -182,14 +182,49 @@ export class World {
           }
         }
 
-        // ores in stone
-        for (let y = 2; y < h - 4; y++) {
+        // Carve caves through stone (keep a crust under the surface)
+        for (let y = 2; y < h - 3; y++) {
+          const idx = this.chunkIndex(lx, y, lz);
+          if (data[idx] !== 3) continue;
+          // Wormy 3D-ish caves via stacked 2D noise
+          const a = valueNoise2(x * 0.07, z * 0.07 + y * 0.11, this.seed + 200);
+          const b = valueNoise2(x * 0.11 + y * 0.08, z * 0.09, this.seed + 211);
+          const c = valueNoise2(x * 0.04, y * 0.14 + z * 0.04, this.seed + 223);
+          const cave = a * 0.45 + b * 0.35 + c * 0.2;
+          // Slightly more open lower down
+          const open = y < 12 ? 0.58 : y < 22 ? 0.62 : 0.66;
+          if (cave > open) data[idx] = AIR;
+        }
+
+        // Ores in remaining stone (richer near caves)
+        for (let y = 2; y < h - 2; y++) {
+          const idx = this.chunkIndex(lx, y, lz);
+          if (data[idx] !== 3) continue;
+          let nearCave = false;
+          for (const [dy, dx, dz] of [
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+          ] as const) {
+            const ny = y + dy;
+            const nx = lx + dx;
+            const nz = lz + dz;
+            if (ny < 0 || ny >= WORLD_HEIGHT || nx < 0 || nx >= CHUNK || nz < 0 || nz >= CHUNK) continue;
+            if (data[this.chunkIndex(nx, ny, nz)] === AIR) {
+              nearCave = true;
+              break;
+            }
+          }
           const n = valueNoise2(x * 0.21, y * 0.17 + z * 0.19, this.seed + 11);
-          if (data[this.chunkIndex(lx, y, lz)] !== 3) continue;
-          if (n > 0.93 && y < 40) data[this.chunkIndex(lx, y, lz)] = 11;
-          else if (n > 0.965 && y < 28) data[this.chunkIndex(lx, y, lz)] = 12;
-          else if (n > 0.982 && y < 18) data[this.chunkIndex(lx, y, lz)] = 13;
-          else if (n > 0.992 && y < 12) data[this.chunkIndex(lx, y, lz)] = 14;
+          const boost = nearCave ? 0.035 : 0;
+          // Rarest first so coal does not swallow iron/gold/diamond
+          if (n > 0.987 - boost && y < 14) data[idx] = 14; // diamond
+          else if (n > 0.97 - boost && y < 20) data[idx] = 13; // gold
+          else if (n > 0.94 - boost && y < 32) data[idx] = 12; // iron
+          else if (n > 0.9 - boost && y < 44) data[idx] = 11; // coal
         }
       }
     }

@@ -31,8 +31,17 @@ function showMenu(): void {
   });
   app.querySelector("#about")!.addEventListener("click", () => {
     note.textContent =
-      "Holz → Bretter → Stöcke/Werkbank. Kohle + Fleisch = gebraten. Spitzhacke abbaut Erze schneller. Herzen/Hunger unten links.";
+      "Holz → Bretter → Stöcke/Werkbank. Kohle + Fleisch = gebraten. Spitzhacke abbaut Erze schneller. Herzen/Hunger oben über der Hotbar.";
   });
+}
+
+function isTouchUi(): boolean {
+  return (
+    matchMedia("(pointer: coarse)").matches ||
+    matchMedia("(hover: none)").matches ||
+    "ontouchstart" in window ||
+    (navigator.maxTouchPoints ?? 0) > 0
+  );
 }
 
 function startGame(): void {
@@ -46,15 +55,19 @@ function startGame(): void {
           <span class="ch-v"></span>
           <span class="ch-dot"></span>
         </div>
-        <button type="button" class="inv-toggle" id="btnInv">Inventar (E)</button>
+        <button type="button" class="inv-toggle" id="btnInv" data-inv-toggle>Inventar (E)</button>
         <div class="hotbar" id="hotbar" aria-label="Hotbar"></div>
       </div>
       <div class="touch-layer" id="touch">
         <div class="look-pad" id="lookPad"></div>
         <div class="joystick" id="joystick"><div class="joystick-knob" id="knob"></div></div>
         <div class="action-btns">
-          <button type="button" class="act place" id="btnPlace" aria-label="Nutzen/Setzen">
+          <button type="button" class="act inv" id="btnInvAction" data-inv-toggle aria-label="Inventar">
             <span class="act-icon" aria-hidden="true">▣</span>
+            <span class="act-label">Inventar</span>
+          </button>
+          <button type="button" class="act place" id="btnPlace" aria-label="Nutzen/Setzen">
+            <span class="act-icon" aria-hidden="true">＋</span>
             <span class="act-label">Nutzen</span>
           </button>
           <button type="button" class="act break" id="btnBreak" aria-label="Abbauen">
@@ -67,6 +80,10 @@ function startGame(): void {
           </button>
         </div>
       </div>
+      <button type="button" class="inv-fab" id="btnInvFab" data-inv-toggle aria-label="Inventar">
+        <span class="act-icon" aria-hidden="true">▣</span>
+        <span class="act-label">Inventar</span>
+      </button>
     </div>
   `;
 
@@ -83,7 +100,20 @@ function startGame(): void {
   });
 
   game.attachUI(hud);
-  app.querySelector("#btnInv")!.addEventListener("click", () => game.toggleInventory());
+
+  const touchUi = isTouchUi();
+  const fab = app.querySelector<HTMLElement>("#btnInvFab");
+  if (fab) fab.classList.toggle("show", touchUi);
+  if (touchUi) document.body.classList.add("touch-ui");
+
+  // Also bind onclick directly so inventar works even if capture listeners fail
+  for (const btn of app.querySelectorAll<HTMLElement>("[data-inv-toggle]")) {
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      game.toggleInventory();
+    };
+  }
 
   wireTouch(game);
   game.start();
@@ -102,8 +132,8 @@ function wireTouch(game: Game): void {
   const origin = { x: 0, y: 0 };
 
   const setKnob = (dx: number, dy: number) => {
-    const max = 52;
-    const dead = 10;
+    const max = 56;
+    const dead = 14;
     const len = Math.hypot(dx, dy);
     if (len < dead) {
       knob.style.transform = "translate(0,0)";
@@ -114,8 +144,8 @@ function wireTouch(game: Game): void {
     const nx = (dx / len) * clamped;
     const ny = (dy / len) * clamped;
     knob.style.transform = `translate(${nx}px, ${ny}px)`;
-    // Soft response after deadzone so walking feels less twitchy
-    const mag = (clamped - dead) / (max - dead);
+    const t = (clamped - dead) / (max - dead);
+    const mag = t * t;
     game.setTouchMove(
       Math.max(-1, Math.min(1, (-ny / clamped) * mag)),
       Math.max(-1, Math.min(1, (nx / clamped) * mag)),
@@ -154,6 +184,7 @@ function wireTouch(game: Game): void {
   });
   lookPad.addEventListener("pointermove", (e) => {
     if (e.pointerId !== lookId) return;
+    if (game.ui?.inventoryOpen) return;
     game.addLook(e.clientX - lastX, e.clientY - lastY);
     lastX = e.clientX;
     lastY = e.clientY;
