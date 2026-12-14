@@ -1,14 +1,11 @@
 import "./style.css";
 import { BLOCKS, HOTBAR } from "./blocks";
 import { Game } from "./game";
+import { tileIndexFor, tilePreviewDataUrl } from "./textures";
 
 const root = document.querySelector<HTMLDivElement>("#app");
 if (!root) throw new Error("#app missing");
 const app: HTMLDivElement = root;
-
-function rgbCss(c: [number, number, number]): string {
-  return `rgb(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)})`;
-}
 
 function showMenu(): void {
   app.innerHTML = `
@@ -63,13 +60,20 @@ function startGame(): void {
 
   HOTBAR.forEach((id, index) => {
     const def = BLOCKS[id]!;
-    const color = def.topColor ?? def.color;
+    const tile = tileIndexFor(id, id === 5 || id === 1 || id === 8 ? "side" : "top");
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "slot";
     btn.title = def.name;
     btn.dataset.index = String(index);
-    btn.innerHTML = `<span class="swatch" style="background:${rgbCss(color)}"></span>`;
+    const img = document.createElement("img");
+    img.className = "swatch";
+    img.alt = def.name;
+    img.width = 32;
+    img.height = 32;
+    img.draggable = false;
+    img.src = tilePreviewDataUrl(tile, 4);
+    btn.appendChild(img);
     hotbar.appendChild(btn);
   });
 
