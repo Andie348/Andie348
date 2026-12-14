@@ -1,0 +1,351 @@
+:root {
+  --ink: #102016;
+  --foam: #f3f6ef;
+  --moss: #2f6b3a;
+  --moss-deep: #1c3d24;
+  --clay: #c47a3a;
+  --sky: #7eb6e0;
+  --panel: rgba(12, 24, 16, 0.72);
+  --line: rgba(243, 246, 239, 0.18);
+  color: var(--foam);
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0c1810;
+}
+
+button,
+.slot {
+  font: inherit;
+  color: inherit;
+}
+
+.menu {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 80% 60% at 70% 20%, rgba(126, 182, 224, 0.35), transparent 55%),
+    radial-gradient(ellipse 70% 50% at 15% 80%, rgba(47, 107, 58, 0.45), transparent 50%),
+    linear-gradient(165deg, #1a3324 0%, #0c1810 45%, #163048 100%);
+}
+
+.menu::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(243, 246, 239, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(243, 246, 239, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle at center, black 30%, transparent 75%);
+  animation: drift 28s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(48px, 48px, 0);
+  }
+}
+
+.menu-card {
+  position: relative;
+  z-index: 1;
+  width: min(520px, calc(100% - 2rem));
+  padding: 2.4rem 2rem 2rem;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(20, 40, 28, 0.88), rgba(10, 18, 14, 0.92));
+  backdrop-filter: blur(10px);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+  animation: rise 0.7s ease-out both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.brand {
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-weight: 800;
+  font-size: clamp(3rem, 10vw, 4.4rem);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  margin: 0 0 0.6rem;
+  background: linear-gradient(120deg, #f3f6ef 10%, #8fd49a 55%, #c47a3a 120%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tagline {
+  margin: 0 0 1.8rem;
+  color: #c5d2c8;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  max-width: 28ch;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.btn {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0.85rem 1.25rem;
+  border-radius: 0.35rem;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #3f8f4d, #2f6b3a);
+  color: #f3f6ef;
+  font-weight: 600;
+  box-shadow: 0 10px 24px rgba(47, 107, 58, 0.35);
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, #4aa35a, #357a42);
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: #d5e0d8;
+}
+
+.btn-ghost:hover {
+  border-color: rgba(243, 246, 239, 0.35);
+}
+
+.controls-note {
+  margin: 1.5rem 0 0;
+  color: #9aada1;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+}
+
+.crosshair::before,
+.crosshair::after {
+  content: "";
+  position: absolute;
+  background: rgba(243, 246, 239, 0.9);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.crosshair::before {
+  left: 7px;
+  top: 0;
+  width: 2px;
+  height: 16px;
+}
+
+.crosshair::after {
+  left: 0;
+  top: 7px;
+  width: 16px;
+  height: 2px;
+}
+
+.hint {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: #d7e2db;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  max-width: calc(100% - 2rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hotbar {
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.4rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  pointer-events: auto;
+}
+
+.slot {
+  width: 48px;
+  height: 48px;
+  border: 2px solid transparent;
+  border-radius: 0.35rem;
+  background: rgba(255, 255, 255, 0.06);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.slot.active {
+  border-color: #f3f6ef;
+  box-shadow: inset 0 0 0 1px rgba(196, 122, 58, 0.7);
+}
+
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 0.2rem;
+  box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.18);
+}
+
+.game-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.game-shell canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.touch-layer > * {
+  pointer-events: auto;
+}
+
+.joystick {
+  position: absolute;
+  left: 1.2rem;
+  bottom: 5.5rem;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(12, 24, 16, 0.35);
+  border: 1px solid var(--line);
+  touch-action: none;
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: rgba(243, 246, 239, 0.28);
+  border: 1px solid rgba(243, 246, 239, 0.35);
+}
+
+.look-pad {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 55%;
+  height: 70%;
+  touch-action: none;
+}
+
+.action-btns {
+  position: absolute;
+  right: 1.2rem;
+  bottom: 5.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.action-btns button {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(12, 24, 16, 0.45);
+  color: #f3f6ef;
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+@media (pointer: fine) {
+  .touch-layer {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .menu-card {
+    padding: 1.8rem 1.3rem 1.4rem;
+  }
+
+  .slot {
+    width: 40px;
+    height: 40px;
+  }
+
+  .swatch {
+    width: 22px;
+    height: 22px;
+  }
+}
