@@ -1,1 +1,18 @@
 # Andie348
+
+Web-Projekte:
+
+| Ordner | Beschreibung |
+|--------|--------------|
+| `farbblick/` | Farben erkennen & Sehhilfe für Arbeitsblätter |
+| `himmelsstuermer/` | Browser-Spiel |
+| `nachtschule/` | Horror-Schule im Browser |
+| `cuboria/` | Minecraft-ähnliches Voxel-Spiel (Vite + Three.js) |
+
+## Cuboria lokal starten
+
+```bash
+cd cuboria
+npm install
+npm run dev
+```
