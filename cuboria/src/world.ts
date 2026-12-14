@@ -93,6 +93,35 @@ export class World {
         this.placeTree(x, h + 1, z);
       }
     }
+
+    this.scatterOres(heights);
+  }
+
+  private scatterOres(heights: Int16Array): void {
+    const veins: Array<{ id: BlockId; chance: number; minY: number; maxY: number; size: number }> = [
+      { id: 11, chance: 0.12, minY: 2, maxY: 40, size: 5 }, // coal
+      { id: 12, chance: 0.07, minY: 2, maxY: 28, size: 4 }, // iron
+      { id: 13, chance: 0.035, minY: 2, maxY: 18, size: 3 }, // gold
+      { id: 14, chance: 0.015, minY: 2, maxY: 12, size: 3 }, // diamond
+    ];
+
+    for (let z = 1; z < WORLD_SIZE - 1; z++) {
+      for (let x = 1; x < WORLD_SIZE - 1; x++) {
+        const surface = heights[z * WORLD_SIZE + x]!;
+        for (const vein of veins) {
+          const n = valueNoise2(x * 0.19 + vein.id, z * 0.19, this.seed + vein.id * 17);
+          if (n > vein.chance) continue;
+          const y0 = vein.minY + Math.floor(n * (Math.min(vein.maxY, surface - 4) - vein.minY));
+          if (y0 < vein.minY || y0 >= surface - 3) continue;
+          for (let i = 0; i < vein.size; i++) {
+            const ox = x + ((i * 3) % 3) - 1;
+            const oy = y0 + ((i * 5) % 3) - 1;
+            const oz = z + ((i * 7) % 3) - 1;
+            if (this.get(ox, oy, oz) === 3) this.set(ox, oy, oz, vein.id);
+          }
+        }
+      }
+    }
   }
 
   private placeTree(x: number, y: number, z: number): void {

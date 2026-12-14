@@ -16,9 +16,30 @@ export class Player {
   pitch = 0;
   onGround = false;
   flying = false;
+  health = 20;
+  hunger = 20;
+  readonly maxHealth = 20;
+  readonly maxHunger = 20;
+  private hungerAcc = 0;
+  private fallStartY = 0;
+  private wasGrounded = true;
 
   constructor(spawn: { x: number; y: number; z: number }) {
     this.position.set(spawn.x, spawn.y, spawn.z);
+    this.fallStartY = spawn.y;
+  }
+
+  heal(n: number): void {
+    this.health = Math.min(this.maxHealth, this.health + n);
+  }
+
+  feed(n: number): void {
+    this.hunger = Math.min(this.maxHunger, this.hunger + n);
+  }
+
+  hurt(n: number): void {
+    if (this.flying) return;
+    this.health = Math.max(0, this.health - n);
   }
 
   get eye(): THREE.Vector3 {
@@ -70,6 +91,23 @@ export class Player {
     this.moveAxis(world, this.velocity.x * dt, 0);
     this.moveAxis(world, 0, this.velocity.z * dt);
     this.moveY(world, this.velocity.y * dt);
+
+    // Hunger drain
+    const moving = wish.lengthSq() > 0;
+    this.hungerAcc += dt * (input.sprint && moving ? 0.35 : moving ? 0.08 : 0.02);
+    if (this.hungerAcc >= 1) {
+      this.hungerAcc = 0;
+      if (this.hunger > 0) this.hunger = Math.max(0, this.hunger - 1);
+      else this.hurt(1);
+    }
+
+    // Fall damage
+    if (!this.onGround && this.wasGrounded) this.fallStartY = this.position.y;
+    if (this.onGround && !this.wasGrounded) {
+      const fallen = this.fallStartY - this.position.y;
+      if (fallen > 3.5) this.hurt(Math.floor(fallen - 3));
+    }
+    this.wasGrounded = this.onGround;
   }
 
   private moveAxis(world: World, dx: number, dz: number): void {
