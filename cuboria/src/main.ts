@@ -102,8 +102,8 @@ function wireTouch(game: Game): void {
   const origin = { x: 0, y: 0 };
 
   const setKnob = (dx: number, dy: number) => {
-    const max = 52;
-    const dead = 10;
+    const max = 56;
+    const dead = 14;
     const len = Math.hypot(dx, dy);
     if (len < dead) {
       knob.style.transform = "translate(0,0)";
@@ -114,8 +114,9 @@ function wireTouch(game: Game): void {
     const nx = (dx / len) * clamped;
     const ny = (dy / len) * clamped;
     knob.style.transform = `translate(${nx}px, ${ny}px)`;
-    // Soft response after deadzone so walking feels less twitchy
-    const mag = (clamped - dead) / (max - dead);
+    // Ease-in after deadzone (quadratic) for gentler walking
+    const t = (clamped - dead) / (max - dead);
+    const mag = t * t;
     game.setTouchMove(
       Math.max(-1, Math.min(1, (-ny / clamped) * mag)),
       Math.max(-1, Math.min(1, (nx / clamped) * mag)),
@@ -154,7 +155,8 @@ function wireTouch(game: Game): void {
   });
   lookPad.addEventListener("pointermove", (e) => {
     if (e.pointerId !== lookId) return;
-    game.addLook(e.clientX - lastX, e.clientY - lastY);
+    // Slight damping on touch look
+    game.addLook((e.clientX - lastX) * 0.82, (e.clientY - lastY) * 0.82);
     lastX = e.clientX;
     lastY = e.clientY;
   });
