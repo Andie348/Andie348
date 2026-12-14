@@ -270,12 +270,25 @@ button,
 .swatch {
   width: 36px;
   height: 36px;
+  max-width: 36px;
+  max-height: 36px;
+  object-fit: contain;
   border-radius: 0.15rem;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.22);
   display: block;
   pointer-events: none;
+  flex-shrink: 0;
+}
+
+.inv-slot .swatch,
+.slot .swatch,
+.cursor-ghost .swatch {
+  width: 32px;
+  height: 32px;
+  max-width: 32px;
+  max-height: 32px;
 }
 
 .swatch.empty {
@@ -306,8 +319,8 @@ button,
   inset: 0;
 }
 
-.game-shell canvas,
-#viewport canvas {
+/* Only the WebGL view — not inventory preview canvases */
+#viewport > canvas {
   display: block;
   width: 100%;
   height: 100%;

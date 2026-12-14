@@ -10,14 +10,18 @@ function iconFor(id: BlockId): string {
   return tilePreviewDataUrl(tileIndexFor(id, face), 2);
 }
 
-function fillSlotEl(el: HTMLElement, slot: Slot, selected = false): void {
-  el.className = "inv-slot" + (selected ? " active" : "") + (slot.count <= 0 ? " empty" : "");
+function fillSlotEl(el: HTMLElement, slot: Slot, selected = false, baseClass = "inv-slot"): void {
+  const extras = (selected ? " active" : "") + (slot.count <= 0 ? " empty" : "");
+  el.className = `${baseClass}${extras}`;
   el.title = slot.count > 0 ? `${BLOCKS[slot.id]?.name ?? "?"} ×${slot.count}` : "";
   el.innerHTML = "";
   if (slot.count > 0 && slot.id) {
     const img = document.createElement("img");
     img.className = "swatch";
     img.draggable = false;
+    img.alt = "";
+    img.width = 32;
+    img.height = 32;
     img.src = iconFor(slot.id);
     el.appendChild(img);
     const c = document.createElement("span");
@@ -131,19 +135,7 @@ export class GameUI {
       btn.type = "button";
       btn.className = "slot" + (i === this.inv.selected ? " active" : "");
       btn.dataset.index = String(i);
-      fillSlotEl(btn, slot, i === this.inv.selected);
-      btn.className = "slot" + (i === this.inv.selected ? " active" : "");
-      if (slot.count > 0) {
-        const img = document.createElement("img");
-        img.className = "swatch";
-        img.draggable = false;
-        img.src = iconFor(slot.id);
-        btn.appendChild(img);
-        const c = document.createElement("span");
-        c.className = "count";
-        c.textContent = String(slot.count);
-        btn.appendChild(c);
-      }
+      fillSlotEl(btn, slot, i === this.inv.selected, "slot");
       btn.addEventListener("click", () => {
         this.inv.select(i);
         this.onChange();
@@ -260,11 +252,10 @@ export class GameUI {
 
   private renderCursorGhost(): void {
     if (this.cursor.count <= 0) {
-      this.cursorGhost.classList.add("hidden");
+      this.cursorGhost.className = "cursor-ghost hidden";
       this.cursorGhost.innerHTML = "";
       return;
     }
-    this.cursorGhost.classList.remove("hidden");
-    fillSlotEl(this.cursorGhost, this.cursor);
+    fillSlotEl(this.cursorGhost, this.cursor, false, "cursor-ghost");
   }
 }

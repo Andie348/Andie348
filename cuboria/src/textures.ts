@@ -41,6 +41,7 @@ export const TEX = {
   woodPick: 29,
   rawBeef: 30,
   cookedBeef: 31,
+  water: 32,
 } as const;
 
 type Rgb = [number, number, number];
@@ -236,6 +237,12 @@ function paintCobble(lx: number, ly: number): Rgb {
   return noiseVary(base, lx, ly, 221, 0.05);
 }
 
+function paintWater(lx: number, ly: number): Rgb {
+  const wave = Math.sin(lx * 0.9 + ly * 0.35) * 0.5 + 0.5;
+  const base: Rgb = wave > 0.55 ? [55, 130, 200] : [40, 105, 175];
+  return noiseVary(base, lx, ly, 310, 0.04);
+}
+
 function paintItemBlob(lx: number, ly: number, color: Rgb, edge: Rgb): Rgb | null {
   const cx = 7.5;
   const cy = 7.5;
@@ -346,6 +353,7 @@ export function getAtlasCanvas(): HTMLCanvasElement {
   fillTile(data, atlasW, TEX.woodPick, paintPick);
   fillTile(data, atlasW, TEX.rawBeef, (x, y) => paintMeat(x, y, false));
   fillTile(data, atlasW, TEX.cookedBeef, (x, y) => paintMeat(x, y, true));
+  fillTile(data, atlasW, TEX.water, paintWater);
 
   ctx.putImageData(image, 0, 0);
   cachedCanvas = canvas;
@@ -420,6 +428,8 @@ export function tileIndexFor(blockId: BlockId, face: FaceKind): number {
       return TEX.rawBeef;
     case 23:
       return TEX.cookedBeef;
+    case 24:
+      return TEX.water;
     default:
       return TEX.stone;
   }

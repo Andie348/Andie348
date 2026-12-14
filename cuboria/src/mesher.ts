@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { AIR, type BlockId } from "./blocks";
+import { AIR, WATER, type BlockId } from "./blocks";
 import { getAtlasTexture, tileIndexFor, tileUVs, type FaceKind } from "./textures";
 import { CHUNK, chunkKey, type ChunkKey, type World } from "./world";
 
@@ -81,6 +81,9 @@ const AXES: Array<{
 
 function faceVisible(id: BlockId, neighbor: BlockId): boolean {
   if (neighbor === AIR) return true;
+  if (neighbor === WATER && id !== WATER) return true;
+  if (id === WATER && neighbor === WATER) return false;
+  if (id === WATER && neighbor !== AIR) return false;
   if (neighbor === LEAVES && id !== LEAVES) return true;
   return false;
 }
@@ -165,8 +168,13 @@ export function buildChunkMesh(world: World, cx: number, cz: number): THREE.Grou
   const lCol: number[] = [];
   const lUv: number[] = [];
   const lIdx: number[] = [];
+  const wPos: number[] = [];
+  const wCol: number[] = [];
+  const wUv: number[] = [];
+  const wIdx: number[] = [];
   let oVert = 0;
   let lVert = 0;
+  let wVert = 0;
 
   const x0 = cx * CHUNK;
   const z0 = cz * CHUNK;
@@ -180,10 +188,11 @@ export function buildChunkMesh(world: World, cx: number, cz: number): THREE.Grou
         const id = world.get(x, y, z) as BlockId;
         if (id === AIR) continue;
         const isLeaf = id === LEAVES;
-        const positions = isLeaf ? lPos : oPos;
-        const colors = isLeaf ? lCol : oCol;
-        const uvs = isLeaf ? lUv : oUv;
-        const indices = isLeaf ? lIdx : oIdx;
+        const isWater = id === WATER;
+        const positions = isWater ? wPos : isLeaf ? lPos : oPos;
+        const colors = isWater ? wCol : isLeaf ? lCol : oCol;
+        const uvs = isWater ? wUv : isLeaf ? lUv : oUv;
+        const indices = isWater ? wIdx : isLeaf ? lIdx : oIdx;
 
         for (const axis of AXES) {
           const nx = x + axis.dir[0];
@@ -193,19 +202,20 @@ export function buildChunkMesh(world: World, cx: number, cz: number): THREE.Grou
           if (!faceVisible(id, neighbor)) continue;
 
           const baseUVs = tileUVs(tileIndexFor(id, axis.face));
-          const baseVert = isLeaf ? lVert : oVert;
+          const baseVert = isWater ? wVert : isLeaf ? lVert : oVert;
 
           for (let i = 0; i < 4; i++) {
             const c = axis.corners[i]!;
             const ao = vertexAO(world, x, y, z, axis.dir[0], axis.dir[1], axis.dir[2], c);
-            const shade = axis.shade * (0.72 + ao * 0.28);
+            const shade = axis.shade * (0.72 + ao * 0.28) * (isWater ? 0.92 : 1);
             positions.push(x + c[0], y + c[1], z + c[2]);
             colors.push(shade, shade, shade);
             const uv = baseUVs[i]!;
             uvs.push(uv[0], uv[1]);
           }
           indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
-          if (isLeaf) lVert += 4;
+          if (isWater) wVert += 4;
+          else if (isLeaf) lVert += 4;
           else oVert += 4;
         }
       }
@@ -229,6 +239,19 @@ export function buildChunkMesh(world: World, cx: number, cz: number): THREE.Grou
       }),
     );
     group.add(leaves);
+  }
+  if (wPos.length > 0) {
+    const water = new THREE.Mesh(
+      makeGeometry(wPos, wCol, wUv, wIdx),
+      new THREE.MeshLambertMaterial({
+        map: atlas,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    );
+    group.add(water);
   }
 
   return group;

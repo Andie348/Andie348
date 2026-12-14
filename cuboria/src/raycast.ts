@@ -1,5 +1,5 @@
 import type { World } from "./world";
-import { AIR } from "./blocks";
+import { AIR, BLOCKS, WATER } from "./blocks";
 import type { Player } from "./player";
 
 export interface Hit {
@@ -51,7 +51,9 @@ export function raycast(world: World, player: Player, maxDist = 5.5): Hit | null
 
   for (let i = 0; i < 48; i++) {
     const block = world.get(x, y, z);
-    if (block !== AIR) {
+    // Skip air and fluids so you can aim through water
+    const passThrough = block === AIR || block === WATER || !(BLOCKS[block]?.solid);
+    if (!passThrough) {
       // Never break the voxel the camera is currently inside — advance once.
       if (!skippedStart && i === 0) {
         skippedStart = true;

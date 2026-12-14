@@ -222,7 +222,19 @@ export const BLOCKS: Record<BlockId, BlockDef> = {
     drops: 23,
     food: 10,
   },
+  24: {
+    id: 24,
+    name: "Wasser",
+    color: [0.2, 0.45, 0.75],
+    solid: false,
+    placeable: false,
+    breakable: false,
+    hardness: 0,
+    drops: 0,
+  },
 };
+
+export const WATER = 24;
 
 export const HOTBAR_SIZE = 9;
 export const INV_SIZE = 36; // 9 hotbar + 27 storage

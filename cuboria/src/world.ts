@@ -1,4 +1,4 @@
-import { AIR, type BlockId } from "./blocks";
+import { AIR, BLOCKS, WATER, type BlockId } from "./blocks";
 import { fbm2, valueNoise2 } from "./noise";
 
 /** Chunk edge length in blocks. */
@@ -28,8 +28,9 @@ export class World {
   /** Generation profile — varies per seed so each map feels custom. */
   readonly profile: {
     hillScale: number;
-    treeDensity: number;
+    treeChance: number;
     seaBias: number;
+    lakeAmp: number;
     name: string;
   };
 
@@ -40,10 +41,11 @@ export class World {
     this.seed = seed;
     const r = valueNoise2(seed % 1000, (seed / 1000) % 1000, 7);
     this.profile = {
-      hillScale: 10 + r * 14,
-      treeDensity: 0.78 + r * 0.14,
-      seaBias: -2 + r * 4,
-      name: ["Ebenen", "Hügelreich", "Hochland", "Küstenland", "Bergwald"][Math.floor(r * 5)]!,
+      hillScale: 8 + r * 10,
+      treeChance: 0.045 + r * 0.05,
+      seaBias: -1 + r * 2.5,
+      lakeAmp: 3.5 + r * 3,
+      name: ["Ebenen", "Hügelreich", "Seenland", "Küstenland", "Bergwald"][Math.floor(r * 5)]!,
     };
   }
 
@@ -89,7 +91,6 @@ export class World {
     const lz = z - cz * CHUNK;
     data[this.chunkIndex(lx, y, lz)] = id;
     this.markDirty(cx, cz);
-    // Neighbor faces may need remesh
     if (lx === 0) this.markDirty(cx - 1, cz);
     if (lx === CHUNK - 1) this.markDirty(cx + 1, cz);
     if (lz === 0) this.markDirty(cx, cz - 1);
@@ -98,7 +99,8 @@ export class World {
   }
 
   isSolid(x: number, y: number, z: number): boolean {
-    return this.get(x, y, z) !== AIR;
+    const id = this.get(x, y, z);
+    return BLOCKS[id]?.solid ?? false;
   }
 
   markDirty(cx: number, cz: number): void {
@@ -112,7 +114,6 @@ export class World {
     return list;
   }
 
-  /** Ensure chunks around a world position exist. */
   loadAround(wx: number, wz: number, radius = VIEW_CHUNKS): void {
     const pcx = worldToChunk(wx);
     const pcz = worldToChunk(wz);
@@ -123,17 +124,28 @@ export class World {
     }
   }
 
+  /**
+   * Local-scale height so grass/hills/lakes appear within a short walk
+   * (noise freqs tuned like the old ~96 map, not stretched across 960).
+   */
   private heightAt(x: number, z: number): number {
-    const nx = x / WORLD_SIZE;
-    const nz = z / WORLD_SIZE;
-    const continent = fbm2(nx * 2.4 + this.seed * 0.0001, nz * 2.4, this.seed, 5);
-    const detail = fbm2(nx * 9, nz * 9, this.seed + 7, 3);
-    const ridge = Math.abs(fbm2(nx * 3.2, nz * 3.2, this.seed + 19, 3) - 0.5) * 2;
-    let h =
+    const n1 = fbm2(x * 0.018 + this.seed * 0.0001, z * 0.018, this.seed, 5);
+    const n2 = fbm2(x * 0.055, z * 0.055, this.seed + 7, 3);
+    const ridge = Math.abs(fbm2(x * 0.03, z * 0.03, this.seed + 19, 3) - 0.5) * 2;
+    // Lakes: soft basins carved into the land
+    const lake = fbm2(x * 0.014, z * 0.014, this.seed + 91, 4);
+    const basin = lake > 0.55 ? (lake - 0.55) * this.profile.lakeAmp * 5 : 0;
+
+    const h = Math.floor(
       SEA_LEVEL +
-      this.profile.seaBias +
-      Math.floor(continent * this.profile.hillScale + detail * 5 + ridge * 5 - 4);
-    return Math.max(4, Math.min(WORLD_HEIGHT - 8, h));
+        this.profile.seaBias +
+        n1 * this.profile.hillScale +
+        n2 * 4.5 +
+        ridge * 3.5 -
+        3 -
+        basin,
+    );
+    return Math.max(3, Math.min(WORLD_HEIGHT - 8, h));
   }
 
   private generateChunk(cx: number, cz: number, data: Uint8Array): void {
@@ -151,15 +163,23 @@ export class World {
         for (let y = 0; y <= h; y++) {
           let id: BlockId = 3;
           if (y === h) {
-            if (h <= SEA_LEVEL + 1) id = 4;
-            else if (h >= SEA_LEVEL + 16) id = 8;
-            else id = 1;
+            if (h < SEA_LEVEL) id = 4; // lake/ocean floor sand
+            else if (h <= SEA_LEVEL + 1) id = 4; // beach
+            else if (h >= SEA_LEVEL + 18) id = 8; // snow peaks
+            else id = 1; // grass
           } else if (y >= h - 3) {
-            id = h <= SEA_LEVEL + 1 ? 4 : 2;
+            id = h <= SEA_LEVEL + 1 ? 4 : 2; // sand or dirt
           } else {
             id = 3;
           }
           data[this.chunkIndex(lx, y, lz)] = id;
+        }
+
+        // Fill water up to sea level (oceans + lakes)
+        if (h < SEA_LEVEL) {
+          for (let y = h + 1; y <= SEA_LEVEL; y++) {
+            data[this.chunkIndex(lx, y, lz)] = WATER;
+          }
         }
 
         // ores in stone
@@ -174,17 +194,19 @@ export class World {
       }
     }
 
-    // Trees
+    // Trees on grass — denser, local noise
     for (let lz = 2; lz < CHUNK - 2; lz++) {
       for (let lx = 2; lx < CHUNK - 2; lx++) {
         const x = ox + lx;
         const z = oz + lz;
         const h = heights[lz * CHUNK + lx]!;
-        if (h <= SEA_LEVEL + 1 || h >= SEA_LEVEL + 15) continue;
+        if (h <= SEA_LEVEL + 1 || h >= SEA_LEVEL + 16) continue;
         if (data[this.chunkIndex(lx, h, lz)] !== 1) continue;
-        const n = valueNoise2(x * 0.37, z * 0.37, this.seed + 42);
-        if (n < this.profile.treeDensity) continue;
-        if (valueNoise2(x, z, this.seed + 99) < 0.5) continue;
+        const n = valueNoise2(x * 0.9, z * 0.9, this.seed + 42);
+        if (n > this.profile.treeChance) continue;
+        // Slight clustering
+        const cluster = valueNoise2(x * 0.05, z * 0.05, this.seed + 77);
+        if (cluster < 0.35 && n > this.profile.treeChance * 0.45) continue;
         this.placeTreeInChunk(data, lx, h + 1, lz);
       }
     }
@@ -214,13 +236,12 @@ export class World {
   }
 
   findSpawn(): { x: number; y: number; z: number } {
-    // Load center chunks first
     const cx = (MAP_CHUNKS / 2) | 0;
     const cz = (MAP_CHUNKS / 2) | 0;
     this.loadAround(cx * CHUNK + 8, cz * CHUNK + 8, 2);
     const wx = cx * CHUNK + 8;
     const wz = cz * CHUNK + 8;
-    for (let r = 0; r < 40; r++) {
+    for (let r = 0; r < 60; r++) {
       for (let dz = -r; dz <= r; dz++) {
         for (let dx = -r; dx <= r; dx++) {
           const x = wx + dx;
@@ -228,7 +249,24 @@ export class World {
           if (!this.inBounds(x, 0, z)) continue;
           for (let y = WORLD_HEIGHT - 2; y >= 1; y--) {
             if (this.isSolid(x, y, z) && !this.isSolid(x, y + 1, z) && !this.isSolid(x, y + 2, z)) {
-              if (y > SEA_LEVEL) return { x: x + 0.5, y: y + 2.1, z: z + 0.5 };
+              const surface = this.get(x, y, z);
+              // Prefer grass inland, not beach/water
+              if (y > SEA_LEVEL && surface === 1) return { x: x + 0.5, y: y + 2.1, z: z + 0.5 };
+            }
+          }
+        }
+      }
+    }
+    // Fallback any dry land
+    for (let r = 0; r < 80; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = wx + dx;
+          const z = wz + dz;
+          if (!this.inBounds(x, 0, z)) continue;
+          for (let y = WORLD_HEIGHT - 2; y >= 1; y--) {
+            if (this.isSolid(x, y, z) && !this.isSolid(x, y + 1, z) && this.get(x, y + 1, z) !== WATER) {
+              if (y >= SEA_LEVEL) return { x: x + 0.5, y: y + 2.1, z: z + 0.5 };
             }
           }
         }
