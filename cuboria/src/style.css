@@ -164,7 +164,7 @@ button,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 5;
+  z-index: 12;
 }
 
 .crosshair {
@@ -338,6 +338,16 @@ button,
   pointer-events: auto;
 }
 
+/* While inventory is open, don't let look/joystick steal taps */
+body.inv-open .touch-layer > * {
+  pointer-events: none;
+}
+
+body.inv-open .touch-layer .act.inv {
+  pointer-events: auto;
+  z-index: 25;
+}
+
 .joystick {
   position: absolute;
   left: max(1rem, env(safe-area-inset-left));
@@ -371,9 +381,10 @@ button,
 .look-pad {
   position: absolute;
   right: 0;
-  top: 0;
-  width: 58%;
-  height: 62%;
+  /* Leave the top-right Inventar button free */
+  top: 3.6rem;
+  width: 55%;
+  height: calc(58% - 3.6rem);
   touch-action: none;
 }
 
@@ -449,6 +460,12 @@ button,
     padding: 0.4rem;
   }
 
+  .vitals {
+    bottom: calc(5.1rem + env(safe-area-inset-bottom));
+    width: min(480px, calc(100% - 1.5rem));
+    gap: 1rem;
+  }
+
   .slot {
     width: 50px;
     height: 50px;
@@ -463,6 +480,11 @@ button,
 @media (max-width: 640px) {
   .menu-card {
     padding: 1.8rem 1.3rem 1.4rem;
+  }
+
+  .vitals {
+    bottom: calc(4.7rem + env(safe-area-inset-bottom));
+    width: min(420px, calc(100% - 1rem));
   }
 
   .slot {
@@ -488,13 +510,26 @@ button,
 
 .vitals {
   position: absolute;
-  left: max(0.8rem, env(safe-area-inset-left));
-  bottom: calc(5.2rem + env(safe-area-inset-bottom));
+  left: 50%;
+  bottom: calc(5.65rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.4rem;
+  width: min(520px, calc(100% - 2rem));
   pointer-events: none;
   z-index: 6;
+}
+
+.vitals .hearts {
+  justify-content: flex-start;
+}
+
+.vitals .foods {
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 .bar-row {
@@ -520,14 +555,21 @@ button,
   right: max(0.8rem, env(safe-area-inset-right));
   top: max(0.75rem, env(safe-area-inset-top));
   pointer-events: auto;
-  z-index: 7;
+  z-index: 15;
   border: 1px solid var(--line);
   background: var(--panel);
   color: #e8f0ea;
   border-radius: 0.45rem;
-  padding: 0.45rem 0.7rem;
+  padding: 0.55rem 0.85rem;
   font-weight: 600;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  min-height: 44px;
+}
+
+.act.inv {
+  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
 }
 
 .inv-panel {
