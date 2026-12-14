@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { AIR, BLOCKS, HOTBAR, type BlockId } from "./blocks";
-import { buildWorldMesh } from "./mesher";
+import { buildWorldMesh, disposeWorldMesh } from "./mesher";
 import { Player } from "./player";
 import { raycast } from "./raycast";
 import { World } from "./world";
@@ -18,7 +18,7 @@ export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly highlight: THREE.LineSegments;
 
-  private terrain: THREE.Mesh;
+  private terrain: THREE.Group;
   private dirty = false;
   private keys = new Set<string>();
   private hotbarIndex = 0;
@@ -43,31 +43,36 @@ export class Game {
     this.player = new Player(this.world.findSpawn());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x87b7e0);
-    this.scene.fog = new THREE.Fog(0x87b7e0, 40, 90);
+    this.scene.background = this.makeSkyTexture();
+    this.scene.fog = new THREE.FogExp2(0xa3cce8, 0.011);
 
-    this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 200);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.camera = new THREE.PerspectiveCamera(72, 1, 0.05, 220);
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      powerPreference: "high-performance",
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     canvasHost.appendChild(this.renderer.domElement);
 
-    const ambient = new THREE.AmbientLight(0xb8c8d8, 0.55);
+    const ambient = new THREE.AmbientLight(0xd5e4f2, 0.62);
     this.scene.add(ambient);
-    this.sun = new THREE.DirectionalLight(0xfff2d6, 1.05);
-    this.sun.position.set(40, 80, 20);
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 1.15);
+    this.sun.position.set(55, 90, 30);
     this.scene.add(this.sun);
 
-    const hemi = new THREE.HemisphereLight(0x9ec8ff, 0x3d5a3a, 0.35);
+    const hemi = new THREE.HemisphereLight(0xa8d0ff, 0x4a6b3a, 0.42);
     this.scene.add(hemi);
 
     this.terrain = buildWorldMesh(this.world);
     this.scene.add(this.terrain);
 
-    const edge = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.001, 1.001, 1.001));
+    const edge = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002));
     this.highlight = new THREE.LineSegments(
       edge,
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+      new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.92 }),
     );
     this.highlight.visible = false;
     this.scene.add(this.highlight);
@@ -129,6 +134,25 @@ export class Game {
 
   private isTouch(): boolean {
     return matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+  }
+
+  private makeSkyTexture(): THREE.Texture {
+    const c = document.createElement("canvas");
+    c.width = 4;
+    c.height = 256;
+    const ctx = c.getContext("2d")!;
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, "#5ea0d8");
+    g.addColorStop(0.45, "#8ec4ea");
+    g.addColorStop(0.75, "#c5dff2");
+    g.addColorStop(1, "#e7f0e4");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 4, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private bindInput(): void {
@@ -193,8 +217,7 @@ export class Game {
 
   private rebuildTerrain(): void {
     this.scene.remove(this.terrain);
-    this.terrain.geometry.dispose();
-    (this.terrain.material as THREE.Material).dispose();
+    disposeWorldMesh(this.terrain);
     this.terrain = buildWorldMesh(this.world);
     this.scene.add(this.terrain);
     this.dirty = false;

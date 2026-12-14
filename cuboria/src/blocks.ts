@@ -74,18 +74,3 @@ export const BLOCKS: Record<BlockId, BlockDef> = {
 };
 
 export const HOTBAR: BlockId[] = [1, 2, 3, 4, 5, 6, 7, 8];
-
-export function faceColor(id: BlockId, face: "top" | "bottom" | "side"): [number, number, number] {
-  const def = BLOCKS[id];
-  if (!def) return [1, 0, 1];
-  if (face === "top" && def.topColor) return def.topColor;
-  if (face === "bottom" && def.topColor) return def.color;
-  if (face === "side" && def.topColor) {
-    return [
-      (def.color[0] + (def.topColor[0] ?? def.color[0])) * 0.5,
-      (def.color[1] + (def.topColor[1] ?? def.color[1])) * 0.5,
-      (def.color[2] + (def.topColor[2] ?? def.color[2])) * 0.5,
-    ];
-  }
-  return def.color;
-}
