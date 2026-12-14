@@ -577,7 +577,8 @@ body.inv-open .touch-layer > * {
 }
 
 .bag-btn.is-open {
-  background: linear-gradient(180deg, #7a4a4a 0%, #4a2828 100%);
+  /* Panel has its own Schließen — hide to avoid overlap */
+  display: none;
 }
 
 .bag-btn-label {
