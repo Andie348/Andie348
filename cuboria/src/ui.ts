@@ -31,10 +31,16 @@ function fillSlotEl(el: HTMLElement, slot: Slot, selected = false, baseClass = "
   }
 }
 
+export type InventoryHooks = {
+  onOpen: () => void;
+  onClose: () => void;
+};
+
 export class GameUI {
   private vitals: HTMLElement;
   private hotbar: HTMLElement;
   private invPanel: HTMLElement;
+  private bagBtn: HTMLButtonElement;
   private craftLabel: HTMLElement;
   private craftGrid: HTMLElement;
   private craftResult: HTMLElement;
@@ -46,10 +52,12 @@ export class GameUI {
   cursor: Slot = { id: AIR, count: 0 };
   private inv: Inventory;
   private onChange: () => void;
+  private hooks: InventoryHooks;
 
-  constructor(hud: HTMLElement, inv: Inventory, onChange: () => void) {
+  constructor(hud: HTMLElement, inv: Inventory, onChange: () => void, hooks: InventoryHooks) {
     this.inv = inv;
     this.onChange = onChange;
+    this.hooks = hooks;
 
     this.hint = hud.querySelector("#hint")!;
     this.vitals = document.createElement("div");
@@ -69,7 +77,7 @@ export class GameUI {
         <div class="inv-head">
           <strong>Inventar</strong>
           <span class="inv-sub" id="craftLabel">2×2 Werkeln</span>
-          <button type="button" class="inv-close" id="invClose" data-inv-toggle>Schließen</button>
+          <button type="button" class="inv-close" id="invClose">Schließen</button>
         </div>
         <div class="craft-wrap">
           <div class="craft-grid" id="craftGrid"></div>
@@ -86,6 +94,16 @@ export class GameUI {
     const shell = hud.closest(".game-shell") || hud;
     shell.appendChild(this.invPanel);
 
+    // Brand-new inventar access: one button, owned by UI, above everything
+    this.bagBtn = document.createElement("button");
+    this.bagBtn.type = "button";
+    this.bagBtn.id = "bagBtn";
+    this.bagBtn.className = "bag-btn";
+    this.bagBtn.setAttribute("aria-label", "Inventar öffnen");
+    this.bagBtn.innerHTML = `<span class="bag-btn-label">Tasche</span>`;
+    shell.appendChild(this.bagBtn);
+    this.bindTap(this.bagBtn, () => this.toggle());
+
     this.craftLabel = this.invPanel.querySelector("#craftLabel")!;
     this.craftGrid = this.invPanel.querySelector("#craftGrid")!;
     this.craftResult = this.invPanel.querySelector("#craftResult")!;
@@ -95,13 +113,12 @@ export class GameUI {
     this.cursorGhost.className = "cursor-ghost hidden";
     document.body.appendChild(this.cursorGhost);
 
+    const closeBtn = this.invPanel.querySelector<HTMLButtonElement>("#invClose")!;
+    this.bindTap(closeBtn, () => this.closeInventory());
+
     // Tap dark backdrop to close
-    this.invPanel.addEventListener("pointerup", (e) => {
-      if (e.target === this.invPanel) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.closeInventory();
-      }
+    this.invPanel.addEventListener("click", (e) => {
+      if (e.target === this.invPanel) this.closeInventory();
     });
 
     const moveGhost = (x: number, y: number) => {
@@ -112,6 +129,32 @@ export class GameUI {
     document.addEventListener("pointermove", (e) => moveGhost(e.clientX, e.clientY));
 
     this.renderAll();
+  }
+
+  /** Reliable tap: touchend (mobile) + click (desktop), without double-fire. */
+  private bindTap(el: HTMLElement, action: () => void): void {
+    let ignoreClickUntil = 0;
+    el.addEventListener(
+      "touchend",
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ignoreClickUntil = performance.now() + 400;
+        action();
+      },
+      { passive: false },
+    );
+    el.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (performance.now() < ignoreClickUntil) return;
+      action();
+    });
+  }
+
+  toggle(): void {
+    if (this.inventoryOpen) this.closeInventory();
+    else this.openInventory("2");
   }
 
   setHint(text: string): void {
@@ -169,10 +212,15 @@ export class GameUI {
     this.craftLabel.textContent = mode === "3" ? "3×3 Werkbank" : "2×2 Werkeln";
     this.invPanel.classList.remove("hidden");
     document.body.classList.add("inv-open");
+    this.bagBtn.classList.add("is-open");
+    this.bagBtn.setAttribute("aria-label", "Inventar schließen");
+    this.bagBtn.querySelector(".bag-btn-label")!.textContent = "Zu";
+    this.hooks.onOpen();
     this.renderAll();
   }
 
   closeInventory(): void {
+    if (!this.inventoryOpen) return;
     for (const s of [...this.inv.craft2, ...this.inv.craft3]) {
       if (s.count > 0) {
         this.inv.add(s.id, s.count);
@@ -188,6 +236,10 @@ export class GameUI {
     this.invPanel.classList.add("hidden");
     this.cursorGhost.className = "cursor-ghost hidden";
     document.body.classList.remove("inv-open");
+    this.bagBtn.classList.remove("is-open");
+    this.bagBtn.setAttribute("aria-label", "Inventar öffnen");
+    this.bagBtn.querySelector(".bag-btn-label")!.textContent = "Tasche";
+    this.hooks.onClose();
     this.renderAll();
     this.onChange();
   }

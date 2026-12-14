@@ -345,11 +345,6 @@ body.inv-open .touch-layer > * {
   pointer-events: none !important;
 }
 
-body.inv-open .action-btns,
-body.inv-open .action-btns .act.inv {
-  pointer-events: auto !important;
-}
-
 .joystick {
   position: absolute;
   left: max(1rem, env(safe-area-inset-left));
@@ -433,10 +428,6 @@ body.inv-open .action-btns .act.inv {
 
 .act.jump {
   background: radial-gradient(circle at 30% 25%, #8eb6e8, #3a5f8a 70%);
-}
-
-.act.inv {
-  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
 }
 
 .act.pressed {
@@ -560,76 +551,37 @@ body.inv-open .action-btns .act.inv {
 .pip.food.half { color: #d4a04a; opacity: 0.65; }
 .pip.food.empty { color: #3a3220; opacity: 0.45; }
 
-.inv-toggle {
-  position: absolute;
-  right: max(0.8rem, env(safe-area-inset-right));
-  top: max(0.75rem, env(safe-area-inset-top));
-  pointer-events: auto;
-  z-index: 16;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: #e8f0ea;
-  border-radius: 0.45rem;
-  padding: 0.55rem 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-  min-height: 44px;
-}
-
-/* Always-on-top Inventar FAB for phones/tablets (shown via JS .show) */
-.inv-fab {
-  display: none;
-  position: absolute;
-  right: max(0.7rem, env(safe-area-inset-right));
-  top: max(0.6rem, env(safe-area-inset-top));
-  z-index: 100;
+/* Single inventar access — fixed so nothing in the shell can cover it */
+.bag-btn {
+  position: fixed;
+  right: max(0.75rem, env(safe-area-inset-right));
+  top: max(0.7rem, env(safe-area-inset-top));
+  z-index: 9999;
   pointer-events: auto !important;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  border: 2px solid rgba(243, 246, 239, 0.4);
+  min-width: 96px;
+  min-height: 52px;
+  padding: 0.7rem 1.1rem;
+  border-radius: 0.55rem;
+  border: 2px solid rgba(243, 246, 239, 0.45);
   color: #f3f6ef;
-  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
-  box-shadow:
-    0 10px 22px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.1rem;
+  background: linear-gradient(180deg, #5a7a4a 0%, #2f4a28 100%);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   user-select: none;
-  cursor: pointer;
-  padding: 0;
 }
 
-.inv-fab.show {
-  display: flex;
+.bag-btn.is-open {
+  background: linear-gradient(180deg, #7a4a4a 0%, #4a2828 100%);
 }
 
-.inv-fab .act-icon {
-  font-size: 1.45rem;
-  line-height: 1;
+.bag-btn-label {
   pointer-events: none;
-}
-
-.inv-fab .act-label {
-  font-size: 0.68rem;
-  font-weight: 600;
-  pointer-events: none;
-}
-
-body.touch-ui .inv-toggle {
-  display: none;
-}
-
-body.inv-open .inv-fab {
-  /* Must sit above .inv-panel (200) so the button can close inventar */
-  z-index: 260;
-  pointer-events: auto !important;
 }
 
 .inv-panel {
