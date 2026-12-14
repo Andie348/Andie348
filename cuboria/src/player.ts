@@ -4,12 +4,12 @@ import type { World } from "./world";
 const EYE_HEIGHT = 1.62;
 const RADIUS = 0.28;
 const HEIGHT = 1.75;
-const GRAVITY = 28;
-const JUMP = 8.6;
-const WALK = 4.6;
-const SPRINT = 6.8;
-const ACCEL = 28;
-const FRICTION = 18;
+const GRAVITY = 26;
+const JUMP = 8.2;
+const WALK = 4.35;
+const SPRINT = 6.4;
+const ACCEL = 18;
+const FRICTION = 14;
 
 export class Player {
   readonly position = new THREE.Vector3();
@@ -48,13 +48,9 @@ export class Player {
     return this.position.clone().add(new THREE.Vector3(0, EYE_HEIGHT, 0));
   }
 
-  applyLook(dx: number, dy: number, sensitivity = 0.00135): void {
-    // Soften large spikes (touch jitter)
-    const maxStep = 40;
-    const cx = Math.max(-maxStep, Math.min(maxStep, dx));
-    const cy = Math.max(-maxStep, Math.min(maxStep, dy));
-    this.yaw -= cx * sensitivity;
-    this.pitch -= cy * sensitivity;
+  applyLook(dx: number, dy: number, sensitivity = 0.0028): void {
+    this.yaw -= dx * sensitivity;
+    this.pitch -= dy * sensitivity;
     const limit = Math.PI / 2 - 0.02;
     this.pitch = Math.max(-limit, Math.min(limit, this.pitch));
   }
@@ -87,9 +83,11 @@ export class Player {
     } else {
       const targetX = wish.x * speed;
       const targetZ = wish.z * speed;
-      const rate = (wish.lengthSq() > 0 ? ACCEL : FRICTION) * dt;
-      this.velocity.x += (targetX - this.velocity.x) * Math.min(1, rate);
-      this.velocity.z += (targetZ - this.velocity.z) * Math.min(1, rate);
+      // Exponential approach — feels smoother than linear accel
+      const rate = wish.lengthSq() > 0 ? ACCEL : FRICTION;
+      const t = 1 - Math.exp(-rate * dt);
+      this.velocity.x += (targetX - this.velocity.x) * t;
+      this.velocity.z += (targetZ - this.velocity.z) * t;
       this.velocity.y -= GRAVITY * dt;
       if (input.jump && this.onGround) {
         this.velocity.y = JUMP;
@@ -127,13 +125,11 @@ export class Player {
     this.position.x -= dx;
     this.position.z -= dz;
 
-    // Try 1-block step-up
     if (this.onGround || this.velocity.y <= 0.01) {
       this.position.y += 1.01;
       this.position.x += dx;
       this.position.z += dz;
       if (!this.collides(world)) {
-        // Drop onto the stepped surface
         for (let i = 0; i < 12; i++) {
           this.position.y -= 0.08;
           if (this.collides(world)) {

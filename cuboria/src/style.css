@@ -164,7 +164,7 @@ button,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 5;
+  z-index: 12;
 }
 
 .crosshair {
@@ -312,6 +312,7 @@ button,
   position: relative;
   width: 100%;
   height: 100%;
+  overflow: hidden;
 }
 
 #viewport {
@@ -331,11 +332,22 @@ button,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 4;
+  z-index: 8;
 }
 
 .touch-layer > * {
   pointer-events: auto;
+}
+
+/* While inventory is open, don't let look/joystick steal taps */
+body.inv-open .touch-layer,
+body.inv-open .touch-layer > * {
+  pointer-events: none !important;
+}
+
+body.inv-open .action-btns,
+body.inv-open .action-btns .act.inv {
+  pointer-events: auto !important;
 }
 
 .joystick {
@@ -371,10 +383,13 @@ button,
 .look-pad {
   position: absolute;
   right: 0;
-  top: 0;
-  width: 58%;
-  height: 62%;
+  /* Keep clear of top FAB and bottom action buttons */
+  top: 6rem;
+  width: 48%;
+  bottom: calc(16rem + env(safe-area-inset-bottom));
+  height: auto;
   touch-action: none;
+  z-index: 1;
 }
 
 .action-btns {
@@ -383,7 +398,9 @@ button,
   bottom: calc(6.8rem + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.7rem;
+  z-index: 6;
+  pointer-events: auto;
 }
 
 .act {
@@ -418,6 +435,10 @@ button,
   background: radial-gradient(circle at 30% 25%, #8eb6e8, #3a5f8a 70%);
 }
 
+.act.inv {
+  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
+}
+
 .act.pressed {
   transform: scale(0.94);
   filter: brightness(0.9);
@@ -449,6 +470,12 @@ button,
     padding: 0.4rem;
   }
 
+  .vitals {
+    bottom: calc(5.1rem + env(safe-area-inset-bottom));
+    width: min(480px, calc(100% - 1.5rem));
+    gap: 1rem;
+  }
+
   .slot {
     width: 50px;
     height: 50px;
@@ -463,6 +490,11 @@ button,
 @media (max-width: 640px) {
   .menu-card {
     padding: 1.8rem 1.3rem 1.4rem;
+  }
+
+  .vitals {
+    bottom: calc(4.7rem + env(safe-area-inset-bottom));
+    width: min(420px, calc(100% - 1rem));
   }
 
   .slot {
@@ -488,13 +520,26 @@ button,
 
 .vitals {
   position: absolute;
-  left: max(0.8rem, env(safe-area-inset-left));
-  bottom: calc(5.2rem + env(safe-area-inset-bottom));
+  left: 50%;
+  bottom: calc(5.65rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.4rem;
+  width: min(520px, calc(100% - 2rem));
   pointer-events: none;
   z-index: 6;
+}
+
+.vitals .hearts {
+  justify-content: flex-start;
+}
+
+.vitals .foods {
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 .bar-row {
@@ -520,20 +565,75 @@ button,
   right: max(0.8rem, env(safe-area-inset-right));
   top: max(0.75rem, env(safe-area-inset-top));
   pointer-events: auto;
-  z-index: 7;
+  z-index: 16;
   border: 1px solid var(--line);
   background: var(--panel);
   color: #e8f0ea;
   border-radius: 0.45rem;
-  padding: 0.45rem 0.7rem;
+  padding: 0.55rem 0.85rem;
   font-weight: 600;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  min-height: 44px;
+}
+
+/* Always-on-top Inventar FAB for phones/tablets (shown via JS .show) */
+.inv-fab {
+  display: none;
+  position: absolute;
+  right: max(0.7rem, env(safe-area-inset-right));
+  top: max(0.6rem, env(safe-area-inset-top));
+  z-index: 100;
+  pointer-events: auto !important;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 2px solid rgba(243, 246, 239, 0.4);
+  color: #f3f6ef;
+  background: radial-gradient(circle at 30% 25%, #c9b06a, #6a5530 70%);
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.inv-fab.show {
+  display: flex;
+}
+
+.inv-fab .act-icon {
+  font-size: 1.45rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.inv-fab .act-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+body.touch-ui .inv-toggle {
+  display: none;
+}
+
+body.inv-open .inv-fab {
+  z-index: 110;
 }
 
 .inv-panel {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  z-index: 200;
   display: grid;
   place-items: center;
   background: rgba(0, 0, 0, 0.55);
@@ -541,7 +641,7 @@ button,
 }
 
 .inv-panel.hidden {
-  display: none;
+  display: none !important;
 }
 
 .inv-card {
