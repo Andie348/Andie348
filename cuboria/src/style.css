@@ -449,6 +449,12 @@ button,
     padding: 0.4rem;
   }
 
+  .vitals {
+    bottom: calc(5.1rem + env(safe-area-inset-bottom));
+    width: min(480px, calc(100% - 1.5rem));
+    gap: 1rem;
+  }
+
   .slot {
     width: 50px;
     height: 50px;
@@ -463,6 +469,11 @@ button,
 @media (max-width: 640px) {
   .menu-card {
     padding: 1.8rem 1.3rem 1.4rem;
+  }
+
+  .vitals {
+    bottom: calc(4.7rem + env(safe-area-inset-bottom));
+    width: min(420px, calc(100% - 1rem));
   }
 
   .slot {
@@ -488,13 +499,26 @@ button,
 
 .vitals {
   position: absolute;
-  left: max(0.8rem, env(safe-area-inset-left));
-  bottom: calc(5.2rem + env(safe-area-inset-bottom));
+  left: 50%;
+  bottom: calc(5.65rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.4rem;
+  width: min(520px, calc(100% - 2rem));
   pointer-events: none;
   z-index: 6;
+}
+
+.vitals .hearts {
+  justify-content: flex-start;
+}
+
+.vitals .foods {
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 .bar-row {

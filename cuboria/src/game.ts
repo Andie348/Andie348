@@ -457,9 +457,12 @@ export class Game {
     }
 
     if (this.lookDx || this.lookDy) {
-      this.player.applyLook(this.lookDx, this.lookDy, this.isTouch() ? 0.0016 : 0.0012);
-      this.lookDx = 0;
-      this.lookDy = 0;
+      // Smooth look: take most of the delta, leave a little for next frame
+      const sx = this.lookDx * 0.72;
+      const sy = this.lookDy * 0.72;
+      this.lookDx -= sx;
+      this.lookDy -= sy;
+      this.player.applyLook(sx, sy, this.isTouch() ? 0.00105 : 0.00085);
     }
 
     let forward = 0;
@@ -494,7 +497,7 @@ export class Game {
     this.updateMining(dt, hit);
     this.updateUse(hit);
 
-    this.drops.update(dt, this.player.position, this.inventory, () => {
+    this.drops.update(dt, this.player.position, this.inventory, this.world, () => {
       this.ui.renderHotbar();
     });
 
