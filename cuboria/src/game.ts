@@ -457,7 +457,7 @@ export class Game {
     }
 
     if (this.lookDx || this.lookDy) {
-      this.player.applyLook(this.lookDx, this.lookDy, this.isTouch() ? 0.0016 : 0.0012);
+      this.player.applyLook(this.lookDx, this.lookDy, this.isTouch() ? 0.0038 : 0.0028);
       this.lookDx = 0;
       this.lookDy = 0;
     }
@@ -494,7 +494,7 @@ export class Game {
     this.updateMining(dt, hit);
     this.updateUse(hit);
 
-    this.drops.update(dt, this.player.position, this.inventory, () => {
+    this.drops.update(dt, this.player.position, this.inventory, this.world, () => {
       this.ui.renderHotbar();
     });
 
