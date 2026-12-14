@@ -69,7 +69,7 @@ export class GameUI {
         <div class="inv-head">
           <strong>Inventar</strong>
           <span class="inv-sub" id="craftLabel">2×2 Werkeln</span>
-          <button type="button" class="inv-close" id="invClose">Schließen (E)</button>
+          <button type="button" class="inv-close" id="invClose" data-inv-toggle>Schließen</button>
         </div>
         <div class="craft-wrap">
           <div class="craft-grid" id="craftGrid"></div>
@@ -77,10 +77,14 @@ export class GameUI {
           <button type="button" class="inv-slot result" id="craftResult"></button>
         </div>
         <div class="bag-grid" id="bagGrid"></div>
-        <p class="inv-help">Klicken: Item aufnehmen/ablegen · Ergebnis klicken zum Craften · Werkbank: 3×3</p>
+        <p class="inv-help">
+          Tippen/LMB: ganzen Stack · Rechtsklick oder halten: Hälfte nehmen / 1 ablegen
+        </p>
       </div>
     `;
-    hud.appendChild(this.invPanel);
+    // Mount on game-shell (not hud) so the panel sits above touch controls
+    const shell = hud.closest(".game-shell") || hud;
+    shell.appendChild(this.invPanel);
 
     this.craftLabel = this.invPanel.querySelector("#craftLabel")!;
     this.craftGrid = this.invPanel.querySelector("#craftGrid")!;
@@ -91,13 +95,21 @@ export class GameUI {
     this.cursorGhost.className = "cursor-ghost hidden";
     document.body.appendChild(this.cursorGhost);
 
-    this.invPanel.querySelector("#invClose")!.addEventListener("click", () => this.closeInventory());
-
-    document.addEventListener("mousemove", (e) => {
-      if (this.cursor.count <= 0) return;
-      this.cursorGhost.style.left = `${e.clientX + 12}px`;
-      this.cursorGhost.style.top = `${e.clientY + 12}px`;
+    // Tap dark backdrop to close
+    this.invPanel.addEventListener("pointerup", (e) => {
+      if (e.target === this.invPanel) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeInventory();
+      }
     });
+
+    const moveGhost = (x: number, y: number) => {
+      if (this.cursor.count <= 0) return;
+      this.cursorGhost.style.left = `${x + 12}px`;
+      this.cursorGhost.style.top = `${y + 12}px`;
+    };
+    document.addEventListener("pointermove", (e) => moveGhost(e.clientX, e.clientY));
 
     this.renderAll();
   }
@@ -133,10 +145,13 @@ export class GameUI {
       const slot = this.inv.slots[i]!;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "slot" + (i === this.inv.selected ? " active" : "");
       btn.dataset.index = String(i);
       fillSlotEl(btn, slot, i === this.inv.selected, "slot");
       btn.addEventListener("click", () => {
+        if (this.craftMode !== "none") {
+          this.clickSlot(slot, false);
+          return;
+        }
         this.inv.select(i);
         this.onChange();
         this.renderAll();
@@ -153,11 +168,11 @@ export class GameUI {
     this.craftMode = mode;
     this.craftLabel.textContent = mode === "3" ? "3×3 Werkbank" : "2×2 Werkeln";
     this.invPanel.classList.remove("hidden");
+    document.body.classList.add("inv-open");
     this.renderAll();
   }
 
   closeInventory(): void {
-    // Return leftover craft items to inventory
     for (const s of [...this.inv.craft2, ...this.inv.craft3]) {
       if (s.count > 0) {
         this.inv.add(s.id, s.count);
@@ -171,28 +186,57 @@ export class GameUI {
     }
     this.craftMode = "none";
     this.invPanel.classList.add("hidden");
-    this.cursorGhost.classList.add("hidden");
+    this.cursorGhost.className = "cursor-ghost hidden";
+    document.body.classList.remove("inv-open");
     this.renderAll();
     this.onChange();
   }
 
-  private clickSlot(slot: Slot): void {
+  /**
+   * @param split - right-click / long-press: take half or place one
+   */
+  private clickSlot(slot: Slot, split: boolean): void {
     if (this.cursor.count === 0) {
       if (slot.count <= 0) return;
-      this.cursor = { id: slot.id, count: slot.count };
-      slot.id = AIR;
-      slot.count = 0;
+      if (split) {
+        const half = Math.ceil(slot.count / 2);
+        this.cursor = { id: slot.id, count: half };
+        slot.count -= half;
+        if (slot.count <= 0) {
+          slot.count = 0;
+          slot.id = AIR;
+        }
+      } else {
+        this.cursor = { id: slot.id, count: slot.count };
+        slot.id = AIR;
+        slot.count = 0;
+      }
     } else if (slot.count === 0 || slot.id === AIR) {
-      slot.id = this.cursor.id;
-      slot.count = this.cursor.count;
-      this.cursor = { id: AIR, count: 0 };
+      if (split) {
+        slot.id = this.cursor.id;
+        slot.count = 1;
+        this.cursor.count -= 1;
+        if (this.cursor.count <= 0) this.cursor = { id: AIR, count: 0 };
+      } else {
+        slot.id = this.cursor.id;
+        slot.count = this.cursor.count;
+        this.cursor = { id: AIR, count: 0 };
+      }
     } else if (slot.id === this.cursor.id) {
-      const space = 64 - slot.count;
-      const n = Math.min(space, this.cursor.count);
-      slot.count += n;
-      this.cursor.count -= n;
-      if (this.cursor.count <= 0) this.cursor = { id: AIR, count: 0 };
-    } else {
+      if (split) {
+        if (slot.count < 64) {
+          slot.count += 1;
+          this.cursor.count -= 1;
+          if (this.cursor.count <= 0) this.cursor = { id: AIR, count: 0 };
+        }
+      } else {
+        const space = 64 - slot.count;
+        const n = Math.min(space, this.cursor.count);
+        slot.count += n;
+        this.cursor.count -= n;
+        if (this.cursor.count <= 0) this.cursor = { id: AIR, count: 0 };
+      }
+    } else if (!split) {
       const tmp = { id: slot.id, count: slot.count };
       slot.id = this.cursor.id;
       slot.count = this.cursor.count;
@@ -200,6 +244,56 @@ export class GameUI {
     }
     this.renderAll();
     this.onChange();
+  }
+
+  private bindSlotPointer(el: HTMLElement, slot: Slot): void {
+    let timer: number | null = null;
+    let longFired = false;
+    let startX = 0;
+    let startY = 0;
+
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.clickSlot(slot, true);
+    });
+
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button === 2) return;
+      longFired = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      timer = window.setTimeout(() => {
+        timer = null;
+        longFired = true;
+        this.clickSlot(slot, true);
+      }, 380);
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (timer == null) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    });
+
+    const end = (e: PointerEvent) => {
+      if (timer != null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      if (e.type === "pointercancel") return;
+      if (longFired) return;
+      if (e.button === 2) return;
+      this.clickSlot(slot, false);
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
   }
 
   renderAll(): void {
@@ -211,21 +305,40 @@ export class GameUI {
     const size = this.craftMode === "3" ? 3 : 2;
     this.craftGrid.style.gridTemplateColumns = `repeat(${size}, 52px)`;
     this.craftGrid.innerHTML = "";
-    craftSlots.forEach((slot, i) => {
+    craftSlots.forEach((slot) => {
       const el = document.createElement("button");
       el.type = "button";
       fillSlotEl(el, slot);
-      el.addEventListener("click", () => this.clickSlot(slot));
+      this.bindSlotPointer(el, slot);
       this.craftGrid.appendChild(el);
-      void i;
     });
 
     const mode = this.craftMode === "3" ? "3" : "2";
     const preview = this.inv.craftPreview(mode);
     fillSlotEl(this.craftResult, preview ? { id: preview.result, count: preview.count } : { id: AIR, count: 0 });
-    this.craftResult.onclick = () => {
+    this.craftResult.onpointerup = (e) => {
+      e.preventDefault();
       if (!preview) return;
-      this.inv.takeCraft(mode);
+      const slots = mode === "3" ? this.inv.craft3 : this.inv.craft2;
+      for (const s of slots) {
+        if (s.count > 0) {
+          s.count -= 1;
+          if (s.count <= 0) {
+            s.count = 0;
+            s.id = AIR;
+          }
+        }
+      }
+      if (this.cursor.count === 0) {
+        this.cursor = { id: preview.result, count: preview.count };
+      } else if (this.cursor.id === preview.result) {
+        const space = 64 - this.cursor.count;
+        const n = Math.min(space, preview.count);
+        this.cursor.count += n;
+        if (n < preview.count) this.inv.add(preview.result, preview.count - n);
+      } else {
+        this.inv.add(preview.result, preview.count);
+      }
       this.renderAll();
       this.onChange();
     };
@@ -236,16 +349,15 @@ export class GameUI {
       const el = document.createElement("button");
       el.type = "button";
       fillSlotEl(el, slot);
-      el.addEventListener("click", () => this.clickSlot(slot));
+      this.bindSlotPointer(el, slot);
       this.bagGrid.appendChild(el);
     }
-    // also show hotbar row inside panel
     for (let i = 0; i < HOTBAR_SIZE; i++) {
       const slot = this.inv.slots[i]!;
       const el = document.createElement("button");
       el.type = "button";
       fillSlotEl(el, slot, i === this.inv.selected);
-      el.addEventListener("click", () => this.clickSlot(slot));
+      this.bindSlotPointer(el, slot);
       this.bagGrid.appendChild(el);
     }
   }
