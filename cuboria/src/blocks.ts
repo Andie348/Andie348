@@ -237,7 +237,8 @@ export const BLOCKS: Record<BlockId, BlockDef> = {
 export const WATER = 24;
 
 export const HOTBAR_SIZE = 9;
-export const INV_SIZE = 36; // 9 hotbar + 27 storage
+export const BAG_SLOTS = 27; // Minecraft: 3×9 storage above hotbar
+export const INV_SIZE = HOTBAR_SIZE + BAG_SLOTS; // 36
 
 export function isOre(id: BlockId): boolean {
   return id >= 11 && id <= 14;
