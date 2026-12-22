@@ -8,7 +8,7 @@ Endlos-Laufspiel im Browser. Drei Spuren, springen, rollen und ausweichen.
 
 Vor dem Start eine Stufe wählen: Leicht, Mittel oder Schwer. Jede Stufe hat mehr Hindernisse und ein höheres Tempo.
 
-Auf Objekten kannst du landen und weiterlaufen. Am Ende des Objekts fällst du herunter. Vor jedem Bus liegt eine Rampe, über die du auf das Dach kommst.
+Auf Objekten kannst du landen und weiterlaufen. Am Ende des Objekts fällst du herunter. Vor den Bussen liegt eine flache Rampe. Manchmal hängen zwei oder drei Busse hintereinander, und du kannst über ihre Dächer weiterlaufen.
 
 Booster liegen auf der Strecke: Schild, Magnet, Jetpack, Sprungfeder und doppelte Münzen. Das Jetpack hebt dich über die Hindernisse.
 
