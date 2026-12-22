@@ -10,6 +10,8 @@ Vor dem Start eine Stufe wählen: Leicht, Mittel oder Schwer. Jede Stufe hat meh
 
 Auf Objekten kannst du landen und weiterlaufen. Am Ende des Objekts fällst du herunter. Vor jedem Bus liegt eine Rampe, über die du auf das Dach kommst.
 
+Booster liegen auf der Strecke: Schild, Magnet, Jetpack, Sprungfeder und doppelte Münzen. Das Jetpack hebt dich über die Hindernisse.
+
 Auf dem iPad: Links / Rechts, Springen und Rollen über die Knöpfe oder durch Wischen.
 
 ## Lokal starten
