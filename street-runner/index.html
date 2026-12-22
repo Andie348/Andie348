@@ -33,11 +33,12 @@ h1{font-size:clamp(32px,7vmin,52px);color:#f3f4f6;margin-bottom:6px;text-shadow:
 .how p span{color:#d1d5db}
 .go{padding:14px 52px;font-size:21px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#f3f4f6;background:linear-gradient(135deg,#f97316,#ef4444);border:0;border-radius:50px;box-shadow:0 10px 30px rgba(239,68,68,.45);cursor:pointer}
 .go:active{transform:scale(.96)}
-.diffs{display:flex;flex-direction:column;gap:10px;width:min(340px,88vw);margin-top:4px}
-.diffs .go{width:100%;padding:12px 18px;font-size:18px}
+.diffs{display:flex;flex-direction:column;gap:8px;width:min(340px,88vw);margin-top:4px}
+.diffs .go{width:100%;padding:10px 18px;font-size:17px}
 .diffs .go small{display:block;margin-top:3px;font-size:12px;font-weight:700;letter-spacing:0;text-transform:none;color:#f3f4f6}
 .diffs .go.mid{background:linear-gradient(135deg,#f59e0b,#ef4444)}
 .diffs .go.hard{background:linear-gradient(135deg,#ef4444,#9f1239)}
+.diffs .go.core{background:linear-gradient(135deg,#7f1d1d,#111827)}
 #crash{background:rgba(120,10,20,.5);-webkit-backdrop-filter:none;backdrop-filter:none;pointer-events:none}
 #crash h1{color:#fecaca}
 #crash p{font-size:18px;color:#f3f4f6;margin:4px 0}
@@ -81,6 +82,7 @@ h1{font-size:clamp(32px,7vmin,52px);color:#f3f4f6;margin-bottom:6px;text-shadow:
       <button class="go" data-diff="1">Leicht<small>Weniger Hindernisse, ruhiges Tempo</small></button>
       <button class="go mid" data-diff="2">Mittel<small>Mehr Busse und Objekte, schneller</small></button>
       <button class="go hard" data-diff="3">Schwer<small>Viele Hindernisse, hohes Tempo</small></button>
+      <button class="go core" data-diff="4">Hardcore<small>Fünfmal dichter und viel schneller als Schwer</small></button>
     </div>
   </div>
 
@@ -381,7 +383,8 @@ var RAMP = { len: 12, hw: 0.95, h: 3.42, stand: 3.42 };
 var DIFF = {
   1: { name: 'Leicht', speed0: 13, speedAdd: 8, gap: 15, minLanes: 1, full: 0.22, bus: 0.28 },
   2: { name: 'Mittel', speed0: 17, speedAdd: 10, gap: 11, minLanes: 2, full: 0.38, bus: 0.48 },
-  3: { name: 'Schwer', speed0: 21, speedAdd: 12, gap: 8, minLanes: 2, full: 0.55, bus: 0.62 }
+  3: { name: 'Schwer', speed0: 21, speedAdd: 12, gap: 8, minLanes: 2, full: 0.55, bus: 0.62 },
+  4: { name: 'Hardcore', speed0: 42, speedAdd: 24, gap: 1.6, minLanes: 3, full: 0.92, bus: 0.9 }
 };
 var COLS = {
   car: ['#d9363e', '#2f6fdd', '#f2c10f', '#1fa855', '#8b3fd0', '#e8eaee', '#20242c'],
@@ -415,7 +418,7 @@ function addItem(items, lane, type, d, dz) {
 
 function addBusChain(items, lane) {
   var n = 1;
-  if (dist > 40) n = diff === 1 ? (Math.random() < 0.5 ? 2 : 1) : diff === 2 ? (Math.random() < 0.45 ? 3 : 2) : (Math.random() < 0.55 ? 3 : 2);
+  if (dist > 40) n = diff === 1 ? (Math.random() < 0.5 ? 2 : 1) : diff === 2 ? (Math.random() < 0.45 ? 3 : 2) : diff === 4 ? 3 : (Math.random() < 0.55 ? 3 : 2);
   var col = pick(COLS.bus), step = FULL.bus.len - 0.3, i;
   for (i = 0; i < n; i++) {
     addItem(items, lane, 'bus', FULL.bus, -i * step);
@@ -433,10 +436,11 @@ function genWave() {
   if (n < D.minLanes) n = D.minLanes;
   if (diff === 1 && early && n > 2) n = 2;
   if (diff === 3 && Math.random() < 0.45) n = 3;
+  if (diff === 4) n = 3;
   var lanes = shuffle3().slice(0, n), fulls = 0, items = [], maxLen = 0;
   lanes.forEach(function (lane) {
     var q = Math.random(), group = q < 0.42 ? 'low' : q < 0.42 + (1 - D.full) * 0.35 ? 'high' : 'full';
-    if (group === 'full' && fulls >= (diff === 1 && early ? 1 : diff === 3 ? 3 : 2)) group = 'low';
+    if (group === 'full' && fulls >= (diff === 1 && early ? 1 : diff >= 3 ? 3 : 2)) group = 'low';
     if (group === 'full') fulls++;
     if (group === 'full' && Math.random() < D.bus) {
       maxLen = Math.max(maxLen, addBusChain(items, lane));
@@ -1095,7 +1099,7 @@ function drawBoostFx() {
 function drawPlayer() {
   mPush(); mT(P.x, P.jumpY, 0);
   origin(); AOS = 0.25;
-  var ph = t * 14, air = P.jumpY > 0.05, duck = isDucking();
+  var ph = t * 14, air = !P.grounded, duck = isDucking();
   if (state === 'crashed') mRX(P.crashA * 1.45);
   var HOOD = '#e84a4a', HOOD2 = '#c93a3a', PANTS = '#2c3a86', SKIN = '#e9b78e', CAP = '#2563eb', PACK = '#f2c10f', HAIR = '#3a2a1e', SOLE = '#f3f4f6';
   mat(0.06, 12, 0.07, 0);
