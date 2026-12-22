@@ -549,14 +549,20 @@ function rampTop(o) {
   return 0.08 + u * (o.stand - 0.08);
 }
 
-function supportHeight() {
-  var g = 0;
+function surfaceTop(o) {
+  if (o.stand == null) return null;
+  return o.type === 'ramp' ? rampTop(o) : o.stand;
+}
+
+function supportHeight(prevY) {
+  var g = 0, from = prevY == null ? P.jumpY : prevY;
   for (var i = 0; i < obs.length; i++) {
     var o = obs[i];
     if (o.dead || o.stand == null || !overlapsXZ(o, 0)) continue;
-    var top = o.type === 'ramp' ? rampTop(o) : o.stand;
+    var top = surfaceTop(o);
     var reach = o.type === 'ramp' ? 1.45 : 0.42;
     if (P.jumpY >= top - reach && P.jumpY <= top + 0.55) g = Math.max(g, top);
+    else if (from >= top - 0.08 && P.jumpY <= top + 0.2) g = Math.max(g, top);
   }
   return g;
 }
@@ -574,10 +580,15 @@ function resolveSupport(dt) {
       return;
     }
   }
+  var prevY = P.jumpY;
   P.vy -= GRAV * dt;
   P.jumpY += P.vy * dt;
-  floor = supportHeight();
-  if (P.vy <= 0.2 && P.jumpY <= floor + 0.08 && P.jumpY >= floor - 0.5) {
+  floor = supportHeight(prevY);
+  if (P.vy <= 0.2 && floor > 0 && prevY >= floor - 0.08 && P.jumpY <= floor + 0.2) {
+    P.jumpY = floor;
+    P.vy = 0;
+    P.grounded = true;
+  } else if (P.vy <= 0.2 && P.jumpY <= floor + 0.08 && P.jumpY >= floor - 0.5) {
     P.jumpY = floor;
     P.vy = 0;
     P.grounded = true;
@@ -587,13 +598,27 @@ function resolveSupport(dt) {
     P.grounded = true;
     floor = 0;
   }
+  if (!P.grounded) {
+    var caught = null;
+    for (var ri = 0; ri < obs.length; ri++) {
+      var ramp = obs[ri];
+      if (ramp.dead || ramp.type !== 'ramp' || !overlapsXZ(ramp, 0)) continue;
+      var rampH = rampTop(ramp);
+      if (P.jumpY < rampH - 0.02) caught = caught == null ? rampH : Math.max(caught, rampH);
+    }
+    if (caught != null) {
+      P.jumpY = caught;
+      P.vy = 0;
+      P.grounded = true;
+      floor = caught;
+    }
+  }
   P.floor = P.grounded ? floor : 0;
 }
 
 function standingOn(o) {
   if (o.stand == null || !overlapsXZ(o, 0.02)) return false;
-  var top = o.type === 'ramp' ? rampTop(o) : o.stand;
-  return P.jumpY >= top - (o.type === 'ramp' ? 0.35 : 0.12);
+  return P.jumpY >= surfaceTop(o) - 0.08;
 }
 
 function collide() {
@@ -601,8 +626,10 @@ function collide() {
   for (var i = 0; i < obs.length; i++) {
     var o = obs[i];
     if (P.jet > 0 || o.dead || standingOn(o)) continue;
+    var top = surfaceTop(o);
+    if (top != null && P.jumpY >= top - 0.08) continue;
     if (Math.abs(P.x - (o.lane - 1) * LW) < o.hw + 0.28 - 0.08 && Math.abs(o.z) < o.len / 2 + 0.3 - 0.06 &&
-        P.jumpY + ph > o.y0 + 0.06 && P.jumpY < o.y1 - 0.06) {
+        P.jumpY + ph > o.y0 + 0.06 && P.jumpY < (top == null ? o.y1 : top) - 0.02) {
       hit(o);
       if (state !== 'playing') return;
     }
