@@ -33,6 +33,11 @@ h1{font-size:clamp(32px,7vmin,52px);color:#f3f4f6;margin-bottom:6px;text-shadow:
 .how p span{color:#d1d5db}
 .go{padding:14px 52px;font-size:21px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#f3f4f6;background:linear-gradient(135deg,#f97316,#ef4444);border:0;border-radius:50px;box-shadow:0 10px 30px rgba(239,68,68,.45);cursor:pointer}
 .go:active{transform:scale(.96)}
+.diffs{display:flex;flex-direction:column;gap:10px;width:min(340px,88vw);margin-top:4px}
+.diffs .go{width:100%;padding:12px 18px;font-size:18px}
+.diffs .go small{display:block;margin-top:3px;font-size:12px;font-weight:700;letter-spacing:0;text-transform:none;color:#f3f4f6}
+.diffs .go.mid{background:linear-gradient(135deg,#f59e0b,#ef4444)}
+.diffs .go.hard{background:linear-gradient(135deg,#ef4444,#9f1239)}
 #crash{background:rgba(120,10,20,.5);-webkit-backdrop-filter:none;backdrop-filter:none;pointer-events:none}
 #crash h1{color:#fecaca}
 #crash p{font-size:18px;color:#f3f4f6;margin:4px 0}
@@ -65,13 +70,17 @@ h1{font-size:clamp(32px,7vmin,52px);color:#f3f4f6;margin-bottom:6px;text-shadow:
     <h1>🏃 Street Runner 3D</h1>
     <div class="sub">Renn los und weich allem aus!</div>
     <div class="how">
-      <p>⇧ <span>Springen über Kisten, Fässer, Autos …</span></p>
+      <p>⇧ <span>Springen und auf Kisten, Autos und Dächern landen</span></p>
+      <p>🚌 <span>Über die Rampe auf den Bus laufen. Am Ende fällst du runter.</span></p>
       <p>⇩ <span>Rollen unter Toren, Gerüsten und Brücken</span></p>
       <p>◀ ▶ <span>Spur wechseln bei Zügen, Bussen, Lastern</span></p>
       <p>👆 <span>Auf dem iPad geht auch Wischen in alle Richtungen</span></p>
-      <p>💥 <span>Wer hängen bleibt, startet wieder von vorn!</span></p>
     </div>
-    <button class="go" id="start">Start</button>
+    <div class="diffs">
+      <button class="go" data-diff="1">Leicht<small>Weniger Hindernisse, ruhiges Tempo</small></button>
+      <button class="go mid" data-diff="2">Mittel<small>Mehr Busse und Objekte, schneller</small></button>
+      <button class="go hard" data-diff="3">Schwer<small>Viele Hindernisse, hohes Tempo</small></button>
+    </div>
   </div>
 
   <div class="screen hide" id="crash">
@@ -355,17 +364,23 @@ function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 function shuffle3() { var a = [0, 1, 2]; a.sort(function () { return Math.random() - 0.5; }); return a; }
 
 var LOW = {
-  crate: { len: 1.1, hw: 0.55, h: 1.0 }, barrel: { len: 1.0, hw: 0.5, h: 1.0 }, cone: { len: 1.0, hw: 0.45, h: 0.95 },
-  hydrant: { len: 0.8, hw: 0.4, h: 0.9 }, bench: { len: 0.7, hw: 0.95, h: 0.95 }, trash: { len: 0.9, hw: 0.45, h: 1.05 },
-  rocks: { len: 1.2, hw: 0.8, h: 0.8 }, tires: { len: 1.0, hw: 0.5, h: 0.9 }, barrier: { len: 0.4, hw: 1.0, h: 0.9 },
-  car: { len: 3.6, hw: 0.88, h: 1.3 }, planter: { len: 1.2, hw: 0.6, h: 1.2 }
+  crate: { len: 1.1, hw: 0.55, h: 1.0, stand: 1.0 }, barrel: { len: 1.0, hw: 0.5, h: 1.0, stand: 1.02 }, cone: { len: 1.0, hw: 0.45, h: 0.95 },
+  hydrant: { len: 0.8, hw: 0.4, h: 0.9, stand: 0.92 }, bench: { len: 0.7, hw: 0.95, h: 0.95, stand: 0.52 }, trash: { len: 0.9, hw: 0.45, h: 1.05, stand: 1.02 },
+  rocks: { len: 1.2, hw: 0.8, h: 0.8, stand: 0.72 }, tires: { len: 1.0, hw: 0.5, h: 0.9, stand: 0.9 }, barrier: { len: 0.4, hw: 1.0, h: 0.9, stand: 0.88 },
+  car: { len: 3.6, hw: 0.88, h: 1.3, stand: 1.28 }, planter: { len: 1.2, hw: 0.6, h: 1.2, stand: 0.66 }
 };
 var HIGH = {
   gate: { len: 0.5, hw: 1.1, y0: 1.15, h: 2.8 }, scaffold: { len: 1.1, hw: 1.1, y0: 1.15, h: 2.8 }, bridge: { len: 1.0, hw: 1.15, y0: 1.15, h: 2.8 }
 };
 var FULL = {
-  truck: { len: 7, hw: 1.08, h: 3.4 }, bus: { len: 8.5, hw: 1.08, h: 3.7 }, train: { len: 11, hw: 1.12, h: 4.3 },
-  container: { len: 5.5, hw: 1.08, h: 3.6 }, wall: { len: 0.6, hw: 1.1, h: 3.0 }
+  truck: { len: 7, hw: 1.08, h: 3.4, stand: 3.32 }, bus: { len: 8.5, hw: 1.08, h: 3.7, stand: 3.42 }, train: { len: 11, hw: 1.12, h: 4.3, stand: 4.38 },
+  container: { len: 5.5, hw: 1.08, h: 3.6, stand: 3.52 }, wall: { len: 0.6, hw: 1.1, h: 3.0 }
+};
+var RAMP = { len: 4.6, hw: 0.95, h: 3.42, stand: 3.42 };
+var DIFF = {
+  1: { name: 'Leicht', speed0: 13, speedAdd: 8, gap: 15, minLanes: 1, full: 0.22, bus: 0.28 },
+  2: { name: 'Mittel', speed0: 17, speedAdd: 10, gap: 11, minLanes: 2, full: 0.38, bus: 0.48 },
+  3: { name: 'Schwer', speed0: 21, speedAdd: 12, gap: 8, minLanes: 2, full: 0.55, bus: 0.62 }
 };
 var COLS = {
   car: ['#d9363e', '#2f6fdd', '#f2c10f', '#1fa855', '#8b3fd0', '#e8eaee', '#20242c'],
@@ -374,46 +389,73 @@ var COLS = {
 };
 
 var state = 'menu';
-var P = { lane: 1, x: 0, jumpY: 0, vy: 0, grounded: true, duckT: 0, duckHold: false, shield: 0, magnet: 0, roll: 0, crashA: 0 };
+var diff = 1;
+var P = { lane: 1, x: 0, jumpY: 0, vy: 0, grounded: true, duckT: 0, duckHold: false, shield: 0, magnet: 0, roll: 0, crashA: 0, floor: 0 };
 var obs = [], coins = [], picks = [], decor = [], parts = [];
 var t = 0, speed = 12, scroll = 0, dist = 0, coinCnt = 0, spawnAcc = 0, nextGap = 20, grace = 0, pending = null;
 var decorAccL = 0, decorAccR = 0, crashT = 0, shake = 0, best = 0, camX = 0;
 try { best = parseInt(localStorage.getItem('sr_best3d') || '0', 10) || 0; } catch (e) {}
 
+function addItem(items, lane, type, d, dz) {
+  items.push({
+    lane: lane, type: type, len: d.len, hw: d.hw, y0: d.y0 || 0, y1: d.h,
+    stand: d.stand == null ? null : d.stand, dz: dz || 0,
+    col: COLS[type] ? pick(COLS[type]) : null
+  });
+}
+
 function genWave() {
-  var early = dist < 150, r = Math.random(), n = r < 0.28 ? 1 : r < 0.72 ? 2 : 3;
-  if (early && n > 2) n = 2;
+  var D = DIFF[diff], early = dist < 80, r = Math.random();
+  var n = r < 0.18 ? 1 : r < 0.55 ? 2 : 3;
+  if (n < D.minLanes) n = D.minLanes;
+  if (diff === 1 && early && n > 2) n = 2;
+  if (diff === 3 && Math.random() < 0.45) n = 3;
   var lanes = shuffle3().slice(0, n), fulls = 0, items = [], maxLen = 0;
   lanes.forEach(function (lane) {
-    var q = Math.random(), group = q < 0.5 ? 'low' : q < 0.74 ? 'high' : 'full';
-    if (group === 'full' && fulls >= (early ? 1 : 2)) group = 'low';
+    var q = Math.random(), group = q < 0.42 ? 'low' : q < 0.42 + (1 - D.full) * 0.35 ? 'high' : 'full';
+    if (group === 'full' && fulls >= (diff === 1 && early ? 1 : diff === 3 ? 3 : 2)) group = 'low';
     if (group === 'full') fulls++;
+    if (group === 'full' && Math.random() < D.bus) {
+      var span = RAMP.len + FULL.bus.len;
+      maxLen = Math.max(maxLen, span);
+      addItem(items, lane, 'bus', FULL.bus, 0);
+      addItem(items, lane, 'ramp', RAMP, FULL.bus.len / 2 + RAMP.len / 2);
+      return;
+    }
     var T = group === 'low' ? LOW : group === 'high' ? HIGH : FULL;
-    var type = pick(Object.keys(T)), d = T[type];
+    var type = pick(Object.keys(T));
+    if (type === 'bus') {
+      var span = RAMP.len + FULL.bus.len;
+      maxLen = Math.max(maxLen, span);
+      addItem(items, lane, 'bus', FULL.bus, 0);
+      addItem(items, lane, 'ramp', RAMP, FULL.bus.len / 2 + RAMP.len / 2);
+      return;
+    }
+    var d = T[type];
     maxLen = Math.max(maxLen, d.len);
-    items.push({ lane: lane, type: type, len: d.len, hw: d.hw, y0: d.y0 || 0, y1: d.h, col: COLS[type] ? pick(COLS[type]) : null });
+    addItem(items, lane, type, d, 0);
   });
   return { items: items, maxLen: maxLen };
 }
 
 function reset() {
   dist = 0; coinCnt = 0; obs = []; coins = []; picks = []; parts = [];
-  P.lane = 1; P.x = 0; P.jumpY = 0; P.vy = 0; P.grounded = true; P.duckT = 0; P.duckHold = false; P.shield = 0; P.magnet = 0; P.roll = 0; P.crashA = 0;
-  speed = 14; spawnAcc = 0; grace = 0.2; pending = genWave(); nextGap = 10 + pending.maxLen / 2;
+  P.lane = 1; P.x = 0; P.jumpY = 0; P.vy = 0; P.grounded = true; P.duckT = 0; P.duckHold = false; P.shield = 0; P.magnet = 0; P.roll = 0; P.crashA = 0; P.floor = 0;
+  speed = DIFF[diff].speed0; spawnAcc = 0; grace = 0.2; pending = genWave(); nextGap = 10 + pending.maxLen / 2;
 }
 
 function spawnWave() {
   var w = pending, z = -125, i;
   w.items.forEach(function (it) {
-    obs.push({ lane: it.lane, type: it.type, z: z + (it.len < 3 ? rnd(-0.3, 0.3) : 0), len: it.len, hw: it.hw, y0: it.y0, y1: it.y1, col: it.col, dead: false, fall: 0 });
+    obs.push({ lane: it.lane, type: it.type, z: z + (it.dz || 0) + (it.len < 3 && it.type !== 'ramp' ? rnd(-0.3, 0.3) : 0), len: it.len, hw: it.hw, y0: it.y0, y1: it.y1, stand: it.stand, col: it.col, dead: false, fall: 0 });
   });
   if (Math.random() < 0.6) {
     var cl = pick([0, 1, 2]), air = Math.random() < 0.35;
     for (i = 0; i < 6; i++) coins.push({ x: (cl - 1) * LW, y: air ? 2.1 : 0.85, z: z - w.maxLen / 2 - 3 - i * 1.7, got: false });
   }
   if (Math.random() < 0.07) picks.push({ x: (pick([0, 1, 2]) - 1) * LW, y: 1.1, z: z - w.maxLen / 2 - 8, type: Math.random() < 0.5 ? 'shield' : 'magnet', got: false });
-  var nxt = genWave(), gapT = 1.1 - Math.min(0.3, dist / 3000);
-  nextGap = w.maxLen / 2 + nxt.maxLen / 2 + 10 + speed * gapT * 0.5;
+  var nxt = genWave();
+  nextGap = w.maxLen / 2 + nxt.maxLen / 2 + DIFF[diff].gap + speed * 0.28;
   pending = nxt; spawnAcc = 0;
 }
 
@@ -428,17 +470,21 @@ function addDecor(side, z) {
   decor.push({ x: side * off, z: z, kind: kind, k: rnd(0.85, 1.3), side: side, alt: Math.random(), col: pick(['#3fa35a', '#4aae62', '#2f8f4d']) });
 }
 
-function isDucking() { return (P.duckT > 0 || P.duckHold) && P.jumpY < 0.2; }
+function isDucking() { return (P.duckT > 0 || P.duckHold) && P.jumpY < P.floor + 0.25; }
 
 function act(a) {
-  if (state === 'menu') { if (a === 'jump') start(); return; }
+  if (state === 'menu') { if (a === 'jump') start(diff); return; }
   if (state !== 'playing') return;
   if (a === 'left' && P.lane > 0) P.lane--;
   else if (a === 'right' && P.lane < 2) P.lane++;
   else if (a === 'jump' && P.grounded) { P.vy = JV; P.grounded = false; P.duckT = 0; }
   else if (a === 'duck') { if (!isDucking()) P.roll = 0; P.duckT = 0.6; if (!P.grounded) P.vy = -18; }
 }
-function start() { reset(); state = 'playing'; $('menu').classList.add('hide'); }
+function start(level) {
+  diff = level || diff || 1;
+  reset(); state = 'playing';
+  $('menu').classList.add('hide');
+}
 
 function burst(x, y, z, n, col) {
   for (var i = 0; i < n; i++) parts.push({ x: x, y: y, z: z, vx: rnd(-4, 4), vy: rnd(1, 6), vz: rnd(-3, 3), life: rnd(0.4, 0.9), col: col, s: rnd(0.08, 0.2) });
@@ -458,11 +504,67 @@ function hit(o) {
   else crash();
 }
 
+function overlapsXZ(o, pad) {
+  return Math.abs(P.x - (o.lane - 1) * LW) < o.hw + 0.2 + (pad || 0) && Math.abs(o.z) < o.len / 2 + 0.22;
+}
+
+function rampTop(o) {
+  var u = clamp((o.z + o.len / 2) / o.len, 0, 1);
+  return 0.08 + u * (o.stand - 0.08);
+}
+
+function supportHeight() {
+  var g = 0;
+  for (var i = 0; i < obs.length; i++) {
+    var o = obs[i];
+    if (o.dead || o.stand == null || !overlapsXZ(o, 0)) continue;
+    var top = o.type === 'ramp' ? rampTop(o) : o.stand;
+    var reach = o.type === 'ramp' ? 1.45 : 0.42;
+    if (P.jumpY >= top - reach && P.jumpY <= top + 0.55) g = Math.max(g, top);
+  }
+  return g;
+}
+
+function resolveSupport(dt) {
+  var floor = supportHeight();
+  if (P.grounded) {
+    if (floor < P.jumpY - 0.16) {
+      P.grounded = false;
+      if (P.vy > 0) P.vy = 0;
+    } else {
+      P.jumpY = floor;
+      P.vy = 0;
+      P.floor = floor;
+      return;
+    }
+  }
+  P.vy -= GRAV * dt;
+  P.jumpY += P.vy * dt;
+  floor = supportHeight();
+  if (P.vy <= 0.2 && P.jumpY <= floor + 0.08 && P.jumpY >= floor - 0.5) {
+    P.jumpY = floor;
+    P.vy = 0;
+    P.grounded = true;
+  } else if (P.jumpY <= 0) {
+    P.jumpY = 0;
+    P.vy = 0;
+    P.grounded = true;
+    floor = 0;
+  }
+  P.floor = P.grounded ? floor : 0;
+}
+
+function standingOn(o) {
+  if (o.stand == null || !overlapsXZ(o, 0.02)) return false;
+  var top = o.type === 'ramp' ? rampTop(o) : o.stand;
+  return P.jumpY >= top - (o.type === 'ramp' ? 0.35 : 0.12);
+}
+
 function collide() {
   var ph = isDucking() ? 0.8 : 1.75;
   for (var i = 0; i < obs.length; i++) {
     var o = obs[i];
-    if (o.dead) continue;
+    if (o.dead || standingOn(o)) continue;
     if (Math.abs(P.x - (o.lane - 1) * LW) < o.hw + 0.28 - 0.08 && Math.abs(o.z) < o.len / 2 + 0.3 - 0.06 &&
         P.jumpY + ph > o.y0 + 0.06 && P.jumpY < o.y1 - 0.06) {
       hit(o);
@@ -486,7 +588,8 @@ function collide() {
 }
 
 function update(dt) {
-  var sp = state === 'menu' ? 8 : state === 'playing' ? 14 + Math.min(12, dist / 150) : 0;
+  var D = DIFF[diff];
+  var sp = state === 'menu' ? 8 : state === 'playing' ? D.speed0 + Math.min(D.speedAdd, dist / 140) : 0;
   speed = sp; scroll += sp * dt;
   decor.forEach(function (d) { d.z += sp * dt; });
   decorAccL += sp * dt; decorAccR += sp * dt;
@@ -514,10 +617,6 @@ function update(dt) {
   if (P.shield > 0) P.shield -= dt;
   if (P.magnet > 0) P.magnet -= dt;
   if (isDucking()) P.roll += dt * 16; else P.roll = 0;
-  if (!P.grounded) {
-    P.vy -= GRAV * dt; P.jumpY += P.vy * dt;
-    if (P.jumpY <= 0) { P.jumpY = 0; P.vy = 0; P.grounded = true; }
-  }
 
   grace -= dt; spawnAcc += sp * dt;
   if (spawnAcc >= nextGap && grace <= 0) spawnWave();
@@ -529,6 +628,7 @@ function update(dt) {
   });
   picks.forEach(function (p) { p.z += sp * dt; });
 
+  resolveSupport(dt);
   collide();
 
   obs = obs.filter(function (o) { return o.z - o.len / 2 < 11; });
@@ -685,6 +785,24 @@ var OB = {
     mat(0.15, 14, 0.02, 0.12);
     stripeBar(0, 1.28, 0, 2.1, 0.16, 1.0, 7, '#fbd236', '#1f2433');
     bx(0, 2.7, 0, 2.2, 0.08, 1.0, '#b88a4a');
+  },
+  ramp: function () {
+    var rise = 3.42, run = 4.6, ang = Math.atan(rise / run), hyp = Math.sqrt(rise * rise + run * run);
+    mat(0.18, 18, 0.03, 0.08);
+    bx(0, 0.08, 1.9, 1.9, 0.16, 0.7, '#8b9099');
+    bx(0, 1.7, -2.15, 1.9, 3.4, 0.18, '#9aa0aa');
+    mPush(); mT(0, rise * 0.5, 0); mRX(-ang);
+    bx(0, 0, 0, 1.85, 0.16, hyp, '#d6b15c');
+    mat(0.35, 28, 0.02, 0.04);
+    for (var i = 0; i < 7; i++) bx(0, 0.1, -hyp / 2 + 0.35 + i * (hyp - 0.5) / 6, 1.7, 0.04, 0.12, '#f4f1e6');
+    mPop();
+    mat(0.45, 36, 0.02, 0);
+    bx(-0.98, rise * 0.52, 0, 0.08, 0.08, hyp, '#6b7280');
+    bx(0.98, rise * 0.52, 0, 0.08, 0.08, hyp, '#6b7280');
+    bx(-0.98, 0.7, 1.7, 0.08, 1.4, 0.08, '#6b7280');
+    bx(0.98, 0.7, 1.7, 0.08, 1.4, 0.08, '#6b7280');
+    bx(-0.98, rise + 0.15, -2.05, 0.08, 0.7, 0.08, '#6b7280');
+    bx(0.98, rise + 0.15, -2.05, 0.08, 0.7, 0.08, '#6b7280');
   },
   bridge: function () {
     var i;
@@ -941,7 +1059,7 @@ function drawScene() {
   }
 }
 
-function shadowBlob(x, z, w, d, a) { mPush(); mT(x, 0.035, z); shape(CYL, w * 1.1, 0.01, d * 1.1, '#000000', a); mPop(); }
+function shadowBlob(x, z, w, d, a, y) { mPush(); mT(x, y == null ? 0.035 : y, z); shape(CYL, w * 1.1, 0.01, d * 1.1, '#000000', a); mPop(); }
 
 var cache = {};
 function setTxt(id, v) { if (cache[id] !== v) { cache[id] = v; $(id).textContent = v; } }
@@ -953,8 +1071,8 @@ function render() {
 
   camX += (P.x * 0.55 - camX) * 0.1;
   var sh = shake > 0 ? shake : 0;
-  var eye = [camX + (Math.random() - 0.5) * sh, 6.0 + (Math.random() - 0.5) * sh, 8.2];
-  var tgt = [camX * 1.05, 0.9, -6];
+  var eye = [camX + (Math.random() - 0.5) * sh, 6.0 + P.jumpY * 0.72 + (Math.random() - 0.5) * sh, 8.2];
+  var tgt = [camX * 1.05, 0.9 + P.jumpY * 0.62, -6];
   var fovy = 2 * Math.atan(Math.max(0.52, 0.72 / asp));
   var proj = m4persp(fovy, asp, 1.2, 400), view = m4look(eye, tgt, [0, 1, 0]), VP = m4mul(proj, view);
 
@@ -988,7 +1106,7 @@ function render() {
   mIdent(); TEXOFF[0] = 0; TEXOFF[1] = 0; TEXOFF[2] = 0; mat(0, 20, 0, 0);
   obs.forEach(function (o) { if (!o.dead) shadowBlob((o.lane - 1) * LW, o.z, o.hw * 2, o.len, 0.16); });
   coins.forEach(function (c) { if (!c.got) shadowBlob(c.x, c.z, 0.5, 0.5, 0.14); });
-  shadowBlob(P.x, 0, 0.8, 0.6, 0.22 * clamp(1 - P.jumpY / 4, 0.1, 1));
+  shadowBlob(P.x, 0, 0.8, 0.6, 0.22 * clamp(1 - (P.jumpY - P.floor) / 4, 0.1, 1), P.jumpY + 0.04);
 
   gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
   gl.uniform1f(uL.uShadow, 1); SHP = true;
@@ -1004,7 +1122,7 @@ function render() {
 
   var m = Math.floor(dist);
   setTxt('hScore', String(coinCnt * 10 + m)); setTxt('hCoins', String(coinCnt)); setTxt('hDist', m + ' m');
-  setTxt('hBest', 'Rekord ' + best + ' m');
+  setTxt('hBest', DIFF[diff].name + ' · Rekord ' + best + ' m');
   var pw = '';
   if (P.shield > 0) pw += '🛡️ ' + Math.ceil(P.shield) + 's  ';
   if (P.magnet > 0) pw += '🧲 ' + Math.ceil(P.magnet) + 's';
@@ -1045,7 +1163,9 @@ cv.addEventListener('pointerup', function (e) {
 });
 document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
 document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
-$('start').addEventListener('click', start);
+Array.prototype.forEach.call(document.querySelectorAll('[data-diff]'), function (b) {
+  b.addEventListener('click', function () { start(parseInt(b.getAttribute('data-diff'), 10)); });
+});
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', function () { setTimeout(resize, 200); });
 
