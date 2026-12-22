@@ -6,6 +6,10 @@ Endlos-Laufspiel im Browser. Drei Spuren, springen, rollen und ausweichen.
 
 Öffne `index.html` in Safari oder einem anderen Browser mit WebGL.
 
+Vor dem Start eine Stufe wählen: Leicht, Mittel oder Schwer. Jede Stufe hat mehr Hindernisse und ein höheres Tempo.
+
+Auf Objekten kannst du landen und weiterlaufen. Am Ende des Objekts fällst du herunter. Vor jedem Bus liegt eine Rampe, über die du auf das Dach kommst.
+
 Auf dem iPad: Links / Rechts, Springen und Rollen über die Knöpfe oder durch Wischen.
 
 ## Lokal starten
