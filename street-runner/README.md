@@ -1,0 +1,18 @@
+# Street Runner 3D
+
+Endlos-Laufspiel im Browser. Drei Spuren, springen, rollen und ausweichen.
+
+## Spielen
+
+Öffne `index.html` in Safari oder einem anderen Browser mit WebGL.
+
+Auf dem iPad: Links / Rechts, Springen und Rollen über die Knöpfe oder durch Wischen.
+
+## Lokal starten
+
+```bash
+cd street-runner
+python3 -m http.server 8767 --bind 127.0.0.1
+```
+
+Dann `http://127.0.0.1:8767` öffnen.
