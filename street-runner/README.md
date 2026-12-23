@@ -6,7 +6,7 @@ Endlos-Laufspiel im Browser. Drei Spuren, springen, rollen und ausweichen.
 
 Öffne `index.html` in Safari oder einem anderen Browser mit WebGL.
 
-Vor dem Start eine Stufe wählen: Leicht, Mittel, Schwer oder Hardcore. Jede Stufe hat mehr Hindernisse und ein höheres Tempo. Hardcore ist deutlich dichter und schneller als Schwer.
+Vor dem Start eine Stufe wählen: Leicht, Mittel, Schwer oder Hardcore. Jede Stufe hat mehr Hindernisse und ein höheres Tempo. Hardcore ist deutlich dichter und schneller als Schwer. In jeder Reihe bleibt mindestens eine Spur frei: leer, zum Springen, zum Ducken oder über eine Rampe.
 
 Auf Objekten kannst du landen und weiterlaufen. Am Ende des Objekts fällst du herunter. Die meisten Busse stehen ohne Rampe auf der Spur. Nur selten liegt vor einem Bus eine flache Rampe. Ein Sprung auf die Rampe oder ein hoher Sprung von einem Dach landet wieder auf der Fläche. Die Busse sind kürzer. Direkt hinter einem Bus kann ein weiterer Bus ohne Lücke folgen, und du kannst über ihre Dächer weiterlaufen.
 

@@ -441,7 +441,7 @@ function genWave() {
   var lanes = shuffle3().slice(0, n), fulls = 0, items = [], maxLen = 0;
   lanes.forEach(function (lane) {
     var q = Math.random(), group = q < 0.42 ? 'low' : q < 0.42 + (1 - D.full) * 0.35 ? 'high' : 'full';
-    if (group === 'full' && fulls >= (diff === 1 && early ? 1 : diff >= 3 ? 3 : 2)) group = 'low';
+    if (group === 'full' && fulls >= (diff === 1 && early ? 1 : 2)) group = 'low';
     if (group === 'full') fulls++;
     if (group === 'full' && Math.random() < D.bus) {
       maxLen = Math.max(maxLen, addBusChain(items, lane));
@@ -457,7 +457,43 @@ function genWave() {
     maxLen = Math.max(maxLen, d.len);
     addItem(items, lane, type, d, 0);
   });
+  items = keepExit(items);
+  maxLen = waveSpan(items);
   return { items: items, maxLen: maxLen };
+}
+
+function laneOpen(items, lane) {
+  var ramp = false, blocked = false, i, it;
+  for (i = 0; i < items.length; i++) {
+    it = items[i];
+    if (it.lane !== lane) continue;
+    if (it.type === 'ramp') ramp = true;
+    else if (FULL[it.type]) blocked = true;
+  }
+  return ramp || !blocked;
+}
+
+function waveSpan(items) {
+  var lo = 0, hi = 0, i, a, b;
+  if (!items.length) return 0;
+  for (i = 0; i < items.length; i++) {
+    a = (items[i].dz || 0) - items[i].len / 2;
+    b = (items[i].dz || 0) + items[i].len / 2;
+    if (i === 0 || a < lo) lo = a;
+    if (i === 0 || b > hi) hi = b;
+  }
+  return hi - lo;
+}
+
+function keepExit(items) {
+  var blocked = [], lane, type;
+  for (lane = 0; lane < 3; lane++) if (!laneOpen(items, lane)) blocked.push(lane);
+  if (blocked.length < 3) return items;
+  lane = blocked[(Math.random() * blocked.length) | 0];
+  items = items.filter(function (it) { return it.lane !== lane; });
+  type = pick(Object.keys(LOW));
+  addItem(items, lane, type, LOW[type], 0);
+  return items;
 }
 
 function reset() {
