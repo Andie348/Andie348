@@ -12,7 +12,9 @@ Auf Objekten kannst du landen und weiterlaufen. Am Ende des Objekts fällst du h
 
 Booster liegen auf der Strecke: Schild, Magnet, Jetpack, Sprungfeder und doppelte Münzen. Das Jetpack hebt dich über die Hindernisse.
 
-Auf dem iPad: Links / Rechts, Springen und Rollen über die Knöpfe oder durch Wischen.
+Auf dem iPad: Links / Rechts, Springen und Rollen über die Knöpfe oder durch Wischen. Oben links pausiert der Pause-Knopf das Spiel. Oben rechts steht die Version.
+
+Im Hardcore-Modus wird die Strecke weiter voraus und schneller erzeugt.
 
 ## Lokal starten
 
