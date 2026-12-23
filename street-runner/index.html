@@ -376,7 +376,7 @@ var HIGH = {
   gate: { len: 0.5, hw: 1.1, y0: 1.15, h: 2.8 }, scaffold: { len: 1.1, hw: 1.1, y0: 1.15, h: 2.8 }, bridge: { len: 1.0, hw: 1.15, y0: 1.15, h: 2.8 }
 };
 var FULL = {
-  truck: { len: 7, hw: 1.08, h: 3.4, stand: 3.32 }, bus: { len: 14, hw: 1.08, h: 3.7, stand: 3.42 }, train: { len: 11, hw: 1.12, h: 4.3, stand: 4.38 },
+  truck: { len: 7, hw: 1.08, h: 3.4, stand: 3.32 }, bus: { len: 9, hw: 1.08, h: 3.7, stand: 3.42 }, train: { len: 11, hw: 1.12, h: 4.3, stand: 4.38 },
   container: { len: 5.5, hw: 1.08, h: 3.6, stand: 3.52 }, wall: { len: 0.6, hw: 1.1, h: 3.0 }
 };
 var RAMP = { len: 12, hw: 0.95, h: 3.42, stand: 3.42 };
@@ -419,7 +419,7 @@ function addItem(items, lane, type, d, dz) {
 function addBusChain(items, lane) {
   var n = 1;
   if (dist > 40) n = diff === 1 ? (Math.random() < 0.5 ? 2 : 1) : diff === 2 ? (Math.random() < 0.45 ? 3 : 2) : diff === 4 ? 3 : (Math.random() < 0.55 ? 3 : 2);
-  var col = pick(COLS.bus), step = FULL.bus.len - 0.3, i;
+  var col = pick(COLS.bus), step = FULL.bus.len, i;
   for (i = 0; i < n; i++) {
     addItem(items, lane, 'bus', FULL.bus, -i * step);
     items[items.length - 1].col = col;
@@ -466,11 +466,41 @@ function reset() {
   speed = DIFF[diff].speed0; spawnAcc = 0; grace = 0.2; pending = genWave(); nextGap = 10 + pending.maxLen / 2;
 }
 
+function closeBusGaps(before) {
+  var lanes = {}, i, j, o, lane, group, prev, front, back, shift;
+  for (i = before; i < obs.length; i++) {
+    o = obs[i];
+    if (o.type !== 'bus' && o.type !== 'ramp') continue;
+    lane = o.lane;
+    if (!lanes[lane]) lanes[lane] = { ramp: false, buses: [] };
+    if (o.type === 'ramp') lanes[lane].ramp = true;
+    else lanes[lane].buses.push(o);
+  }
+  for (lane in lanes) {
+    group = lanes[lane];
+    if (group.ramp || !group.buses.length) continue;
+    prev = null;
+    for (j = 0; j < before; j++) {
+      o = obs[j];
+      if (o.dead || o.type !== 'bus' || o.lane !== +lane) continue;
+      if (!prev || o.z < prev.z) prev = o;
+    }
+    if (!prev || prev.z > -12) continue;
+    front = group.buses[0];
+    for (j = 1; j < group.buses.length; j++) if (group.buses[j].z > front.z) front = group.buses[j];
+    back = prev.z - prev.len / 2;
+    if (front.z + front.len / 2 >= back - 0.02) continue;
+    shift = back - (front.z + front.len / 2);
+    for (j = 0; j < group.buses.length; j++) group.buses[j].z += shift;
+  }
+}
+
 function spawnWave() {
-  var w = pending, z = -125, i;
+  var w = pending, z = -125, i, before = obs.length;
   w.items.forEach(function (it) {
     obs.push({ lane: it.lane, type: it.type, z: z + (it.dz || 0) + (it.len < 3 && it.type !== 'ramp' ? rnd(-0.3, 0.3) : 0), len: it.len, hw: it.hw, y0: it.y0, y1: it.y1, stand: it.stand, col: it.col, lead: it.lead, tail: it.tail, dead: false, fall: 0 });
   });
+  closeBusGaps(before);
   if (Math.random() < 0.6) {
     var cl = pick([0, 1, 2]), air = Math.random() < 0.35;
     for (i = 0; i < 6; i++) coins.push({ x: (cl - 1) * LW, y: air ? 2.1 : 0.85, z: z - w.maxLen / 2 - 3 - i * 1.7, got: false });
