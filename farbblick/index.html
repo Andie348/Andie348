@@ -96,26 +96,33 @@
       </header>
 
       <div class="options-sheet" id="optionsSheet" hidden role="dialog" aria-modal="true" aria-labelledby="optionsTitle">
-        <div class="glass-panel options-panel">
-          <p class="options-title" id="optionsTitle">Optionen</p>
-          <div class="options-row">
-            <div class="options-row-text">
-              <p class="options-row-label">Farbnamen an Skizzen</p>
-              <p class="options-row-hint">Beschriftung der farbigen Striche (Pfeile/Labels)</p>
-            </div>
-            <button
-              type="button"
-              class="btn glass-btn options-switch"
-              id="sketchLabelsToggle"
-              role="switch"
-              aria-checked="true"
-            >
-              An
+        <div class="options-panel">
+          <header class="options-header">
+            <h2 class="options-title" id="optionsTitle">Optionen</h2>
+            <button type="button" class="btn options-close" id="optionsClose" aria-label="Optionen schließen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
             </button>
+          </header>
+          <div class="options-group">
+            <div class="options-row">
+              <div class="options-row-text">
+                <p class="options-row-label" id="sketchLabelsLabel">Farbnamen an Skizzen</p>
+                <p class="options-row-hint">Beschriftung der farbigen Striche (Pfeile/Labels)</p>
+              </div>
+              <button
+                type="button"
+                class="options-switch"
+                id="sketchLabelsToggle"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="sketchLabelsLabel"
+              >
+                <span class="options-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
-          <button type="button" class="btn glass-btn glass-btn-strong options-close" id="optionsClose">
-            Schließen
-          </button>
         </div>
       </div>
 
