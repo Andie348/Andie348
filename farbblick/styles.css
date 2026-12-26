@@ -24,8 +24,10 @@
   --font-brand: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-body: "Atkinson Hyperlegible", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --pad-x: max(0.85rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-  --pad-top: max(0.7rem, env(safe-area-inset-top, 0px));
-  --pad-bottom: max(1.05rem, calc(0.55rem + env(safe-area-inset-bottom, 0px)));
+  /* Keep controls below Face ID / camera bump: 6mm plus the system inset.
+     Bottom uses leftover space with a tight 2mm gap (plus home-indicator inset). */
+  --pad-top: calc(6mm + env(safe-area-inset-top, 0px));
+  --pad-bottom: calc(2mm + env(safe-area-inset-bottom, 0px));
 }
 
 *,
@@ -397,7 +399,7 @@ body {
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  padding: 0.55rem var(--pad-x) var(--pad-bottom);
+  padding: 0.45rem var(--pad-x) var(--pad-bottom);
   pointer-events: none;
 }
 
