@@ -424,7 +424,6 @@
   function setSketchLabelsUi(on) {
     sketchLabelsEnabled = !!on;
     sketchLabelsToggle.setAttribute("aria-checked", sketchLabelsEnabled ? "true" : "false");
-    sketchLabelsToggle.textContent = sketchLabelsEnabled ? "An" : "Aus";
   }
 
   function openOptions() {
