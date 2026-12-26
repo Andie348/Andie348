@@ -182,30 +182,7 @@
           </div>
         </section>
 
-        <section class="primary-controls" aria-label="Modus und Aufnahme">
-          <div class="mode-switch glass-panel" role="radiogroup" aria-label="Modus wählen">
-            <button
-              type="button"
-              class="mode-switch-option"
-              id="modeLiveBtn"
-              role="radio"
-              aria-checked="true"
-            >
-              <span class="mode-dot mode-dot-live" aria-hidden="true"></span>
-              <span>Live</span>
-            </button>
-            <button
-              type="button"
-              class="mode-switch-option"
-              id="modePhotoBtn"
-              role="radio"
-              aria-checked="false"
-            >
-              <span class="mode-dot mode-dot-photo" aria-hidden="true"></span>
-              <span>Foto</span>
-            </button>
-          </div>
-
+        <section class="primary-controls" aria-label="Aufnahme">
           <button
             type="button"
             class="btn primary-action-btn"
@@ -213,8 +190,20 @@
             aria-label="Foto aufnehmen"
             disabled
           >
-            <span class="primary-action-icon" id="primaryActionIcon" aria-hidden="true"></span>
-            <span class="primary-action-label" id="primaryActionLabel">Foto aufnehmen</span>
+            <span class="mode-status" aria-hidden="true">
+              <span class="mode-status-option" id="modeLiveStatus" data-active="true">
+                <span class="mode-dot mode-dot-live"></span>
+                <span>Live</span>
+              </span>
+              <span class="mode-status-option" id="modePhotoStatus" data-active="false">
+                <span class="mode-dot mode-dot-photo"></span>
+                <span>Foto</span>
+              </span>
+            </span>
+            <span class="primary-action-main">
+              <span class="primary-action-icon" id="primaryActionIcon" aria-hidden="true"></span>
+              <span class="primary-action-label" id="primaryActionLabel">Foto aufnehmen</span>
+            </span>
           </button>
           <input type="file" id="galleryInput" accept="image/*" hidden />
         </section>

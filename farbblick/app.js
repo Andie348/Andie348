@@ -26,8 +26,8 @@
   const loadingEl = document.getElementById("loading");
   const processingEl = document.getElementById("processing");
   const retryBtn = document.getElementById("retryCamera");
-  const modeLiveBtn = document.getElementById("modeLiveBtn");
-  const modePhotoBtn = document.getElementById("modePhotoBtn");
+  const modeLiveStatus = document.getElementById("modeLiveStatus");
+  const modePhotoStatus = document.getElementById("modePhotoStatus");
   const primaryActionBtn = document.getElementById("primaryActionBtn");
   const primaryActionIcon = document.getElementById("primaryActionIcon");
   const primaryActionLabel = document.getElementById("primaryActionLabel");
@@ -192,8 +192,8 @@
 
   function updateModeUi() {
     const isLive = mode === "live";
-    modeLiveBtn.setAttribute("aria-checked", isLive ? "true" : "false");
-    modePhotoBtn.setAttribute("aria-checked", isLive ? "false" : "true");
+    modeLiveStatus.setAttribute("data-active", isLive ? "true" : "false");
+    modePhotoStatus.setAttribute("data-active", isLive ? "false" : "true");
 
     if (isLive) {
       const ready = hasLiveVideo();
@@ -201,7 +201,7 @@
       primaryActionBtn.disabled = !ready;
       primaryActionIcon.innerHTML = ICONS.shutter;
       primaryActionLabel.textContent = "Foto aufnehmen";
-      primaryActionBtn.setAttribute("aria-label", "Foto aufnehmen");
+      primaryActionBtn.setAttribute("aria-label", "Live, Foto aufnehmen");
       photoEmptyEl.hidden = true;
       crosshair.hidden = false;
       return;
@@ -216,12 +216,12 @@
       primaryActionBtn.dataset.action = "new-photo";
       primaryActionIcon.innerHTML = ICONS.camera;
       primaryActionLabel.textContent = "Neues Foto";
-      primaryActionBtn.setAttribute("aria-label", "Neues Foto aufnehmen");
+      primaryActionBtn.setAttribute("aria-label", "Foto, neues Foto aufnehmen");
     } else {
       primaryActionBtn.dataset.action = "pick-gallery";
       primaryActionIcon.innerHTML = ICONS.gallery;
       primaryActionLabel.textContent = "Bild wählen";
-      primaryActionBtn.setAttribute("aria-label", "Bild aus Galerie wählen");
+      primaryActionBtn.setAttribute("aria-label", "Foto, Bild aus Galerie wählen");
     }
   }
 
@@ -987,29 +987,6 @@
     enterPhotoMode(still);
   }
 
-  function switchToLiveMode() {
-    if (mode === "live" && stream && getActiveVideoTrack()) return;
-    startCamera();
-  }
-
-  function switchToPhotoMode() {
-    if (mode === "photo") return;
-    if (savedStillUrl) {
-      hideSheetHint();
-      resetCvdState();
-      clearObjectUrl();
-      objectUrl = savedStillUrl;
-      still.src = objectUrl;
-      enterPhotoMode(still);
-      return;
-    }
-    if (hasLiveVideo()) {
-      captureStill({ thorough: sheetHintVisible });
-      return;
-    }
-    enterEmptyPhotoMode();
-  }
-
   function pointerToNorm(clientX, clientY) {
     const rect = viewfinder.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -1124,14 +1101,6 @@
   viewfinder.addEventListener("pointermove", onPointerMove);
   viewfinder.addEventListener("pointerup", onPointerUp);
   viewfinder.addEventListener("pointercancel", onPointerUp);
-
-  modeLiveBtn.addEventListener("click", () => {
-    switchToLiveMode();
-  });
-
-  modePhotoBtn.addEventListener("click", () => {
-    switchToPhotoMode();
-  });
 
   primaryActionBtn.addEventListener("click", () => {
     const action = primaryActionBtn.dataset.action;
