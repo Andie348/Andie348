@@ -13,8 +13,7 @@ Dann im Browser öffnen: `http://127.0.0.1:8765`
 
 ## Bedienung
 
-- **Modus-Switch (Live | Foto):** Schaltet klar zwischen Live-Kamera und Standbild-Modus um.
-- **Primär-Button:** Nimmt im Live-Modus ein neues Standbild auf (**Foto aufnehmen**) und führt im Foto-Modus zurück zur Aufnahme (**Neues Foto**) bzw. zur Galerie (**Bild wählen**), solange noch kein Foto geladen ist.
+- **Aufnahme-Knopf:** Ein kombinierter Knopf zeigt den aktuellen Modus (**Live** oder **Foto**) nur an; der Status selbst ist nicht anklickbar. Tippen nimmt im Live-Modus ein Standbild auf (**Foto aufnehmen**) und führt im Foto-Modus zurück zur Aufnahme (**Neues Foto**) bzw. zur Galerie (**Bild wählen**), solange noch kein Foto geladen ist.
 - **Galerie:** Lädt ein bestehendes Foto vom Gerät direkt in den Foto-Modus.
 - Kreuz erst beim Ziehen bewegen; im Ring 2×-Zoom.
 - **Optionen:** Farbnamen/Labels an Skizzenstrichen An/Aus (gespeichert in localStorage).
