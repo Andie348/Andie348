@@ -4,7 +4,7 @@ Web-Projekte:
 
 | Ordner | Beschreibung |
 |--------|--------------|
-| `farbblick/` | Farben erkennen & Sehhilfe für Arbeitsblätter |
+| `farbblick/` | Colorful – Farben erkennen & Sehhilfe für Arbeitsblätter |
 | `himmelsstuermer/` | Browser-Spiel |
 | `nachtschule/` | Horror-Schule im Browser |
 | `cuboria/` | Minecraft-ähnliches Voxel-Spiel (Vite + Three.js) |

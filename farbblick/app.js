@@ -21,11 +21,16 @@
   const swatchEl = document.getElementById("swatch");
   const permissionEl = document.getElementById("permission");
   const permissionTextEl = document.getElementById("permissionText");
+  const photoEmptyEl = document.getElementById("photoEmpty");
+  const photoEmptyGalleryBtn = document.getElementById("photoEmptyGalleryBtn");
   const loadingEl = document.getElementById("loading");
   const processingEl = document.getElementById("processing");
   const retryBtn = document.getElementById("retryCamera");
-  const liveBtn = document.getElementById("liveBtn");
-  const captureBtn = document.getElementById("captureBtn");
+  const modeLiveBtn = document.getElementById("modeLiveBtn");
+  const modePhotoBtn = document.getElementById("modePhotoBtn");
+  const primaryActionBtn = document.getElementById("primaryActionBtn");
+  const primaryActionIcon = document.getElementById("primaryActionIcon");
+  const primaryActionLabel = document.getElementById("primaryActionLabel");
   const galleryBtn = document.getElementById("galleryBtn");
   const galleryInput = document.getElementById("galleryInput");
   const cvdBtn = document.getElementById("cvdBtn");
@@ -49,8 +54,18 @@
   // Max quality/FPS: prefer full camera res; soft cap only for extreme 4K+.
   const LIVE_CVD_MAX = 2880;
   const PHOTO_CVD_MAX = 4096;
-  const SKETCH_LABELS_KEY = "farbblick.sketchLabels";
+  const SKETCH_LABELS_KEY = "colorful.sketchLabels";
+  const LEGACY_SKETCH_LABELS_KEY = "farbblick.sketchLabels";
   const TORCH_HINT_MS = 4000;
+
+  const ICONS = {
+    shutter:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg>',
+    camera:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.3-2h5.2l1.3 2h1.6A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-9Z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    gallery:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5a1.5 1.5 0 0 0-2.1 0L6 19"/></svg>',
+  };
 
   let stream = null;
   let torchOn = false;
@@ -64,6 +79,7 @@
   let probeY = 0.5;
   let objectUrl = null;
   let originalStillUrl = null;
+  let savedStillUrl = null;
   let cvdActive = false;
   let sheetHits = 0;
   let sheetHintVisible = false;
@@ -88,15 +104,31 @@
     return window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
   }
 
+  function hasLiveVideo() {
+    return mode === "live" && !!stream && video.videoWidth > 0 && video.videoHeight > 0;
+  }
+
+  function hasPhotoLoaded() {
+    return !!(savedStillUrl || (!still.hidden && still.naturalWidth > 0));
+  }
+
+  function clearZoomCanvas() {
+    zctx.fillStyle = "#04091b";
+    zctx.fillRect(0, 0, zoomCanvas.width, zoomCanvas.height);
+  }
+
   function showPermission(message) {
     loadingEl.hidden = true;
+    photoEmptyEl.hidden = true;
     permissionEl.hidden = false;
     permissionTextEl.textContent = message;
+    updateModeUi();
   }
 
   function hideOverlays() {
     loadingEl.hidden = true;
     permissionEl.hidden = true;
+    photoEmptyEl.hidden = true;
     processingEl.hidden = true;
   }
 
@@ -123,7 +155,7 @@
   }
 
   function sampleFrameForSheet() {
-    if (mode !== "live" || !video.videoWidth || video.hidden) return null;
+    if (mode !== "live" || !video.videoWidth || !stream) return null;
     const maxSide = 240;
     const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
     const w = Math.max(1, Math.round(video.videoWidth * scale));
@@ -158,10 +190,39 @@
     sheetTimer = window.setInterval(checkWorksheet, SHEET_CHECK_MS);
   }
 
-  function setModeButtons() {
-    liveBtn.setAttribute("aria-pressed", mode === "live" ? "true" : "false");
-    captureBtn.setAttribute("aria-pressed", "false");
-    galleryBtn.setAttribute("aria-pressed", "false");
+  function updateModeUi() {
+    const isLive = mode === "live";
+    modeLiveBtn.setAttribute("aria-checked", isLive ? "true" : "false");
+    modePhotoBtn.setAttribute("aria-checked", isLive ? "false" : "true");
+
+    if (isLive) {
+      const ready = hasLiveVideo();
+      primaryActionBtn.dataset.action = "capture";
+      primaryActionBtn.disabled = !ready;
+      primaryActionIcon.innerHTML = ICONS.shutter;
+      primaryActionLabel.textContent = "Foto aufnehmen";
+      primaryActionBtn.setAttribute("aria-label", "Foto aufnehmen");
+      photoEmptyEl.hidden = true;
+      crosshair.hidden = false;
+      return;
+    }
+
+    const photoReady = hasPhotoLoaded();
+    photoEmptyEl.hidden = photoReady;
+    crosshair.hidden = !photoReady;
+    primaryActionBtn.disabled = false;
+
+    if (photoReady) {
+      primaryActionBtn.dataset.action = "new-photo";
+      primaryActionIcon.innerHTML = ICONS.camera;
+      primaryActionLabel.textContent = "Neues Foto";
+      primaryActionBtn.setAttribute("aria-label", "Neues Foto aufnehmen");
+    } else {
+      primaryActionBtn.dataset.action = "pick-gallery";
+      primaryActionIcon.innerHTML = ICONS.gallery;
+      primaryActionLabel.textContent = "Bild wählen";
+      primaryActionBtn.setAttribute("aria-label", "Bild aus Galerie wählen");
+    }
   }
 
   function placeCrosshair(nx, ny) {
@@ -304,10 +365,28 @@
   }
 
   function clearObjectUrl() {
-    if (objectUrl && objectUrl !== originalStillUrl && objectUrl.startsWith("blob:")) {
+    if (
+      objectUrl &&
+      objectUrl !== originalStillUrl &&
+      objectUrl !== savedStillUrl &&
+      objectUrl.startsWith("blob:")
+    ) {
       URL.revokeObjectURL(objectUrl);
     }
     objectUrl = null;
+  }
+
+  function setSavedStillUrl(nextUrl) {
+    if (
+      savedStillUrl &&
+      savedStillUrl !== nextUrl &&
+      savedStillUrl !== objectUrl &&
+      savedStillUrl !== originalStillUrl &&
+      savedStillUrl.startsWith("blob:")
+    ) {
+      URL.revokeObjectURL(savedStillUrl);
+    }
+    savedStillUrl = nextUrl || null;
   }
 
   function setCvdUi(active) {
@@ -325,8 +404,10 @@
   function readSketchLabelsPref() {
     try {
       const raw = localStorage.getItem(SKETCH_LABELS_KEY);
-      if (raw === null) return true;
-      return raw === "1" || raw === "true";
+      if (raw !== null) return raw === "1" || raw === "true";
+      const legacy = localStorage.getItem(LEGACY_SKETCH_LABELS_KEY);
+      if (legacy !== null) return legacy === "1" || legacy === "true";
+      return true;
     } catch (_) {
       return true;
     }
@@ -447,7 +528,12 @@
 
   function resetCvdState() {
     stopLiveCvd();
-    if (originalStillUrl && originalStillUrl.startsWith("blob:") && originalStillUrl !== objectUrl) {
+    if (
+      originalStillUrl &&
+      originalStillUrl.startsWith("blob:") &&
+      originalStillUrl !== objectUrl &&
+      originalStillUrl !== savedStillUrl
+    ) {
       URL.revokeObjectURL(originalStillUrl);
     }
     originalStillUrl = null;
@@ -531,12 +617,12 @@
       return;
     }
 
-    if (mode === "photo" && still.naturalWidth) {
+    if (mode === "photo" && still.naturalWidth && !still.hidden) {
       applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight, true);
       return;
     }
 
-    showPermission("Bitte zuerst ein Foto aufnehmen oder ein Bild aus der Galerie laden.");
+    showTorchHint("Bitte zuerst ein Foto aufnehmen oder ein Bild aus der Galerie laden.");
   }
 
   function applyNamedColor(named) {
@@ -688,7 +774,6 @@
 
   async function startCamera() {
     mode = "live";
-    setModeButtons();
     resetCvdState();
     resetViewTransform();
     placeCrosshair(0.5, 0.5);
@@ -702,7 +787,10 @@
     video.hidden = false;
     loadingEl.hidden = false;
     permissionEl.hidden = true;
+    photoEmptyEl.hidden = true;
     processingEl.hidden = true;
+    clearZoomCanvas();
+    updateModeUi();
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showPermission(
@@ -761,12 +849,19 @@
       return;
     }
 
+    // If user switched to photo mode while getUserMedia was resolving, stop tracks cleanly.
+    if (mode !== "live") {
+      stopCameraTracks();
+      return;
+    }
+
     video.srcObject = stream;
     const activeTrack = getActiveVideoTrack();
     if (activeTrack) {
       activeTrack.addEventListener("ended", () => {
         if (!getActiveVideoTrack() || getActiveVideoTrack() === activeTrack) {
           setTorchUi(false);
+          updateModeUi();
         }
       });
     }
@@ -777,13 +872,32 @@
     }
 
     hideOverlays();
+    updateModeUi();
     startSampling();
     startSheetWatch();
   }
 
+  function enterEmptyPhotoMode() {
+    mode = "photo";
+    resetCvdState();
+    resetViewTransform();
+    placeCrosshair(0.5, 0.5);
+    stopSampling();
+    stopSheetWatch();
+    hideTorchHint();
+    stopCameraTracks();
+    video.hidden = true;
+    liveCvd.hidden = true;
+    still.hidden = true;
+    still.removeAttribute("src");
+    clearObjectUrl();
+    hideOverlays();
+    clearZoomCanvas();
+    updateModeUi();
+  }
+
   function enterPhotoMode(sourceEl) {
     mode = "photo";
-    setModeButtons();
     resetViewTransform();
     placeCrosshair(0.5, 0.5);
     stopSampling();
@@ -795,8 +909,10 @@
     liveCvd.hidden = true;
     still.hidden = false;
     hideOverlays();
+    updateModeUi();
 
     const finish = () => {
+      updateModeUi();
       if (pendingThorough) {
         pendingThorough = false;
         applyCvdRemapFromElement(still, still.naturalWidth, still.naturalHeight, true);
@@ -819,7 +935,9 @@
       sourceEl.onload = finish;
       sourceEl.onerror = () => {
         pendingThorough = false;
-        showPermission("Das Bild konnte nicht geladen werden. Bitte ein anderes Foto wählen.");
+        setSavedStillUrl(null);
+        enterEmptyPhotoMode();
+        showTorchHint("Das Bild konnte nicht geladen werden. Bitte ein anderes Foto wählen.");
       };
     }
   }
@@ -828,11 +946,11 @@
     const wantThorough = !!(opts && opts.thorough);
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-    if (!vw || !vh || video.hidden) {
-      if (mode !== "live") startCamera();
+    if (mode !== "live" || !stream || !vw || !vh) {
       return;
     }
 
+    const wasCvdActive = cvdActive;
     hideSheetHint();
     const snap = document.createElement("canvas");
     snap.width = vw;
@@ -841,23 +959,55 @@
 
     resetCvdState();
     clearObjectUrl();
-    objectUrl = snap.toDataURL("image/jpeg", 0.96);
+    const dataUrl = snap.toDataURL("image/jpeg", 0.96);
+    setSavedStillUrl(dataUrl);
+    objectUrl = dataUrl;
     still.src = objectUrl;
-    pendingThorough = wantThorough || pendingThorough;
+    pendingThorough = wantThorough || wasCvdActive || pendingThorough;
     enterPhotoMode(still);
+  }
+
+  function openGalleryPicker() {
+    galleryInput.value = "";
+    galleryInput.click();
   }
 
   function loadGalleryFile(file) {
     if (!file || !file.type.startsWith("image/")) {
-      showPermission("Bitte eine Bilddatei aus der Galerie wählen.");
+      showTorchHint("Bitte eine Bilddatei aus der Galerie wählen.");
       return;
     }
     hideSheetHint();
     resetCvdState();
     clearObjectUrl();
-    objectUrl = URL.createObjectURL(file);
+    const nextUrl = URL.createObjectURL(file);
+    setSavedStillUrl(nextUrl);
+    objectUrl = nextUrl;
     still.src = objectUrl;
     enterPhotoMode(still);
+  }
+
+  function switchToLiveMode() {
+    if (mode === "live" && stream && getActiveVideoTrack()) return;
+    startCamera();
+  }
+
+  function switchToPhotoMode() {
+    if (mode === "photo") return;
+    if (savedStillUrl) {
+      hideSheetHint();
+      resetCvdState();
+      clearObjectUrl();
+      objectUrl = savedStillUrl;
+      still.src = objectUrl;
+      enterPhotoMode(still);
+      return;
+    }
+    if (hasLiveVideo()) {
+      captureStill({ thorough: sheetHintVisible });
+      return;
+    }
+    enterEmptyPhotoMode();
   }
 
   function pointerToNorm(clientX, clientY) {
@@ -916,7 +1066,8 @@
   }
 
   function onPointerDown(e) {
-    if (e.target.closest("button")) return;
+    if (e.target.closest("button, .top-chrome, .bottom-chrome, .options-sheet, .permission, .photo-empty")) return;
+    if (crosshair.hidden) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       viewfinder.setPointerCapture(e.pointerId);
@@ -966,26 +1117,44 @@
     if (pointers.size === 0) dragOrigin = null;
   }
 
+  video.addEventListener("loadedmetadata", updateModeUi);
+  video.addEventListener("playing", updateModeUi);
+
   viewfinder.addEventListener("pointerdown", onPointerDown);
   viewfinder.addEventListener("pointermove", onPointerMove);
   viewfinder.addEventListener("pointerup", onPointerUp);
   viewfinder.addEventListener("pointercancel", onPointerUp);
 
-  liveBtn.addEventListener("click", () => {
+  modeLiveBtn.addEventListener("click", () => {
+    switchToLiveMode();
+  });
+
+  modePhotoBtn.addEventListener("click", () => {
+    switchToPhotoMode();
+  });
+
+  primaryActionBtn.addEventListener("click", () => {
+    const action = primaryActionBtn.dataset.action;
+    if (action === "capture") {
+      if (hasLiveVideo()) {
+        captureStill({ thorough: sheetHintVisible });
+      }
+      return;
+    }
+    if (action === "pick-gallery") {
+      openGalleryPicker();
+      return;
+    }
+    // "new-photo": return to live camera to capture a fresh still.
     startCamera();
   });
 
-  captureBtn.addEventListener("click", () => {
-    if (mode === "live" && video.videoWidth) {
-      captureStill({ thorough: sheetHintVisible });
-    } else {
-      startCamera();
-    }
+  galleryBtn.addEventListener("click", () => {
+    openGalleryPicker();
   });
 
-  galleryBtn.addEventListener("click", () => {
-    galleryInput.value = "";
-    galleryInput.click();
+  photoEmptyGalleryBtn.addEventListener("click", () => {
+    openGalleryPicker();
   });
 
   galleryInput.addEventListener("change", () => {
@@ -1002,7 +1171,7 @@
   });
 
   sheetHintBtn.addEventListener("click", () => {
-    if (mode === "live" && video.videoWidth) {
+    if (hasLiveVideo()) {
       captureStill({ thorough: true });
     }
   });
@@ -1040,7 +1209,9 @@
   });
 
   setSketchLabelsUi(readSketchLabelsPref());
+  clearZoomCanvas();
   placeCrosshair(0.5, 0.5);
   applyMediaTransform();
+  updateModeUi();
   startCamera();
 })();

@@ -5,12 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#05080a" />
-  <meta name="description" content="Farbblick – Farben mit der Kamera oder auf Fotos erkennen und auf Deutsch benennen." />
-  <title>Farbblick</title>
+  <meta name="apple-mobile-web-app-title" content="Colorful" />
+  <meta name="application-name" content="Colorful" />
+  <meta name="theme-color" content="#050b1f" />
+  <meta name="description" content="Colorful – Farben mit der Kamera oder auf Fotos erkennen und auf Deutsch benennen." />
+  <title>Colorful</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png" />
+  <link rel="shortcut icon" href="favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -26,6 +33,45 @@
 
       <div class="vignette" aria-hidden="true"></div>
 
+      <div class="viewfinder-frame" aria-hidden="true">
+        <svg class="corner-bracket bracket-tl" viewBox="0 0 32 32" fill="none">
+          <defs>
+            <linearGradient id="grad-cyan" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#5cf2ff" />
+              <stop offset="100%" stop-color="#38bdf8" />
+            </linearGradient>
+          </defs>
+          <path d="M4 26V12C4 7.58172 7.58172 4 12 4H26" stroke="url(#grad-cyan)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg class="corner-bracket bracket-tr" viewBox="0 0 32 32" fill="none">
+          <defs>
+            <linearGradient id="grad-yellow" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fde047" />
+              <stop offset="100%" stop-color="#fb923c" />
+            </linearGradient>
+          </defs>
+          <path d="M6 4H20C24.4183 4 28 7.58172 28 12V26" stroke="url(#grad-yellow)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg class="corner-bracket bracket-bl" viewBox="0 0 32 32" fill="none">
+          <defs>
+            <linearGradient id="grad-purple" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#8b5cf6" />
+              <stop offset="100%" stop-color="#d946ef" />
+            </linearGradient>
+          </defs>
+          <path d="M4 6V20C4 24.4183 7.58172 28 12 28H26" stroke="url(#grad-purple)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg class="corner-bracket bracket-br" viewBox="0 0 32 32" fill="none">
+          <defs>
+            <linearGradient id="grad-pink" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ec4899" />
+              <stop offset="100%" stop-color="#f43f5e" />
+            </linearGradient>
+          </defs>
+          <path d="M6 28H20C24.4183 28 28 24.4183 28 20V6" stroke="url(#grad-pink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+
       <div class="crosshair" id="crosshair" aria-hidden="true">
         <canvas id="zoomCanvas" class="crosshair-zoom" width="160" height="160"></canvas>
         <span class="crosshair-ring"></span>
@@ -33,7 +79,10 @@
       </div>
 
       <header class="top-chrome">
-        <h1 class="brand glass-chip">Farbblick</h1>
+        <div class="brand glass-chip">
+          <img class="brand-icon" src="apple-touch-icon.png" alt="" width="24" height="24" aria-hidden="true" />
+          <h1 class="brand-title">Colorful</h1>
+        </div>
         <button
           type="button"
           class="btn glass-btn options-chip"
@@ -74,9 +123,21 @@
         <div class="glass-panel permission-panel">
           <p class="permission-title">Kamera freigeben</p>
           <p class="permission-text" id="permissionText">
-            Damit Farbblick Farben erkennen kann, braucht es Zugriff auf die Kamera.
+            Damit Colorful Farben erkennen kann, braucht es Zugriff auf die Kamera.
           </p>
           <button type="button" class="btn glass-btn glass-btn-strong" id="retryCamera">Erneut versuchen</button>
+        </div>
+      </div>
+
+      <div class="photo-empty" id="photoEmpty" hidden>
+        <div class="glass-panel photo-empty-panel">
+          <p class="photo-empty-title">Noch kein Foto</p>
+          <p class="photo-empty-text">
+            Wähle ein Bild aus der Galerie oder wechsle zu Live, um ein Foto aufzunehmen.
+          </p>
+          <button type="button" class="btn glass-btn glass-btn-strong" id="photoEmptyGalleryBtn">
+            Bild aus Galerie wählen
+          </button>
         </div>
       </div>
 
@@ -121,10 +182,40 @@
           </div>
         </section>
 
-        <section class="mode-bar" aria-label="Bildquelle">
-          <button type="button" class="btn glass-btn" id="liveBtn" aria-pressed="true">Live</button>
-          <button type="button" class="btn glass-btn" id="captureBtn">Foto</button>
-          <button type="button" class="btn glass-btn" id="galleryBtn">Galerie</button>
+        <section class="primary-controls" aria-label="Modus und Aufnahme">
+          <div class="mode-switch glass-panel" role="radiogroup" aria-label="Modus wählen">
+            <button
+              type="button"
+              class="mode-switch-option"
+              id="modeLiveBtn"
+              role="radio"
+              aria-checked="true"
+            >
+              <span class="mode-dot mode-dot-live" aria-hidden="true"></span>
+              <span>Live</span>
+            </button>
+            <button
+              type="button"
+              class="mode-switch-option"
+              id="modePhotoBtn"
+              role="radio"
+              aria-checked="false"
+            >
+              <span class="mode-dot mode-dot-photo" aria-hidden="true"></span>
+              <span>Foto</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="btn primary-action-btn"
+            id="primaryActionBtn"
+            aria-label="Foto aufnehmen"
+            disabled
+          >
+            <span class="primary-action-icon" id="primaryActionIcon" aria-hidden="true"></span>
+            <span class="primary-action-label" id="primaryActionLabel">Foto aufnehmen</span>
+          </button>
           <input type="file" id="galleryInput" accept="image/*" hidden />
         </section>
 
@@ -148,6 +239,14 @@
             title="Kamera-Licht ein- oder ausschalten"
           >
             Licht
+          </button>
+          <button
+            type="button"
+            class="btn glass-btn"
+            id="galleryBtn"
+            aria-label="Foto aus Galerie laden"
+          >
+            Galerie
           </button>
         </section>
       </footer>
