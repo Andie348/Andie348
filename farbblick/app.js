@@ -29,6 +29,9 @@
   const galleryBtn = document.getElementById("galleryBtn");
   const galleryInput = document.getElementById("galleryInput");
   const cvdBtn = document.getElementById("cvdBtn");
+  const torchBtn = document.getElementById("torchBtn");
+  const torchHint = document.getElementById("torchHint");
+  const torchHintText = document.getElementById("torchHintText");
   const sheetHint = document.getElementById("sheetHint");
   const sheetHintBtn = document.getElementById("sheetHintBtn");
   const optionsBtn = document.getElementById("optionsBtn");
@@ -47,8 +50,12 @@
   const LIVE_CVD_MAX = 2880;
   const PHOTO_CVD_MAX = 4096;
   const SKETCH_LABELS_KEY = "farbblick.sketchLabels";
+  const TORCH_HINT_MS = 4000;
 
   let stream = null;
+  let torchOn = false;
+  let torchBusy = false;
+  let torchHintTimer = 0;
   let currentName = "";
   let rafId = 0;
   let mode = "live";
@@ -187,11 +194,112 @@
     mediaLayer.style.transform = `translate(${viewPanX}px, ${viewPanY}px) scale(${viewScale})`;
   }
 
+  function setTorchUi(on) {
+    torchOn = !!on;
+    torchBtn.setAttribute("aria-pressed", torchOn ? "true" : "false");
+    torchBtn.textContent = torchOn ? "Licht an" : "Licht";
+    torchBtn.setAttribute("aria-label", torchOn ? "Licht ausschalten" : "Licht einschalten");
+  }
+
+  function hideTorchHint() {
+    if (torchHintTimer) {
+      clearTimeout(torchHintTimer);
+      torchHintTimer = 0;
+    }
+    torchHint.hidden = true;
+  }
+
+  function showTorchHint(message) {
+    hideTorchHint();
+    torchHintText.textContent = message;
+    torchHint.hidden = false;
+    torchHintTimer = window.setTimeout(() => {
+      torchHintTimer = 0;
+      torchHint.hidden = true;
+    }, TORCH_HINT_MS);
+  }
+
+  function getActiveVideoTrack() {
+    if (!stream) return null;
+    const tracks = stream.getVideoTracks();
+    for (let i = 0; i < tracks.length; i += 1) {
+      if (tracks[i].readyState === "live") return tracks[i];
+    }
+    return tracks[0] || null;
+  }
+
+  function trackSupportsTorch(track) {
+    if (!track || track.readyState !== "live") return false;
+    if (typeof track.getCapabilities !== "function") return false;
+    try {
+      const caps = track.getCapabilities();
+      return !!(caps && caps.torch);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function toggleTorch() {
+    if (torchBusy) return;
+    if (mode !== "live") {
+      setTorchUi(false);
+      showTorchHint("Licht ist nur im Live-Modus verfügbar.");
+      return;
+    }
+
+    const track = getActiveVideoTrack();
+    if (!track || track.readyState !== "live") {
+      setTorchUi(false);
+      if (!permissionEl.hidden) {
+        showTorchHint("Kamera zuerst freigeben, um das Licht zu nutzen.");
+      } else if (!loadingEl.hidden) {
+        showTorchHint("Kamera startet noch – bitte kurz warten.");
+      } else {
+        showTorchHint("Licht ist auf diesem Gerät nicht verfügbar.");
+      }
+      return;
+    }
+
+    if (!trackSupportsTorch(track)) {
+      setTorchUi(false);
+      showTorchHint("Licht ist auf diesem Gerät nicht verfügbar.");
+      return;
+    }
+
+    const next = !torchOn;
+    torchBusy = true;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      if (mode !== "live" || getActiveVideoTrack() !== track || track.readyState !== "live") {
+        setTorchUi(false);
+        return;
+      }
+      setTorchUi(next);
+      hideTorchHint();
+    } catch (_) {
+      setTorchUi(false);
+      showTorchHint("Licht ist auf diesem Gerät nicht verfügbar.");
+    } finally {
+      torchBusy = false;
+    }
+  }
+
   function stopCameraTracks() {
     if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
+      const wasOn = torchOn;
+      stream.getTracks().forEach((t) => {
+        if (wasOn && t.kind === "video" && t.readyState === "live" && typeof t.applyConstraints === "function") {
+          try {
+            Promise.resolve(t.applyConstraints({ advanced: [{ torch: false }] })).catch(() => {});
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        t.stop();
+      });
       stream = null;
     }
+    setTorchUi(false);
     video.srcObject = null;
   }
 
@@ -586,6 +694,7 @@
     placeCrosshair(0.5, 0.5);
     pendingThorough = false;
     stopSheetWatch();
+    hideTorchHint();
     still.hidden = true;
     still.removeAttribute("src");
     clearObjectUrl();
@@ -653,6 +762,14 @@
     }
 
     video.srcObject = stream;
+    const activeTrack = getActiveVideoTrack();
+    if (activeTrack) {
+      activeTrack.addEventListener("ended", () => {
+        if (!getActiveVideoTrack() || getActiveVideoTrack() === activeTrack) {
+          setTorchUi(false);
+        }
+      });
+    }
     try {
       await video.play();
     } catch (_) {
@@ -671,6 +788,7 @@
     placeCrosshair(0.5, 0.5);
     stopSampling();
     stopSheetWatch();
+    hideTorchHint();
     stopLiveCvd();
     stopCameraTracks();
     video.hidden = true;
@@ -877,6 +995,10 @@
 
   cvdBtn.addEventListener("click", () => {
     runCvdRemap();
+  });
+
+  torchBtn.addEventListener("click", () => {
+    toggleTorch();
   });
 
   sheetHintBtn.addEventListener("click", () => {

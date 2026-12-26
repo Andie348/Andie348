@@ -93,6 +93,10 @@
       </div>
 
       <footer class="bottom-chrome">
+        <aside class="torch-hint glass-panel" id="torchHint" hidden role="status" aria-live="polite">
+          <p class="torch-hint-text" id="torchHintText"></p>
+        </aside>
+
         <aside class="sheet-hint glass-panel" id="sheetHint" hidden role="status" aria-live="polite">
           <div class="sheet-hint-text">
             <p class="sheet-hint-title">Arbeitsblatt erkannt</p>
@@ -124,7 +128,7 @@
           <input type="file" id="galleryInput" accept="image/*" hidden />
         </section>
 
-        <section class="action-bar" aria-label="Sehhilfe">
+        <section class="action-bar" aria-label="Werkzeuge">
           <button
             type="button"
             class="btn glass-btn glass-btn-accent"
@@ -134,6 +138,16 @@
             title="Sehhilfe: Zeichenfarben umfärben (auch Live)"
           >
             Sehhilfe
+          </button>
+          <button
+            type="button"
+            class="btn glass-btn"
+            id="torchBtn"
+            aria-pressed="false"
+            aria-label="Licht einschalten"
+            title="Kamera-Licht ein- oder ausschalten"
+          >
+            Licht
           </button>
         </section>
       </footer>
