@@ -19,14 +19,11 @@
   const copyBadge = document.getElementById("copyBadge");
   const speakBtn = document.getElementById("speakBtn");
   const srAnnounce = document.getElementById("srAnnounce");
-  const colorHistoryEl = document.getElementById("colorHistory");
   const colorNameEl = document.getElementById("colorName");
   const colorHexEl = document.getElementById("colorHex");
   const colorCategoryEl = document.getElementById("colorCategory");
   const colorNoteEl = document.getElementById("colorNote");
-  const colorNoteSep = document.getElementById("colorNoteSep");
   const colorWbEl = document.getElementById("colorWbNote");
-  const colorWbSep = document.getElementById("colorWbSep");
   const swatchEl = document.getElementById("swatch");
   const permissionEl = document.getElementById("permission");
   const permissionTextEl = document.getElementById("permissionText");
@@ -82,8 +79,6 @@
   const VOICE_KEY = "colorful.voiceEnabled";
   const TORCH_HINT_MS = 3500;
   const COPY_BADGE_MS = 1800;
-  const MAX_HISTORY = 5;
-  const HISTORY_SETTLE_MS = 900;
   const SPEECH_DEBOUNCE_MS = 480;
   const SR_DEBOUNCE_MS = 1200;
   const TAP_MAX_MS = 300;
@@ -143,8 +138,6 @@
   let lastSpokenName = "";
   let srTimer = 0;
   let lastSrName = "";
-  let historyTimer = 0;
-  let colorHistory = [];
   let whiteBalance = null;
   let optionsOpen = false;
   let needsCameraRestart = false;
@@ -630,7 +623,6 @@
       active ? "Originalansicht ohne Sehhilfe" : "Sehhilfe ein- oder ausschalten"
     );
     colorNoteEl.hidden = !active;
-    colorNoteSep.hidden = !active;
     updateShareUi();
   }
 
@@ -643,7 +635,6 @@
       active ? "Weißabgleich aktiv – tippen zum Zurücksetzen" : "Weißabgleich auf weißem Papier"
     );
     colorWbEl.hidden = !active;
-    colorWbSep.hidden = !active;
     optionsWbBtn.textContent = active ? "Zurücksetzen" : "Kalibrieren";
     optionsWbHint.textContent = active
       ? "Aktiv – Farben sind auf weißes Papier abgestimmt"
@@ -655,7 +646,7 @@
     if (whiteBalance) {
       whiteBalance = null;
       updateWhiteBalanceUi();
-      sampleAndUpdateNow({ force: true, recordHistory: false });
+      sampleAndUpdateNow({ force: true });
       showTorchHint("Weißabgleich zurückgesetzt.");
       announceSr("Weißabgleich zurückgesetzt");
       return;
@@ -675,7 +666,7 @@
     whiteBalance = wb;
     updateWhiteBalanceUi();
     if (fromOptions) closeOptions();
-    sampleAndUpdateNow({ force: true, recordHistory: false });
+    sampleAndUpdateNow({ force: true });
     showTorchHint("Weißabgleich aktiv – erneut tippen zum Zurücksetzen.");
     announceSr("Weißabgleich auf weißem Papier aktiviert");
   }
@@ -811,7 +802,6 @@
     pauseLiveCvd();
     pauseSheetWatch();
     cancelSpeech();
-    clearHistoryTimer();
     updateWhiteBalanceUi();
     optionsClose.focus();
   }
@@ -838,7 +828,7 @@
       }
     } else if (mode === "photo" && hasPhotoLoaded()) {
       startSampling();
-      sampleAndUpdateNow({ force: false, recordHistory: false });
+      sampleAndUpdateNow({ force: false });
     }
   }
 
@@ -1076,7 +1066,7 @@
     setCvdUi(activeCvd);
     still.onload = () => {
       updateModeUi();
-      sampleAndUpdateNow({ force: true, recordHistory: false });
+      sampleAndUpdateNow({ force: true });
       updateZoomLoupe();
     };
     still.onerror = () => {
@@ -1086,7 +1076,7 @@
     if (still.complete && still.naturalWidth) {
       still.onload = null;
       updateModeUi();
-      sampleAndUpdateNow({ force: true, recordHistory: false });
+      sampleAndUpdateNow({ force: true });
       updateZoomLoupe();
     }
   }
@@ -1266,99 +1256,6 @@
     showTorchHint("Foto wird gespeichert…");
   }
 
-  function clearHistoryTimer() {
-    if (historyTimer) {
-      clearTimeout(historyTimer);
-      historyTimer = 0;
-    }
-  }
-
-  function renderColorHistory() {
-    if (!colorHistory.length) {
-      colorHistoryEl.hidden = true;
-      colorHistoryEl.innerHTML = "";
-      viewfinder.classList.remove("has-history");
-      clampCrosshairIntoBounds();
-      return;
-    }
-    colorHistoryEl.hidden = false;
-    viewfinder.classList.add("has-history");
-    colorHistoryEl.innerHTML = "";
-    for (let i = 0; i < colorHistory.length; i += 1) {
-      const item = colorHistory[i];
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "history-chip";
-      chip.setAttribute("aria-label", `${item.name} ${item.hex} kopieren`);
-      chip.title = `${item.name} ${item.hex} – tippen zum Kopieren`;
-
-      const dot = document.createElement("span");
-      dot.className = "history-dot";
-      dot.style.background = item.hex;
-      dot.setAttribute("aria-hidden", "true");
-
-      const nameSpan = document.createElement("span");
-      nameSpan.className = "history-name";
-      nameSpan.textContent = item.name;
-
-      const hexSpan = document.createElement("span");
-      hexSpan.className = "history-hex";
-      hexSpan.textContent = item.hex;
-
-      chip.appendChild(dot);
-      chip.appendChild(nameSpan);
-      chip.appendChild(hexSpan);
-      chip.addEventListener("click", () => {
-        copyColorText(item.name, item.hex);
-        if (voiceEnabled) speakGerman(item.name, true);
-      });
-      colorHistoryEl.appendChild(chip);
-    }
-    clampCrosshairIntoBounds();
-  }
-
-  function recordHistoryEntry(entry) {
-    if (!entry || !entry.name || entry.name === "—" || !entry.hex) return;
-    const head = colorHistory[0];
-    if (head && head.name === entry.name && colorDistance(head, entry) < 28) {
-      head.hex = entry.hex;
-      head.r = entry.r;
-      head.g = entry.g;
-      head.b = entry.b;
-      renderColorHistory();
-      return;
-    }
-    colorHistory.unshift({
-      name: entry.name,
-      hex: entry.hex,
-      r: entry.r,
-      g: entry.g,
-      b: entry.b,
-    });
-    if (colorHistory.length > MAX_HISTORY) {
-      colorHistory.length = MAX_HISTORY;
-    }
-    renderColorHistory();
-  }
-
-  function scheduleLiveHistory(named) {
-    clearHistoryTimer();
-    if (mode !== "live" || optionsOpen || document.hidden) return;
-    const snapshot = {
-      name: named.name,
-      hex: named.hex,
-      r: named._r,
-      g: named._g,
-      b: named._b,
-    };
-    historyTimer = window.setTimeout(() => {
-      historyTimer = 0;
-      if (mode === "live" && !optionsOpen && !document.hidden && currentName === snapshot.name) {
-        recordHistoryEntry(snapshot);
-      }
-    }, HISTORY_SETTLE_MS);
-  }
-
   async function copyColorText(name, hex) {
     if (!name || name === "—" || !hex || hex === "#------") return;
     const text = `${name} ${hex}`;
@@ -1422,9 +1319,6 @@
     if (nameChanged) {
       scheduleSrColorName(named.name);
       scheduleSpeech(named.name);
-      if (mode === "live") {
-        scheduleLiveHistory(named);
-      }
     }
   }
 
@@ -1559,7 +1453,6 @@
 
   function sampleAndUpdateNow(opts) {
     const force = !!(opts && opts.force);
-    const record = !!(opts && opts.recordHistory);
     const raw = sampleFromSource(namingSource());
     if (!raw) return null;
     const rgb = FarbblickColor.applyWhiteBalance(raw, whiteBalance);
@@ -1571,15 +1464,6 @@
     if (force || colorDistance(rgb, lastRgb) > threshold || named.name !== currentName) {
       applyNamedColor(named);
     }
-    if (record) {
-      recordHistoryEntry({
-        name: named.name,
-        hex: named.hex,
-        r: rgb.r,
-        g: rgb.g,
-        b: rgb.b,
-      });
-    }
     updateZoomLoupe();
     return named;
   }
@@ -1589,7 +1473,7 @@
       rafId = 0;
       return;
     }
-    sampleAndUpdateNow({ force: false, recordHistory: false });
+    sampleAndUpdateNow({ force: false });
     rafId = requestAnimationFrame(tick);
   }
 
@@ -1738,7 +1622,6 @@
     centerCrosshair();
     stopSampling();
     stopSheetWatch();
-    clearHistoryTimer();
     hideTorchHint();
     stopCameraTracks();
     video.hidden = true;
@@ -1760,7 +1643,6 @@
     }
     stopSampling();
     stopSheetWatch();
-    clearHistoryTimer();
     hideTorchHint();
     stopLiveCvd();
     stopCameraTracks();
@@ -1780,7 +1662,7 @@
         return;
       }
       startSampling();
-      sampleAndUpdateNow({ force: true, recordHistory: true });
+      sampleAndUpdateNow({ force: true });
     };
 
     if (sourceEl.complete && sourceEl.naturalWidth) {
@@ -2015,17 +1897,17 @@
             } else {
               zoomAtClientPoint(DOUBLE_TAP_ZOOM, e.clientX, e.clientY);
             }
-            sampleAndUpdateNow({ force: true, recordHistory: false });
+            sampleAndUpdateNow({ force: true });
           } else {
             lastShortTap = { x: e.clientX, y: e.clientY, time: now };
             const p = pointerToNorm(e.clientX, e.clientY);
             if (p) {
               placeCrosshair(p.x, p.y);
-              sampleAndUpdateNow({ force: true, recordHistory: true });
+              sampleAndUpdateNow({ force: true });
             }
           }
         } else if (wasMoved) {
-          sampleAndUpdateNow({ force: true, recordHistory: true });
+          sampleAndUpdateNow({ force: true });
         }
       }
       dragOrigin = null;
@@ -2039,7 +1921,6 @@
       pauseLiveCvd();
       pauseSheetWatch();
       cancelSpeech();
-      clearHistoryTimer();
       if (mode === "live") {
         resumeLiveCvdOnVisible = cvdActive;
         needsCameraRestart = true;
@@ -2070,7 +1951,7 @@
 
     if (mode === "photo" && hasPhotoLoaded() && !optionsOpen) {
       startSampling();
-      sampleAndUpdateNow({ force: false, recordHistory: false });
+      sampleAndUpdateNow({ force: false });
     }
   }
 
@@ -2158,7 +2039,7 @@
 
   zoomResetBtn.addEventListener("click", () => {
     resetViewTransform();
-    sampleAndUpdateNow({ force: true, recordHistory: false });
+    sampleAndUpdateNow({ force: true });
   });
 
   readoutCopyBtn.addEventListener("click", () => {
