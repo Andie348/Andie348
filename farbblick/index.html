@@ -15,9 +15,6 @@
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png" />
   <link rel="shortcut icon" href="favicon.ico" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -78,22 +75,51 @@
         <span class="crosshair-dot"></span>
       </div>
 
-      <header class="top-chrome">
+      <header class="top-chrome" id="topChrome">
         <div class="brand glass-chip">
           <img class="brand-icon" src="apple-touch-icon.png" alt="" width="24" height="24" aria-hidden="true" />
           <h1 class="brand-title">Colorful</h1>
         </div>
-        <button
-          type="button"
-          class="btn glass-btn options-chip"
-          id="optionsBtn"
-          aria-haspopup="dialog"
-          aria-controls="optionsSheet"
-          aria-expanded="false"
-        >
-          Optionen
-        </button>
+        <div class="top-actions">
+          <button
+            type="button"
+            class="btn glass-btn top-chip wb-chip"
+            id="wbBtn"
+            aria-pressed="false"
+            aria-label="Weißabgleich auf weißem Papier"
+            title="1-Tipp-Weißabgleich auf weißem Papier"
+          >
+            <svg class="chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </svg>
+            <span id="wbBtnLabel">WB</span>
+          </button>
+          <button
+            type="button"
+            class="btn glass-btn top-chip options-chip"
+            id="optionsBtn"
+            aria-haspopup="dialog"
+            aria-controls="optionsSheet"
+            aria-expanded="false"
+          >
+            Optionen
+          </button>
+        </div>
       </header>
+
+      <button
+        type="button"
+        class="btn glass-btn zoom-reset-btn"
+        id="zoomResetBtn"
+        hidden
+        aria-label="Zoom auf 1× zurücksetzen"
+        title="Zoom auf 1× zurücksetzen"
+      >
+        <span class="zoom-reset-scale" id="zoomResetScale">2,0×</span>
+        <span class="zoom-reset-sep" aria-hidden="true">·</span>
+        <span>1×</span>
+      </button>
 
       <div class="options-sheet" id="optionsSheet" hidden role="dialog" aria-modal="true" aria-labelledby="optionsTitle">
         <div class="options-panel">
@@ -105,22 +131,56 @@
               </svg>
             </button>
           </header>
-          <div class="options-group">
-            <div class="options-row">
-              <div class="options-row-text">
-                <p class="options-row-label" id="sketchLabelsLabel">Farbnamen an Skizzen</p>
-                <p class="options-row-hint">Beschriftung der farbigen Striche (Pfeile/Labels)</p>
+          <div class="options-body">
+            <div class="options-group">
+              <div class="options-row">
+                <div class="options-row-text">
+                  <p class="options-row-label" id="sketchLabelsLabel">Farbnamen an Skizzen</p>
+                  <p class="options-row-hint">Farbname mit feiner Verbindungslinie am farbigen Strich</p>
+                </div>
+                <button
+                  type="button"
+                  class="options-switch"
+                  id="sketchLabelsToggle"
+                  role="switch"
+                  aria-checked="true"
+                  aria-labelledby="sketchLabelsLabel"
+                >
+                  <span class="options-switch-thumb" aria-hidden="true"></span>
+                </button>
               </div>
-              <button
-                type="button"
-                class="options-switch"
-                id="sketchLabelsToggle"
-                role="switch"
-                aria-checked="true"
-                aria-labelledby="sketchLabelsLabel"
-              >
-                <span class="options-switch-thumb" aria-hidden="true"></span>
-              </button>
+
+              <div class="options-row">
+                <div class="options-row-text">
+                  <p class="options-row-label" id="voiceLabel">Farbnamen vorlesen</p>
+                  <p class="options-row-hint" id="voiceHint">Erkannte Farben auf Deutsch vorlesen (beim Start aus)</p>
+                </div>
+                <button
+                  type="button"
+                  class="options-switch"
+                  id="voiceToggle"
+                  role="switch"
+                  aria-checked="false"
+                  aria-labelledby="voiceLabel"
+                >
+                  <span class="options-switch-thumb" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <div class="options-row">
+                <div class="options-row-text">
+                  <p class="options-row-label" id="optionsWbLabel">Weißabgleich</p>
+                  <p class="options-row-hint" id="optionsWbHint">Mit dem WB-Knopf kurz auf weißes Papier kalibrieren</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn glass-btn options-action-btn"
+                  id="optionsWbBtn"
+                  aria-labelledby="optionsWbLabel optionsWbBtn"
+                >
+                  Kalibrieren
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -160,7 +220,7 @@
         </div>
       </div>
 
-      <footer class="bottom-chrome">
+      <footer class="bottom-chrome" id="bottomChrome">
         <aside class="torch-hint glass-panel" id="torchHint" hidden role="status" aria-live="polite">
           <p class="torch-hint-text" id="torchHintText"></p>
         </aside>
@@ -173,21 +233,63 @@
           <button type="button" class="btn glass-btn glass-btn-strong sheet-hint-btn" id="sheetHintBtn">
             Foto + Sehhilfe
           </button>
+          <button
+            type="button"
+            class="btn sheet-hint-close"
+            id="sheetHintClose"
+            aria-label="Hinweis Arbeitsblatt erkannt schließen"
+            title="Hinweis schließen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
         </aside>
 
-        <section class="readout glass-panel" aria-live="polite" aria-atomic="true">
-          <div class="swatch" id="swatch" role="img" aria-label="Aktuelle Farbe"></div>
-          <div class="readout-text">
-            <p class="color-name" id="colorName">—</p>
-            <p class="color-meta">
-              <span id="colorHex">#------</span>
-              <span class="sep" aria-hidden="true">·</span>
-              <span id="colorCategory">—</span>
-              <span class="sep color-note-sep" id="colorNoteSep" hidden aria-hidden="true">·</span>
-              <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
-            </p>
-          </div>
+        <section class="color-history" id="colorHistory" hidden aria-label="Letzte Messungen"></section>
+
+        <section class="readout glass-panel" id="readout">
+          <button
+            type="button"
+            class="readout-copy"
+            id="readoutCopyBtn"
+            aria-label="Farbname und HEX kopieren"
+            title="Tippen zum Kopieren von Farbname und HEX"
+          >
+            <span class="swatch" id="swatch" role="img" aria-label="Aktuelle Farbe"></span>
+            <span class="readout-text">
+              <span class="color-name-row">
+                <span class="color-name" id="colorName">—</span>
+                <span class="copy-badge" id="copyBadge" hidden>Kopiert</span>
+              </span>
+              <span class="color-meta">
+                <span id="colorHex">#------</span>
+                <span class="sep" aria-hidden="true">·</span>
+                <span id="colorCategory">—</span>
+                <span class="sep color-note-sep" id="colorNoteSep" hidden aria-hidden="true">·</span>
+                <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
+                <span class="sep color-wb-sep" id="colorWbSep" hidden aria-hidden="true">·</span>
+                <span class="color-wb-note" id="colorWbNote" hidden>WB</span>
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="btn readout-speak"
+            id="speakBtn"
+            hidden
+            aria-label="Farbnamen vorlesen"
+            title="Farbnamen vorlesen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          </button>
         </section>
+
+        <div class="sr-only" id="srAnnounce" aria-live="polite" aria-atomic="true"></div>
 
         <section class="primary-controls" aria-label="Aufnahme">
           <button
@@ -215,7 +317,7 @@
           <input type="file" id="galleryInput" accept="image/*" hidden />
         </section>
 
-        <section class="action-bar" aria-label="Werkzeuge">
+        <section class="action-bar" id="actionBar" aria-label="Werkzeuge">
           <button
             type="button"
             class="btn glass-btn glass-btn-accent"
@@ -225,6 +327,16 @@
             title="Sehhilfe: Zeichenfarben umfärben (auch Live)"
           >
             Sehhilfe
+          </button>
+          <button
+            type="button"
+            class="btn glass-btn glass-btn-share"
+            id="shareBtn"
+            hidden
+            aria-label="Foto teilen oder sichern"
+            title="Sehhilfe-Foto teilen oder sichern"
+          >
+            Teilen
           </button>
           <button
             type="button"

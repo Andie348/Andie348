@@ -45,55 +45,111 @@
     };
   }
 
+  function formatLightnessSaturation(hsl) {
+    const lightPct = Math.round(clamp(hsl.l, 0, 100));
+    const satPct = Math.round(clamp(hsl.s, 0, 100));
+    return `Helligkeit ${lightPct} % · Sättigung ${satPct} %`;
+  }
+
   /**
-   * @returns {{ name: string, category: string, hex: string, hsl: {h:number,s:number,l:number} }}
+   * Compute per-channel white-balance gains from a white-paper sample.
+   * Rejects dark or strongly chromatic samples so accidental taps do not skew colors.
+   */
+  function computeWhiteBalance(r, g, b) {
+    const y = luminance(r, g, b);
+    const hsl = rgbToHsl(r, g, b);
+    const range = Math.max(r, g, b) - Math.min(r, g, b);
+    if (y < 65 || (hsl.s > 68 && range > 85)) return null;
+
+    const target = 246;
+    const safe = (v) => Math.max(24, v);
+    return {
+      r: clamp(target / safe(r), 0.55, 2.2),
+      g: clamp(target / safe(g), 0.55, 2.2),
+      b: clamp(target / safe(b), 0.55, 2.2),
+      ref: { r: Math.round(r), g: Math.round(g), b: Math.round(b) },
+    };
+  }
+
+  function applyWhiteBalance(rgb, wb) {
+    if (!rgb || !wb) return rgb;
+    return {
+      r: clamp(Math.round(rgb.r * wb.r), 0, 255),
+      g: clamp(Math.round(rgb.g * wb.g), 0, 255),
+      b: clamp(Math.round(rgb.b * wb.b), 0, 255),
+    };
+  }
+
+  /**
+   * @returns {{ name: string, category: string, detail: string, hex: string, hsl: {h:number,s:number,l:number} }}
    */
   function nameColor(r, g, b) {
     const hsl = rgbToHsl(r, g, b);
     const { h, s, l } = hsl;
     const hex = rgbToHex(r, g, b);
+    const detail = formatLightnessSaturation(hsl);
+    const range = Math.max(r, g, b) - Math.min(r, g, b);
 
-    // Neutrals first — warm phone lighting can tint black print slightly;
-    // keep near-black readings on Schwarz/Dunkelgrau instead of Braun.
-    if (l <= 10 || (l <= 18 && s <= 28)) {
-      return { name: "Schwarz", category: "Neutral", hex, hsl };
+    // Neutrals first — warm phone lighting can tint black print, gray, or white paper;
+    // gate on both HSL saturation and absolute RGB spread so warm neutrals stay neutral.
+    if (l <= 10 || (l <= 18 && (s <= 28 || range <= 18))) {
+      return { name: "Schwarz", category: "Neutral", detail, hex, hsl };
     }
-    if (l >= 93 && s <= 18) {
-      return { name: "Weiß", category: "Neutral", hex, hsl };
+    if ((l >= 93 && s <= 22) || (l >= 89 && range <= 18) || (l >= 85 && range <= 12)) {
+      return { name: "Weiß", category: "Neutral", detail, hex, hsl };
     }
-    if (s <= 14 || (l <= 28 && s <= 22)) {
-      if (l < 35) return { name: "Dunkelgrau", category: "Neutral", hex, hsl };
-      if (l > 70) return { name: "Hellgrau", category: "Neutral", hex, hsl };
-      return { name: "Grau", category: "Neutral", hex, hsl };
-    }
-
-    // Brown: orange-ish hue, muted, medium-dark
-    if (h >= 12 && h < 55 && l < 42 && s >= 12 && s < 55) {
-      return { name: "Braun", category: "Erdig", hex, hsl };
-    }
-    if (h >= 20 && h < 50 && l < 32 && s >= 20) {
-      return { name: "Braun", category: "Erdig", hex, hsl };
+    if (
+      s <= 14 ||
+      range <= 14 ||
+      (l <= 28 && s <= 22) ||
+      (l >= 76 && range <= 22 && s <= 28) ||
+      (h >= 24 && h <= 62 && s <= 18 && range <= 24)
+    ) {
+      if (l < 35) return { name: "Dunkelgrau", category: "Neutral", detail, hex, hsl };
+      if (l > 70) return { name: "Hellgrau", category: "Neutral", detail, hex, hsl };
+      return { name: "Grau", category: "Neutral", detail, hex, hsl };
     }
 
-    // Beige / cream
-    if (h >= 25 && h < 55 && l >= 70 && s >= 12 && s < 45) {
-      return { name: "Beige", category: "Erdig", hex, hsl };
+    // Brown: orange/yellow-ish hue, muted, dark to mid-dark
+    if (h >= 12 && h < 55 && l < 46 && s >= 12 && s < 55) {
+      return { name: "Braun", category: "Erdig", detail, hex, hsl };
+    }
+    if (h >= 18 && h < 50 && l < 35 && s >= 20) {
+      return { name: "Braun", category: "Erdig", detail, hex, hsl };
+    }
+    if (h >= 20 && h < 54 && l < 52 && s < 32) {
+      return { name: "Braun", category: "Erdig", detail, hex, hsl };
+    }
+
+    // Beige / warm sand / cream-gray: close the mid-lightness gap so warm room light
+    // does not mislabel neutral beige (e.g. #BDB29A) as yellow.
+    if (
+      h >= 22 &&
+      h < 62 &&
+      l >= 50 &&
+      l < 92 &&
+      (s < 38 || (l >= 64 && s < 48 && range <= 60))
+    ) {
+      return { name: "Beige", category: "Erdig", detail, hex, hsl };
+    }
+    if (h >= 25 && h < 64 && l >= 78 && range <= 44) {
+      return { name: "Beige", category: "Erdig", detail, hex, hsl };
     }
 
     // Pink / Rosa before red for light reds
     if ((h >= 320 || h < 20) && l >= 55 && s >= 20) {
       if (h >= 300 && h < 340 && l >= 45) {
-        return { name: "Rosa", category: "Warm", hex, hsl };
+        return { name: "Rosa", category: "Warm", detail, hex, hsl };
       }
       if ((h >= 330 || h < 18) && l >= 58) {
-        return { name: "Rosa", category: "Warm", hex, hsl };
+        return { name: "Rosa", category: "Warm", detail, hex, hsl };
       }
     }
 
     // Magenta / fuchsia leaning purple-pink
     if (h >= 295 && h < 330 && s >= 25) {
-      if (l >= 55) return { name: "Rosa", category: "Warm", hex, hsl };
-      return { name: "Magenta", category: "Kräftig", hex, hsl };
+      if (l >= 55) return { name: "Rosa", category: "Warm", detail, hex, hsl };
+      return { name: "Magenta", category: "Kräftig", detail, hex, hsl };
     }
 
     let name;
@@ -106,7 +162,7 @@
       name = l < 35 && s < 60 ? "Braun" : "Orange";
       category = name === "Braun" ? "Erdig" : "Warm";
     } else if (h < 68) {
-      name = l > 78 && s < 55 ? "Creme" : "Gelb";
+      name = l > 78 && (s < 58 || range <= 48) ? "Creme" : "Gelb";
       category = "Warm";
     } else if (h < 95) {
       name = "Gelbgrün";
@@ -131,7 +187,7 @@
       category = "Kräftig";
     }
 
-    return { name, category, hex, hsl };
+    return { name, category, detail, hex, hsl };
   }
 
   /**
@@ -1067,12 +1123,14 @@
     }
 
     const comps = new Map();
+    const pixelsByRoot = new Map();
     for (let p = 0; p < n; p += 1) {
       if (!mask[p] || buckets[p] < 0) continue;
       const root = find(parent, p);
       let c = comps.get(root);
       if (!c) {
         c = {
+          root,
           area: 0,
           minX: w,
           minY: h,
@@ -1087,6 +1145,7 @@
           sumSat: 0,
         };
         comps.set(root, c);
+        pixelsByRoot.set(root, []);
       }
       const x = p % w;
       const y = (p / w) | 0;
@@ -1104,6 +1163,7 @@
       if (y < c.minY) c.minY = y;
       if (x > c.maxX) c.maxX = x;
       if (y > c.maxY) c.maxY = y;
+      pixelsByRoot.get(root).push(p);
     }
 
     const minDim = Math.min(w, h);
@@ -1130,14 +1190,40 @@
       const b = c.sumB / c.area;
       const named = nameColor(r, g, b);
       if (named.category === "Neutral") return;
-      // Prefer a point on the stroke (centroid), not empty bbox middle for arcs.
+
+      // Snap anchor to an actual stroke pixel nearest the centroid so connector
+      // lines land on arcs/rings instead of floating in empty space.
+      const cx = c.sumX / c.area;
+      const cy = c.sumY / c.area;
+      const pix = pixelsByRoot.get(c.root) || [];
+      let ax = cx;
+      let ay = cy;
+      if (pix.length) {
+        const stride = Math.max(1, Math.floor(pix.length / 400));
+        let bestD2 = Infinity;
+        for (let k = 0; k < pix.length; k += stride) {
+          const p = pix[k];
+          const px = p % w;
+          const py = (p / w) | 0;
+          const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            ax = px;
+            ay = py;
+          }
+        }
+      }
+      const clampedX = clamp(ax, 8, w - 8);
+      const clampedY = clamp(ay, 12, h - 8);
       candidates.push({
         name: named.name,
         bucket: Math.round(c.sumBucket / c.area),
         area: c.area,
         span,
-        lx: clamp(c.sumX / c.area, 8, w - 8),
-        ly: clamp(c.sumY / c.area, 12, h - 8),
+        ax: clampedX,
+        ay: clampedY,
+        lx: clampedX,
+        ly: clampedY,
       });
     });
 
@@ -1165,51 +1251,135 @@
     return placed;
   }
 
+  function boxesOverlap(a, b, pad) {
+    return (
+      a.x - pad < b.x + b.w &&
+      a.x + a.w + pad > b.x &&
+      a.y - pad < b.y + b.h &&
+      a.y + a.h + pad > b.y
+    );
+  }
+
+  function paintSketchLabelsOnCanvas(ctx, w, h, labels) {
+    if (!ctx || !labels || !labels.length) return;
+
+    const fontPx = clamp(Math.round(Math.min(w, h) * 0.028), 11, 22);
+    ctx.save();
+    ctx.font = `700 ${fontPx}px "Atkinson Hyperlegible", -apple-system, "Segoe UI", sans-serif`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+
+    const placedBoxes = [];
+    const offset = Math.max(14, Math.round(fontPx * 1.15));
+    const haloWidth = Math.max(2.6, fontPx * 0.2);
+    const lineWidth = Math.max(1.2, fontPx * 0.095);
+    const dotRadius = Math.max(2.4, fontPx * 0.16);
+
+    for (let i = 0; i < labels.length; i += 1) {
+      const lab = labels[i];
+      const ax = typeof lab.ax === "number" ? lab.ax : lab.lx;
+      const ay = typeof lab.ay === "number" ? lab.ay : lab.ly;
+      const text = lab.name;
+      const padX = Math.max(5, Math.round(fontPx * 0.38));
+      const padY = Math.max(3, Math.round(fontPx * 0.28));
+      const tw = ctx.measureText(text).width;
+      const boxW = tw + padX * 2;
+      const boxH = fontPx + padY * 2;
+
+      const preferRight = ax + offset + boxW + 6 <= w;
+      const baseX = preferRight ? ax + offset : ax - offset - boxW;
+      const baseY = ay - boxH / 2;
+
+      const candidates = [
+        { x: baseX, y: baseY },
+        { x: baseX, y: ay - boxH - Math.round(fontPx * 0.55) },
+        { x: baseX, y: ay + Math.round(fontPx * 0.55) },
+        { x: preferRight ? ax - offset - boxW : ax + offset, y: baseY },
+      ];
+
+      let box = null;
+      for (let c = 0; c < candidates.length; c += 1) {
+        const cand = {
+          x: clamp(candidates[c].x, 4, w - boxW - 4),
+          y: clamp(candidates[c].y, 4, h - boxH - 4),
+          w: boxW,
+          h: boxH,
+        };
+        if (!placedBoxes.some((other) => boxesOverlap(cand, other, 4))) {
+          box = cand;
+          break;
+        }
+      }
+      if (!box) {
+        box = {
+          x: clamp(baseX, 4, w - boxW - 4),
+          y: clamp(baseY, 4, h - boxH - 4),
+          w: boxW,
+          h: boxH,
+        };
+      }
+      placedBoxes.push(box);
+
+      // Connect pill edge to the stroke anchor with a thin line and dot.
+      const edgeX = clamp(ax, box.x, box.x + box.w);
+      const edgeY = clamp(ay, box.y, box.y + box.h);
+      if (Math.hypot(edgeX - ax, edgeY - ay) > dotRadius + 1) {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(edgeX, edgeY);
+        ctx.strokeStyle = "rgba(4, 9, 27, 0.72)";
+        ctx.lineWidth = haloWidth;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(edgeX, edgeY);
+        ctx.strokeStyle = "rgba(243, 244, 246, 0.94)";
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(ax, ay, dotRadius + 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(4, 9, 27, 0.78)";
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(ax, ay, dotRadius, 0, Math.PI * 2);
+      ctx.fillStyle = "#f3f4f6";
+      ctx.fill();
+
+      // Soft dark pill so names stay readable on any remapped stroke.
+      ctx.fillStyle = "rgba(7, 15, 38, 0.84)";
+      const r = Math.min(8, boxH / 2);
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(box.x, box.y, box.w, box.h, r);
+      } else {
+        ctx.rect(box.x, box.y, box.w, box.h);
+      }
+      ctx.fill();
+      ctx.strokeStyle = "rgba(243, 244, 246, 0.36)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = "#f3f4f6";
+      ctx.fillText(text, box.x + padX, box.y + box.h / 2 + 0.5);
+    }
+    ctx.restore();
+  }
+
   function paintSketchLabels(imageData, labels) {
-    if (!labels || !labels.length) return imageData;
+    if (!labels || !labels.length || typeof document === "undefined") return imageData;
     const { width: w, height: h } = imageData;
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     ctx.putImageData(imageData, 0, 0);
-
-    const fontPx = clamp(Math.round(Math.min(w, h) * 0.028), 11, 22);
-    ctx.font = `700 ${fontPx}px "Atkinson Hyperlegible", "Segoe UI", sans-serif`;
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "left";
-
-    for (let i = 0; i < labels.length; i += 1) {
-      const lab = labels[i];
-      const text = lab.name;
-      const padX = Math.max(4, Math.round(fontPx * 0.35));
-      const padY = Math.max(3, Math.round(fontPx * 0.28));
-      const tw = ctx.measureText(text).width;
-      const boxW = tw + padX * 2;
-      const boxH = fontPx + padY * 2;
-      let x = lab.lx + Math.max(6, Math.round(fontPx * 0.45));
-      let y = lab.ly - boxH / 2;
-      x = clamp(x, 4, w - boxW - 4);
-      y = clamp(y, 4, h - boxH - 4);
-
-      // Soft dark pill so names stay readable on any remapped stroke.
-      ctx.fillStyle = "rgba(8, 12, 14, 0.72)";
-      const r = Math.min(8, boxH / 2);
-      ctx.beginPath();
-      if (ctx.roundRect) {
-        ctx.roundRect(x, y, boxW, boxH, r);
-      } else {
-        ctx.rect(x, y, boxW, boxH);
-      }
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = "#f2f7f5";
-      ctx.fillText(text, x + padX, y + boxH / 2 + 0.5);
-    }
-
+    paintSketchLabelsOnCanvas(ctx, w, h, labels);
     const out = ctx.getImageData(0, 0, w, h);
     imageData.data.set(out.data);
     return imageData;
@@ -1228,13 +1398,14 @@
   /**
    * Remap only chromatic drawing strokes/lines.
    * Paper (incl. beige/bluish casts), black/dark print, and text stay unchanged.
-   * @param {{ labels?: boolean }} [opts]
+   * @param {{ labels?: boolean, paintLabels?: boolean, returnLabels?: boolean }} [opts]
    */
   function remapForRedGreen(imageData, opts) {
     const data = imageData.data;
     const mask = buildDrawingMask(imageData);
     const paper = estimatePaper(imageData);
     const wantLabels = !!(opts && opts.labels);
+    const shouldPaint = !opts || opts.paintLabels !== false;
     const labels = wantLabels ? collectSketchLabels(imageData, mask) : null;
 
     for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
@@ -1243,7 +1414,8 @@
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       remapMaskedPixel(data, i, hsl);
     }
-    if (labels && labels.length) paintSketchLabels(imageData, labels);
+    if (shouldPaint && labels && labels.length) paintSketchLabels(imageData, labels);
+    if (opts && opts.returnLabels) return { imageData, labels: labels || [] };
     return imageData;
   }
 
@@ -1272,12 +1444,13 @@
   /**
    * Thorough still-frame Sehhilfe: full-frame pass that remaps only
    * colored strokes on paper and leaves paper/text/labels untouched.
-   * @param {{ labels?: boolean }} [opts]
+   * @param {{ labels?: boolean, paintLabels?: boolean, returnLabels?: boolean }} [opts]
    */
   function remapThorough(imageData, opts) {
     const mask = buildDrawingMask(imageData);
     const paper = estimatePaper(imageData);
     const wantLabels = opts ? opts.labels !== false : true;
+    const shouldPaint = !opts || opts.paintLabels !== false;
     const labels = wantLabels ? collectSketchLabels(imageData, mask) : null;
     boostMasked(imageData, mask, paper);
     const data = imageData.data;
@@ -1287,7 +1460,8 @@
       const hsl = rgbToHsl(data[i], data[i + 1], data[i + 2]);
       remapMaskedPixel(data, i, hsl);
     }
-    if (labels && labels.length) paintSketchLabels(imageData, labels);
+    if (shouldPaint && labels && labels.length) paintSketchLabels(imageData, labels);
+    if (opts && opts.returnLabels) return { imageData, labels: labels || [] };
     return imageData;
   }
 
@@ -1362,6 +1536,9 @@
 
   global.FarbblickColor = {
     nameColor,
+    formatLightnessSaturation,
+    computeWhiteBalance,
+    applyWhiteBalance,
     rgbToHex,
     rgbToHsl,
     hslToRgb,
@@ -1372,7 +1549,9 @@
     estimatePaper,
     buildDrawingMask,
     collectSketchLabels,
+    paintSketchLabels,
+    paintSketchLabelsOnCanvas,
     SAFE_PALETTE,
     nearestChromaSafe,
   };
-})(window);
+})(typeof self !== "undefined" ? self : window);
