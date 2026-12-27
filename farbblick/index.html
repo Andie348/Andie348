@@ -246,8 +246,6 @@
           </button>
         </aside>
 
-        <section class="color-history" id="colorHistory" hidden aria-label="Letzte Messungen"></section>
-
         <section class="readout glass-panel" id="readout">
           <button
             type="button"
@@ -260,16 +258,16 @@
             <span class="readout-text">
               <span class="color-name-row">
                 <span class="color-name" id="colorName">—</span>
-                <span class="copy-badge" id="copyBadge" hidden>Kopiert</span>
+                <span class="readout-badges">
+                  <span class="copy-badge" id="copyBadge" hidden>Kopiert</span>
+                  <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
+                  <span class="color-wb-note" id="colorWbNote" hidden>WB</span>
+                </span>
               </span>
               <span class="color-meta">
-                <span id="colorHex">#------</span>
+                <span class="color-hex" id="colorHex">#------</span>
                 <span class="sep" aria-hidden="true">·</span>
-                <span id="colorCategory">—</span>
-                <span class="sep color-note-sep" id="colorNoteSep" hidden aria-hidden="true">·</span>
-                <span class="color-note" id="colorNote" hidden>Originalfarbe</span>
-                <span class="sep color-wb-sep" id="colorWbSep" hidden aria-hidden="true">·</span>
-                <span class="color-wb-note" id="colorWbNote" hidden>WB</span>
+                <span class="color-category" id="colorCategory">—</span>
               </span>
             </span>
           </button>
