@@ -44,7 +44,7 @@
   const optionsClose = document.getElementById("optionsClose");
   const sketchLabelsToggle = document.getElementById("sketchLabelsToggle");
 
-  const SAMPLE = 11;
+  const SAMPLE = 1;
   const STABLE_DELTA = 14;
   const LOUPE_ZOOM = 2;
   const MIN_SCALE = 1;
@@ -712,34 +712,52 @@
     if (!pt) return null;
 
     const size = SAMPLE;
-    const sx = Math.min(src.naturalW - size, Math.max(0, Math.floor(pt.ix - size / 2)));
-    const sy = Math.min(src.naturalH - size, Math.max(0, Math.floor(pt.iy - size / 2)));
+    const sx = Math.min(src.naturalW - size, Math.max(0, Math.floor(pt.ix)));
+    const sy = Math.min(src.naturalH - size, Math.max(0, Math.floor(pt.iy)));
 
-    canvas.width = size;
-    canvas.height = size;
+    if (canvas.width !== size || canvas.height !== size) {
+      canvas.width = size;
+      canvas.height = size;
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#04091b";
+    ctx.fillRect(0, 0, size, size);
     ctx.drawImage(src.el, sx, sy, size, size, 0, 0, size, size);
     const { data } = ctx.getImageData(0, 0, size, size);
-    // Prefer ink / chromatic marks under the crosshair over paper + AA gray.
-    return FarbblickColor.sampleMeaningfulRgb(data);
+    return FarbblickColor.samplePointRgb(data);
   }
 
   function updateZoomLoupe() {
     const src = activeDisplaySource();
     const pt = probeToImage(src.naturalW, src.naturalH, src.fit);
-    if (!pt) return;
+    if (!pt) {
+      clearZoomCanvas();
+      return;
+    }
 
-    const loupeCss = crosshair.offsetWidth || 88;
+    const loupeCss = zoomCanvas.offsetWidth || Math.max(1, (crosshair.offsetWidth || 88) - 6);
     const srcDisp = loupeCss / LOUPE_ZOOM;
     const srcPx = Math.max(4, srcDisp / (pt.layoutScale * viewScale));
     const half = srcPx / 2;
-    let sx = pt.ix - half;
-    let sy = pt.iy - half;
-    sx = Math.min(src.naturalW - srcPx, Math.max(0, sx));
-    sy = Math.min(src.naturalH - srcPx, Math.max(0, sy));
+    const sx0 = pt.ix - half;
+    const sy0 = pt.iy - half;
+
+    const csx0 = Math.max(0, sx0);
+    const csy0 = Math.max(0, sy0);
+    const csx1 = Math.min(src.naturalW, sx0 + srcPx);
+    const csy1 = Math.min(src.naturalH, sy0 + srcPx);
 
     const Z = zoomCanvas.width;
+    zctx.fillStyle = "#04091b";
+    zctx.fillRect(0, 0, Z, Z);
+    if (csx1 <= csx0 || csy1 <= csy0) return;
+
+    const dx = ((csx0 - sx0) / srcPx) * Z;
+    const dy = ((csy0 - sy0) / srcPx) * Z;
+    const dw = ((csx1 - csx0) / srcPx) * Z;
+    const dh = ((csy1 - csy0) / srcPx) * Z;
     zctx.imageSmoothingEnabled = true;
-    zctx.drawImage(src.el, sx, sy, srcPx, srcPx, 0, 0, Z, Z);
+    zctx.drawImage(src.el, csx0, csy0, csx1 - csx0, csy1 - csy0, dx, dy, dw, dh);
   }
 
   function colorDistance(a, b) {
@@ -747,13 +765,14 @@
   }
 
   function tick() {
-    const avg = sampleFromSource(namingSource());
-    if (avg) {
-      const named = FarbblickColor.nameColor(avg.r, avg.g, avg.b);
-      named._r = avg.r;
-      named._g = avg.g;
-      named._b = avg.b;
-      if (colorDistance(avg, lastRgb) > STABLE_DELTA || named.name !== currentName) {
+    const rgb = sampleFromSource(namingSource());
+    if (rgb) {
+      const named = FarbblickColor.nameColor(rgb.r, rgb.g, rgb.b);
+      named._r = rgb.r;
+      named._g = rgb.g;
+      named._b = rgb.b;
+      const threshold = mode === "photo" ? 0 : STABLE_DELTA;
+      if (colorDistance(rgb, lastRgb) > threshold || named.name !== currentName) {
         applyNamedColor(named);
       }
     }
@@ -918,14 +937,15 @@
         return;
       }
       startSampling();
-      const avg = sampleFromSource(namingSource());
-      if (avg) {
-        const named = FarbblickColor.nameColor(avg.r, avg.g, avg.b);
-        named._r = avg.r;
-        named._g = avg.g;
-        named._b = avg.b;
+      const rgb = sampleFromSource(namingSource());
+      if (rgb) {
+        const named = FarbblickColor.nameColor(rgb.r, rgb.g, rgb.b);
+        named._r = rgb.r;
+        named._g = rgb.g;
+        named._b = rgb.b;
         applyNamedColor(named);
       }
+      updateZoomLoupe();
     };
 
     if (sourceEl.complete && sourceEl.naturalWidth) {

@@ -134,103 +134,17 @@
     return { name, category, hex, hsl };
   }
 
-  function averageRgb(data) {
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    const pixels = data.length / 4;
-    for (let i = 0; i < data.length; i += 4) {
-      r += data[i];
-      g += data[i + 1];
-      b += data[i + 2];
-    }
-    return {
-      r: r / pixels,
-      g: g / pixels,
-      b: b / pixels,
-    };
-  }
-
   /**
-   * Crosshair probe: prefer printed ink or chromatic marks over paper/AA.
-   * A plain window average on thin black text reads as gray; this keeps the
-   * darkest ink cluster (or strongest chroma) when present under the probe.
+   * Read the exact RGB pixel at the small white center point (no area averaging).
    */
-  function sampleMeaningfulRgb(data) {
-    const pixels = data.length / 4;
-    if (!pixels) return { r: 0, g: 0, b: 0 };
-    if (pixels <= 4) return averageRgb(data);
-
-    const list = new Array(pixels);
-    let sumY = 0;
-    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const y = luminance(r, g, b);
-      const hsl = rgbToHsl(r, g, b);
-      list[p] = { r, g, b, y, s: hsl.s, l: hsl.l };
-      sumY += y;
+  function samplePointRgb(data) {
+    if (!data || data.length < 3) return { r: 0, g: 0, b: 0 };
+    const pixels = Math.floor(data.length / 4);
+    if (pixels <= 1) {
+      return { r: data[0], g: data[1], b: data[2] };
     }
-
-    // Local paper ≈ brightest quartile median (robust to a few speculars).
-    const byY = list.slice().sort((a, b) => b.y - a.y);
-    const brightN = Math.max(1, Math.ceil(pixels * 0.25));
-    const paperY = byY[Math.floor(brightN / 2)].y;
-    const meanY = sumY / pixels;
-
-    const ink = [];
-    const chroma = [];
-    for (let p = 0; p < pixels; p += 1) {
-      const px = list[p];
-      const inkGap = paperY - px.y;
-      const range = Math.max(px.r, px.g, px.b) - Math.min(px.r, px.g, px.b);
-      // Printed / pen ink: clearly darker than local paper. Warm phone lighting
-      // can lift HSL saturation on black print — trust low RGB range instead.
-      if (
-        inkGap >= 24 &&
-        px.y <= Math.min(120, paperY - 24) &&
-        (range <= 48 || px.s <= 30 || px.y <= 85)
-      ) {
-        ink.push(px);
-      }
-      // Marker / highlighter / colored pencil under the probe.
-      if (px.s >= 16 && range >= 28 && px.l >= 10 && px.l <= 92 && inkGap >= 6) {
-        chroma.push(px);
-      }
-    }
-
-    function meanOf(arr) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let i = 0; i < arr.length; i += 1) {
-        r += arr[i].r;
-        g += arr[i].g;
-        b += arr[i].b;
-      }
-      return { r: r / arr.length, g: g / arr.length, b: b / arr.length };
-    }
-
-    // Prefer ink when a meaningful dark cluster exists (not just one AA pixel).
-    if (ink.length >= Math.max(2, Math.ceil(pixels * 0.08))) {
-      ink.sort((a, b) => a.y - b.y);
-      const take = Math.max(2, Math.ceil(ink.length * 0.55));
-      return meanOf(ink.slice(0, take));
-    }
-
-    if (chroma.length >= Math.max(2, Math.ceil(pixels * 0.1))) {
-      chroma.sort((a, b) => b.s - a.s || a.y - b.y);
-      const take = Math.max(2, Math.ceil(chroma.length * 0.45));
-      return meanOf(chroma.slice(0, take));
-    }
-
-    // No clear mark: slight center bias via darker-half mean if mixed, else full avg.
-    if (meanY < paperY - 10) {
-      byY.sort((a, b) => a.y - b.y);
-      return meanOf(byY.slice(0, Math.max(2, Math.ceil(pixels * 0.4))));
-    }
-    return averageRgb(data);
+    const center = Math.floor(pixels / 2) * 4;
+    return { r: data[center], g: data[center + 1], b: data[center + 2] };
   }
 
   function hslToRgb(h, s, l) {
@@ -1451,8 +1365,7 @@
     rgbToHex,
     rgbToHsl,
     hslToRgb,
-    averageRgb,
-    sampleMeaningfulRgb,
+    samplePointRgb,
     remapForRedGreen,
     remapThorough,
     detectWorksheet,
