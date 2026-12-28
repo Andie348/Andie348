@@ -202,6 +202,11 @@ body {
   object-fit: contain;
 }
 
+/* Camera captures keep the live preview's framing so the photo fills the view. */
+#still[data-fit="cover"] {
+  object-fit: cover;
+}
+
 #video[hidden],
 #liveCvd[hidden],
 #still[hidden],

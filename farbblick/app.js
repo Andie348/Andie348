@@ -120,6 +120,7 @@
   let remappedLabelsKey = null;
   let remappedPreload = null;
   let savedStillUrl = null;
+  let stillFit = "contain";
   let cvdActive = false;
   let sheetHits = 0;
   let sheetHintVisible = false;
@@ -586,6 +587,11 @@
   function clearObjectUrl() {
     revokeBlobUrl(objectUrl, [originalStillUrl, remappedStillUrl, savedStillUrl]);
     objectUrl = null;
+  }
+
+  function setStillFit(fit) {
+    stillFit = fit === "cover" ? "cover" : "contain";
+    still.dataset.fit = stillFit;
   }
 
   function setSavedStillUrl(nextUrl) {
@@ -1328,7 +1334,7 @@
         el: still,
         naturalW: still.naturalWidth,
         naturalH: still.naturalHeight,
-        fit: "contain",
+        fit: stillFit,
       };
     }
     if (cvdActive && !liveCvd.hidden && liveCvd.width) {
@@ -1354,7 +1360,7 @@
         el: originalStill,
         naturalW: originalStill.naturalWidth,
         naturalH: originalStill.naturalHeight,
-        fit: "contain",
+        fit: stillFit,
       };
     }
     if (cvdActive && mode === "live" && video.videoWidth) {
@@ -1704,6 +1710,7 @@
         originalStill.src = nextUrl;
         setSavedStillUrl(nextUrl);
         objectUrl = nextUrl;
+        setStillFit("cover");
         still.src = nextUrl;
         pendingThorough = wantThorough || wasCvdActive || pendingThorough;
         enterPhotoMode(still, { preserveView: false });
@@ -1737,6 +1744,7 @@
     originalStill.src = nextUrl;
     setSavedStillUrl(nextUrl);
     objectUrl = nextUrl;
+    setStillFit("contain");
     still.src = objectUrl;
     enterPhotoMode(still, { preserveView: false });
   }
