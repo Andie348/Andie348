@@ -121,6 +121,9 @@
   let remappedPreload = null;
   let savedStillUrl = null;
   let stillFit = "contain";
+  let heldStill = false;
+  let cameraStartId = 0;
+  let stillLoadId = 0;
   let cvdActive = false;
   let sheetHits = 0;
   let sheetHintVisible = false;
@@ -209,6 +212,7 @@
   }
 
   function showPermission(message) {
+    releaseHeldStill();
     loadingEl.hidden = true;
     photoEmptyEl.hidden = true;
     permissionEl.hidden = false;
@@ -592,6 +596,57 @@
   function setStillFit(fit) {
     stillFit = fit === "cover" ? "cover" : "contain";
     still.dataset.fit = stillFit;
+  }
+
+  // Foto -> Live keeps the last photo on top of the starting camera until its first
+  // frame is painted, so the switch never flashes the empty navy viewfinder.
+  function releaseHeldStill() {
+    if (!heldStill) return;
+    heldStill = false;
+    still.hidden = true;
+    still.removeAttribute("src");
+    clearObjectUrl();
+  }
+
+  function waitForVideoFrame(timeoutMs) {
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      timer = window.setTimeout(finish, timeoutMs);
+      if (typeof video.requestVideoFrameCallback === "function") {
+        video.requestVideoFrameCallback(() => requestAnimationFrame(finish));
+        return;
+      }
+      const check = () => {
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          requestAnimationFrame(() => requestAnimationFrame(finish));
+        } else {
+          video.addEventListener("loadeddata", check, { once: true });
+        }
+      };
+      check();
+    });
+  }
+
+  function whenImageReady(img) {
+    const loaded = () => img.complete && img.naturalWidth > 0;
+    if (typeof img.decode === "function") {
+      return img.decode().then(() => true, () => loaded());
+    }
+    return new Promise((resolve) => {
+      if (img.complete) {
+        resolve(img.naturalWidth > 0);
+        return;
+      }
+      img.addEventListener("load", () => resolve(true), { once: true });
+      img.addEventListener("error", () => resolve(false), { once: true });
+    });
   }
 
   function setSavedStillUrl(nextUrl) {
@@ -1500,8 +1555,11 @@
   async function startCamera(opts) {
     const resumeCvd = !!(opts && opts.resumeCvd);
     const keepCrosshair = !!(opts && opts.keepCrosshair);
+    const startId = ++cameraStartId;
+    const holdStill = !still.hidden && still.complete && still.naturalWidth > 0;
 
     mode = "live";
+    stillLoadId += 1;
     resetCvdState();
     resetViewTransform();
     if (!keepCrosshair) centerCrosshair();
@@ -1510,16 +1568,23 @@
     needsCameraRestart = false;
     stopSheetWatch();
     hideTorchHint();
-    still.hidden = true;
-    still.removeAttribute("src");
-    clearObjectUrl();
+    still.onload = null;
+    still.onerror = null;
+    if (holdStill) {
+      heldStill = true;
+    } else {
+      heldStill = false;
+      still.hidden = true;
+      still.removeAttribute("src");
+      clearObjectUrl();
+      clearZoomCanvas();
+    }
     liveCvd.hidden = true;
     video.hidden = false;
-    loadingEl.hidden = false;
+    loadingEl.hidden = holdStill;
     permissionEl.hidden = true;
     photoEmptyEl.hidden = true;
     processingEl.hidden = true;
-    clearZoomCanvas();
     updateModeUi();
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1561,14 +1626,22 @@
     ];
 
     let lastError = null;
+    let nextStream = null;
     for (const constraints of attempts) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        nextStream = await navigator.mediaDevices.getUserMedia(constraints);
         break;
       } catch (err) {
         lastError = err;
       }
     }
+
+    // A newer startCamera() owns the view now; drop this one's camera.
+    if (startId !== cameraStartId) {
+      if (nextStream) nextStream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    stream = nextStream;
 
     if (!stream) {
       const name = lastError && lastError.name;
@@ -1610,7 +1683,10 @@
     } catch (_) {
       /* muted autoplay */
     }
+    await waitForVideoFrame(1500);
+    if (startId !== cameraStartId || mode !== "live") return;
 
+    releaseHeldStill();
     hideOverlays();
     updateModeUi();
     startSampling();
@@ -1623,6 +1699,7 @@
 
   function enterEmptyPhotoMode() {
     mode = "photo";
+    heldStill = false;
     resetCvdState();
     resetViewTransform();
     centerCrosshair();
@@ -1643,6 +1720,7 @@
   function enterPhotoMode(sourceEl, opts) {
     const preserveView = !!(opts && opts.preserveView);
     mode = "photo";
+    heldStill = false;
     if (!preserveView) {
       resetViewTransform();
       centerCrosshair();
@@ -1693,17 +1771,22 @@
     }
 
     const wasCvdActive = cvdActive;
+    const loadId = ++stillLoadId;
     hideSheetHint();
     const snap = document.createElement("canvas");
     snap.width = vw;
     snap.height = vh;
     snap.getContext("2d").drawImage(video, 0, 0, vw, vh);
+    // Freeze the preview on the captured moment while the photo encodes and decodes.
+    video.pause();
 
-    resetCvdState();
-    clearObjectUrl();
+    const isCurrent = () => loadId === stillLoadId && mode === "live";
 
     canvasToBlob(snap, 0.94)
       .then((blob) => {
+        if (!isCurrent()) return;
+        resetCvdState();
+        clearObjectUrl();
         const nextUrl = URL.createObjectURL(blob);
         originalStillBlob = blob;
         originalStillUrl = nextUrl;
@@ -1711,11 +1794,21 @@
         setSavedStillUrl(nextUrl);
         objectUrl = nextUrl;
         setStillFit("cover");
+        heldStill = false;
+        still.hidden = true;
+        still.onload = null;
+        still.onerror = null;
         still.src = nextUrl;
-        pendingThorough = wantThorough || wasCvdActive || pendingThorough;
-        enterPhotoMode(still, { preserveView: false });
+        return whenImageReady(still).then((ok) => {
+          if (!isCurrent()) return;
+          if (!ok) throw new Error("still decode failed");
+          pendingThorough = wantThorough || wasCvdActive || pendingThorough;
+          enterPhotoMode(still, { preserveView: false });
+        });
       })
       .catch(() => {
+        if (!isCurrent()) return;
+        video.play().catch(() => {});
         showTorchHint("Foto konnte nicht aufgenommen werden.");
       });
   }
@@ -1744,9 +1837,24 @@
     originalStill.src = nextUrl;
     setSavedStillUrl(nextUrl);
     objectUrl = nextUrl;
-    setStillFit("contain");
+    const loadId = ++stillLoadId;
+    heldStill = false;
+    still.onload = null;
+    still.onerror = null;
+    // A visible still keeps painting its current image until the new one decodes.
     still.src = objectUrl;
-    enterPhotoMode(still, { preserveView: false });
+    whenImageReady(still).then((ok) => {
+      if (loadId !== stillLoadId) return;
+      if (!ok) {
+        pendingThorough = false;
+        setSavedStillUrl(null);
+        enterEmptyPhotoMode();
+        showTorchHint("Das Bild konnte nicht geladen werden. Bitte ein anderes Foto wählen.");
+        return;
+      }
+      setStillFit("contain");
+      enterPhotoMode(still, { preserveView: false });
+    });
   }
 
   function pointerToNorm(clientX, clientY) {
