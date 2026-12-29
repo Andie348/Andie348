@@ -221,10 +221,56 @@
     return imageData;
   }
 
+  const COLOR_ADJECTIVE = {
+    Schwarz: { m: "schwarzer", n: "schwarzes" },
+    Weiß: { m: "weißer", n: "weißes" },
+    Grau: { m: "grauer", n: "graues" },
+    Dunkelgrau: { m: "dunkelgrauer", n: "dunkelgraues" },
+    Hellgrau: { m: "hellgrauer", n: "hellgraues" },
+    Braun: { m: "brauner", n: "braunes" },
+    Beige: { m: "beiger", n: "beiges" },
+    Rosa: { m: "rosa", n: "rosa" },
+    Magenta: { m: "magentafarbener", n: "magentafarbenes" },
+    Rot: { m: "roter", n: "rotes" },
+    Dunkelrot: { m: "dunkelroter", n: "dunkelrotes" },
+    Hellrot: { m: "hellroter", n: "hellrotes" },
+    Orange: { m: "oranger", n: "oranges" },
+    Gelb: { m: "gelber", n: "gelbes" },
+    Creme: { m: "cremefarbener", n: "cremefarbenes" },
+    Gelbgrün: { m: "gelbgrüner", n: "gelbgrünes" },
+    Grün: { m: "grüner", n: "grünes" },
+    Dunkelgrün: { m: "dunkelgrüner", n: "dunkelgrünes" },
+    Hellgrün: { m: "hellgrüner", n: "hellgrünes" },
+    Türkis: { m: "türkiser", n: "türkises" },
+    Cyan: { m: "cyanfarbener", n: "cyanfarbenes" },
+    Blau: { m: "blauer", n: "blaues" },
+    Dunkelblau: { m: "dunkelblauer", n: "dunkelblaues" },
+    Hellblau: { m: "hellblauer", n: "hellblaues" },
+    Lila: { m: "lila", n: "lila" },
+    Violett: { m: "violetter", n: "violettes" },
+  };
+
+  function capitalizePhrase(text) {
+    if (!text) return text;
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function colorAdjective(colorName, gender) {
+    const entry = COLOR_ADJECTIVE[colorName];
+    if (entry) return entry[gender] || entry.m;
+    const stem = String(colorName || "grau").toLowerCase();
+    return gender === "n" ? `${stem}es` : `${stem}er`;
+  }
+
+  function materialPhrase(colorName, noun, gender) {
+    return capitalizePhrase(`${colorAdjective(colorName, gender)} ${noun}`);
+  }
+
   /**
    * Smart neighborhood naming around the white point.
    * Uses the dominant surface color, ignores glare and single outliers,
    * and names materials and reflective surfaces from texture, highlights and shading.
+   * Material names include the surface color with German adjective agreement.
    */
   function analyzeSmartPatch(imageData) {
     const w = imageData && imageData.width;
@@ -414,21 +460,21 @@
     if (metallic) {
       named.appearance = "metallic";
       named.category = "Glänzend";
-      if (goldish && !neutralBody) named.name = "Glänzend goldfarben";
-      else if (copperish && !neutralBody) named.name = "Glänzend kupferfarben";
-      else named.name = "Glänzend metallfarben";
+      if (goldish && !neutralBody) named.name = "Goldfarbenes glänzendes Metall";
+      else if (copperish && !neutralBody) named.name = "Kupferfarbenes glänzendes Metall";
+      else named.name = materialPhrase(named.name, "glänzendes Metall", "n");
     } else if (wood) {
       named.appearance = "wood";
       named.category = "Material";
-      named.name = "Holz";
+      named.name = materialPhrase(named.name, "Holz", "n");
     } else if (marble) {
       named.appearance = "marble";
       named.category = "Material";
-      named.name = "Marmor";
+      named.name = materialPhrase(named.name, "Marmor", "m");
     } else if (stone) {
       named.appearance = "stone";
       named.category = "Material";
-      named.name = "Stein";
+      named.name = materialPhrase(named.name, "Stein", "m");
     } else if (
       glossyChromatic &&
       named.name !== "Schwarz" &&
