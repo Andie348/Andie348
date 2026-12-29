@@ -309,6 +309,18 @@ body {
   text-shadow: 0 1px 12px rgba(2, 6, 20, 0.55);
 }
 
+.brand-version {
+  margin: 0;
+  font-family: var(--font-brand);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  color: var(--text-main);
+  text-shadow: 0 1px 12px rgba(2, 6, 20, 0.55);
+  white-space: nowrap;
+}
+
 .glass-btn {
   min-height: var(--tap);
   min-width: 0;

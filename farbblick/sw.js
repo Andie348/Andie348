@@ -1,8 +1,10 @@
-const CACHE_NAME = "colorful-v7";
+importScripts("./version.js");
+const CACHE_NAME = COLORFUL_CACHE_NAME;
 const PRECACHE_URLS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./version.js",
   "./color.js",
   "./app.js",
   "./cvd-worker.js",

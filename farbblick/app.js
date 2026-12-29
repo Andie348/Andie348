@@ -19,6 +19,7 @@
   const copyBadge = document.getElementById("copyBadge");
   const speakBtn = document.getElementById("speakBtn");
   const srAnnounce = document.getElementById("srAnnounce");
+  const appVersionEl = document.getElementById("appVersion");
   const colorNameEl = document.getElementById("colorName");
   const colorHexEl = document.getElementById("colorHex");
   const colorCategoryEl = document.getElementById("colorCategory");
@@ -61,6 +62,11 @@
   const smartColorToggle = document.getElementById("smartColorToggle");
   const optionsWbBtn = document.getElementById("optionsWbBtn");
   const optionsWbHint = document.getElementById("optionsWbHint");
+
+
+  if (appVersionEl && typeof COLORFUL_CACHE_NAME === "string") {
+    appVersionEl.textContent = COLORFUL_CACHE_NAME.replace(/^colorful-/, "");
+  }
 
   const SAMPLE = 1;
   const SMART_PATCH_MIN = 25;
