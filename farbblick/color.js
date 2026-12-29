@@ -203,6 +203,180 @@
     return { r: data[center], g: data[center + 1], b: data[center + 2] };
   }
 
+  function medianValue(values) {
+    if (!values.length) return 0;
+    const sorted = values.slice().sort((a, b) => a - b);
+    return sorted[(sorted.length / 2) | 0];
+  }
+
+  function applyWhiteBalanceToImageData(imageData, wb) {
+    if (!imageData || !wb) return imageData;
+    const data = imageData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = applyWhiteBalance({ r: data[i], g: data[i + 1], b: data[i + 2] }, wb);
+      data[i] = rgb.r;
+      data[i + 1] = rgb.g;
+      data[i + 2] = rgb.b;
+    }
+    return imageData;
+  }
+
+  /**
+   * Smart neighborhood naming around the white point.
+   * Uses the dominant surface color, ignores glare and single outliers,
+   * and names reflective surfaces from highlights, shading and speculars.
+   */
+  function analyzeSmartPatch(imageData) {
+    const w = imageData && imageData.width;
+    const h = imageData && imageData.height;
+    const data = imageData && imageData.data;
+    const n = w && h ? w * h : 0;
+    if (!data || n <= 1) {
+      const rgb = samplePointRgb(data);
+      const named = nameColor(rgb.r, rgb.g, rgb.b);
+      named._r = rgb.r;
+      named._g = rgb.g;
+      named._b = rgb.b;
+      named.appearance = "point";
+      return named;
+    }
+
+    const px = new Array(n);
+    const ys = new Array(n);
+    for (let p = 0; p < n; p += 1) {
+      const i = p * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const y = luminance(r, g, b);
+      px[p] = { r, g, b, y, range: Math.max(r, g, b) - Math.min(r, g, b) };
+      ys[p] = y;
+    }
+
+    const ySorted = ys.slice().sort((a, b) => a - b);
+    const medianY = ySorted[(n / 2) | 0];
+    const p10 = ySorted[Math.max(0, Math.floor(n * 0.1))];
+    const p40 = ySorted[Math.max(0, Math.floor(n * 0.4))];
+    const p90 = ySorted[Math.min(n - 1, Math.floor(n * 0.9))];
+    const yRange = ySorted[n - 1] - ySorted[0];
+    // Use a lower luminance anchor so a glare-heavy patch does not treat
+    // the highlight itself as the typical surface.
+    const glareAnchor = Math.min(medianY, p40 + 8);
+
+    function isGlare(p) {
+      if (p.y >= 246 && p.range <= 30) return true;
+      if (p.y >= 210 && p.y >= glareAnchor + 42 && p.range <= 42) return true;
+      if (p.y >= glareAnchor + 54 && p.range <= 36) return true;
+      return false;
+    }
+
+    let body = [];
+    for (let p = 0; p < n; p += 1) {
+      if (!isGlare(px[p])) body.push(px[p]);
+    }
+    if (body.length < Math.max(8, n * 0.28)) body = px.slice();
+
+    const medR = medianValue(body.map((p) => p.r));
+    const medG = medianValue(body.map((p) => p.g));
+    const medB = medianValue(body.map((p) => p.b));
+    const inliers = body.filter(
+      (p) => Math.abs(p.r - medR) + Math.abs(p.g - medG) + Math.abs(p.b - medB) <= 84
+    );
+    const surface = inliers.length >= Math.max(8, body.length * 0.42) ? inliers : body;
+    const rgb = {
+      r: Math.round(medianValue(surface.map((p) => p.r))),
+      g: Math.round(medianValue(surface.map((p) => p.g))),
+      b: Math.round(medianValue(surface.map((p) => p.b))),
+    };
+
+    const surfY = luminance(rgb.r, rgb.g, rgb.b);
+    const surfRange = Math.max(rgb.r, rgb.g, rgb.b) - Math.min(rgb.r, rgb.g, rgb.b);
+    const surfHsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+
+    let highlight = 0;
+    let ySum = 0;
+    let ySq = 0;
+    for (let i = 0; i < n; i += 1) {
+      const p = px[i];
+      ySum += p.y;
+      ySq += p.y * p.y;
+      if (isGlare(p) || (p.y >= surfY + 36 && p.y >= 168 && p.range <= Math.max(48, surfRange + 22))) {
+        highlight += 1;
+      }
+    }
+    const meanY = ySum / n;
+    const stdY = Math.sqrt(Math.max(0, ySq / n - meanY * meanY));
+
+    const highlightFrac = highlight / n;
+    const spread = p90 - p10;
+
+    const goldish =
+      surfHsl.h >= 32 &&
+      surfHsl.h <= 70 &&
+      surfHsl.s >= 16 &&
+      surfHsl.s <= 68 &&
+      surfRange >= 22 &&
+      surfY >= 48 &&
+      surfY <= 190;
+    const copperish =
+      (surfHsl.h < 34 || surfHsl.h >= 348) &&
+      surfHsl.s >= 18 &&
+      surfHsl.s <= 58 &&
+      surfRange >= 24 &&
+      surfRange <= 96 &&
+      surfY >= 28 &&
+      surfY < 70;
+    const neutralBody = surfHsl.s <= 24 || surfRange <= 38;
+    const paperLike = surfY >= 214 && yRange <= 48;
+    const metallic =
+      (neutralBody || goldish || copperish) &&
+      !paperLike &&
+      surfY >= 32 &&
+      surfY <= 208 &&
+      yRange >= 48 &&
+      spread >= 30 &&
+      stdY >= 12 &&
+      highlightFrac >= 0.025 &&
+      highlightFrac <= 0.48;
+
+    const glossyChromatic =
+      !neutralBody &&
+      !goldish &&
+      !copperish &&
+      surfHsl.s >= 24 &&
+      yRange >= 44 &&
+      highlightFrac >= 0.025 &&
+      highlightFrac <= 0.32 &&
+      stdY >= 12;
+
+    const named = nameColor(rgb.r, rgb.g, rgb.b);
+    named._r = rgb.r;
+    named._g = rgb.g;
+    named._b = rgb.b;
+    named.appearance = "flat";
+
+    if (metallic) {
+      named.appearance = "metallic";
+      named.category = "Glänzend";
+      if (goldish && !neutralBody) named.name = "Glänzend goldfarben";
+      else if (copperish && !neutralBody) named.name = "Glänzend kupferfarben";
+      else named.name = "Glänzend metallfarben";
+    } else if (
+      glossyChromatic &&
+      named.name !== "Schwarz" &&
+      named.name !== "Weiß" &&
+      named.name !== "Grau" &&
+      named.name !== "Dunkelgrau" &&
+      named.name !== "Hellgrau"
+    ) {
+      named.appearance = "glossy";
+      named.category = "Glänzend";
+      named.name = `Glänzend ${named.name.charAt(0).toLowerCase()}${named.name.slice(1)}`;
+    }
+
+    return named;
+  }
+
   function hslToRgb(h, s, l) {
     h = ((h % 360) + 360) % 360;
     s = clamp(s, 0, 100) / 100;
@@ -1543,6 +1717,8 @@
     rgbToHsl,
     hslToRgb,
     samplePointRgb,
+    analyzeSmartPatch,
+    applyWhiteBalanceToImageData,
     remapForRedGreen,
     remapThorough,
     detectWorksheet,

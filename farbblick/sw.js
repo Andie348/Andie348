@@ -1,4 +1,4 @@
-const CACHE_NAME = "colorful-v4";
+const CACHE_NAME = "colorful-v5";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

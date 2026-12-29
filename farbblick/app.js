@@ -58,10 +58,13 @@
   const sketchLabelsToggle = document.getElementById("sketchLabelsToggle");
   const voiceToggle = document.getElementById("voiceToggle");
   const voiceHint = document.getElementById("voiceHint");
+  const smartColorToggle = document.getElementById("smartColorToggle");
   const optionsWbBtn = document.getElementById("optionsWbBtn");
   const optionsWbHint = document.getElementById("optionsWbHint");
 
   const SAMPLE = 1;
+  const SMART_PATCH_MIN = 25;
+  const SMART_PATCH_MAX = 81;
   const STABLE_DELTA = 14;
   const LOUPE_ZOOM = 2;
   const MIN_SCALE = 1;
@@ -77,6 +80,7 @@
   const SKETCH_LABELS_KEY = "colorful.sketchLabels";
   const LEGACY_SKETCH_LABELS_KEY = "farbblick.sketchLabels";
   const VOICE_KEY = "colorful.voiceEnabled";
+  const SMART_COLOR_KEY = "colorful.smartColor";
   const TORCH_HINT_MS = 3500;
   const COPY_BADGE_MS = 1800;
   const SPEECH_DEBOUNCE_MS = 480;
@@ -138,6 +142,7 @@
   let liveSheetFrame = 0;
   let sketchLabelsEnabled = true;
   let voiceEnabled = false;
+  let smartColorEnabled = false;
   let speechTimer = 0;
   let lastSpokenName = "";
   let srTimer = 0;
@@ -774,6 +779,30 @@
     } catch (_) {
       /* private mode */
     }
+  }
+
+  // Smart neighborhood naming stays off by default; point mode remains the 1×1 measurement.
+  function readSmartColorPref() {
+    try {
+      const raw = localStorage.getItem(SMART_COLOR_KEY);
+      if (raw === null) return false;
+      return raw === "1" || raw === "true";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function writeSmartColorPref(on) {
+    try {
+      localStorage.setItem(SMART_COLOR_KEY, on ? "1" : "0");
+    } catch (_) {
+      /* private mode */
+    }
+  }
+
+  function setSmartColorUi(on) {
+    smartColorEnabled = !!on;
+    smartColorToggle.setAttribute("aria-checked", smartColorEnabled ? "true" : "false");
   }
 
   function setVoiceUi(on) {
@@ -1475,6 +1504,38 @@
     return FarbblickColor.samplePointRgb(data);
   }
 
+  function smartPatchSize(src) {
+    const minSide = Math.min(src.naturalW, src.naturalH);
+    let size = Math.round(minSide * 0.07);
+    if (size % 2 === 0) size += 1;
+    size = Math.min(SMART_PATCH_MAX, Math.max(SMART_PATCH_MIN, size));
+    size = Math.min(size, src.naturalW, src.naturalH);
+    if (size % 2 === 0) size -= 1;
+    return Math.max(1, size);
+  }
+
+  function sampleSmartFromSource(src) {
+    const pt = probeToImage(src.naturalW, src.naturalH, src.fit);
+    if (!pt) return null;
+
+    const size = smartPatchSize(src);
+    const half = (size / 2) | 0;
+    const sx = Math.min(src.naturalW - size, Math.max(0, Math.floor(pt.ix) - half));
+    const sy = Math.min(src.naturalH - size, Math.max(0, Math.floor(pt.iy) - half));
+
+    if (canvas.width !== size || canvas.height !== size) {
+      canvas.width = size;
+      canvas.height = size;
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#04091b";
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(src.el, sx, sy, size, size, 0, 0, size, size);
+    const imageData = ctx.getImageData(0, 0, size, size);
+    FarbblickColor.applyWhiteBalanceToImageData(imageData, whiteBalance);
+    return FarbblickColor.analyzeSmartPatch(imageData);
+  }
+
   function updateZoomLoupe() {
     const src = activeDisplaySource();
     const pt = probeToImage(src.naturalW, src.naturalH, src.fit);
@@ -1514,13 +1575,24 @@
 
   function sampleAndUpdateNow(opts) {
     const force = !!(opts && opts.force);
-    const raw = sampleFromSource(namingSource());
-    if (!raw) return null;
-    const rgb = FarbblickColor.applyWhiteBalance(raw, whiteBalance);
-    const named = FarbblickColor.nameColor(rgb.r, rgb.g, rgb.b);
-    named._r = rgb.r;
-    named._g = rgb.g;
-    named._b = rgb.b;
+    const src = namingSource();
+    let named;
+    let rgb;
+
+    if (smartColorEnabled) {
+      named = sampleSmartFromSource(src);
+      if (!named) return null;
+      rgb = { r: named._r, g: named._g, b: named._b };
+    } else {
+      const raw = sampleFromSource(src);
+      if (!raw) return null;
+      rgb = FarbblickColor.applyWhiteBalance(raw, whiteBalance);
+      named = FarbblickColor.nameColor(rgb.r, rgb.g, rgb.b);
+      named._r = rgb.r;
+      named._g = rgb.g;
+      named._b = rgb.b;
+    }
+
     const threshold = force || mode === "photo" ? 0 : STABLE_DELTA;
     if (force || colorDistance(rgb, lastRgb) > threshold || named.name !== currentName) {
       applyNamedColor(named);
@@ -2214,6 +2286,13 @@
     }
   });
 
+  smartColorToggle.addEventListener("click", () => {
+    const next = !smartColorEnabled;
+    setSmartColorUi(next);
+    writeSmartColorPref(next);
+    sampleAndUpdateNow({ force: true });
+  });
+
   voiceToggle.addEventListener("click", () => {
     if (!speechSupported) return;
     const next = !voiceEnabled;
@@ -2236,6 +2315,7 @@
 
   setSketchLabelsUi(readSketchLabelsPref());
   setVoiceUi(readVoicePref());
+  setSmartColorUi(readSmartColorPref());
   updateWhiteBalanceUi();
   clearZoomCanvas();
   centerCrosshair();
