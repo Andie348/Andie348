@@ -224,7 +224,7 @@
   /**
    * Smart neighborhood naming around the white point.
    * Uses the dominant surface color, ignores glare and single outliers,
-   * and names reflective surfaces from highlights, shading and speculars.
+   * and names materials and reflective surfaces from texture, highlights and shading.
    */
   function analyzeSmartPatch(imageData) {
     const w = imageData && imageData.width;
@@ -355,12 +355,80 @@
     named._b = rgb.b;
     named.appearance = "flat";
 
+    let gx = 0;
+    let gy = 0;
+    let lap = 0;
+    let texN = 0;
+    let dark = 0;
+    const veinCut = meanY - Math.max(10, stdY * 0.85);
+    for (let y = 1; y < h - 1; y += 1) {
+      for (let x = 1; x < w - 1; x += 1) {
+        const i = y * w + x;
+        const c = px[i].y;
+        gx += Math.abs(c - px[i + 1].y);
+        gy += Math.abs(c - px[i + w].y);
+        lap += Math.abs(4 * c - px[i - 1].y - px[i + 1].y - px[i - w].y - px[i + w].y);
+        texN += 1;
+        if (c < veinCut) dark += 1;
+      }
+    }
+    const meanGx = texN ? gx / texN : 0;
+    const meanGy = texN ? gy / texN : 0;
+    const aniso = Math.max(meanGx, meanGy) / Math.max(0.35, Math.min(meanGx, meanGy));
+    const meanLap = texN ? lap / texN : 0;
+    const darkFrac = dark / n;
+    const texEnergy = meanGx + meanGy;
+
+    const warmWood =
+      surfHsl.h >= 16 &&
+      surfHsl.h <= 52 &&
+      surfHsl.s >= 18 &&
+      surfRange >= 22 &&
+      surfY >= 48 &&
+      surfY <= 190;
+    const wood =
+      warmWood &&
+      stdY >= 8 &&
+      aniso >= 1.45 &&
+      texEnergy >= 3.2 &&
+      meanLap >= 4.5;
+    const marble =
+      surfY >= 168 &&
+      surfHsl.s <= 28 &&
+      surfRange <= 42 &&
+      darkFrac >= 0.035 &&
+      darkFrac <= 0.28 &&
+      stdY >= 7 &&
+      meanLap >= 3.8 &&
+      aniso <= 2.4;
+    const stone =
+      (surfHsl.s <= 22 || surfRange <= 36) &&
+      surfY >= 42 &&
+      surfY <= 175 &&
+      !marble &&
+      stdY >= 9 &&
+      meanLap >= 8 &&
+      aniso <= 1.55 &&
+      texEnergy >= 5.5;
+
     if (metallic) {
       named.appearance = "metallic";
       named.category = "Glänzend";
       if (goldish && !neutralBody) named.name = "Glänzend goldfarben";
       else if (copperish && !neutralBody) named.name = "Glänzend kupferfarben";
       else named.name = "Glänzend metallfarben";
+    } else if (wood) {
+      named.appearance = "wood";
+      named.category = "Material";
+      named.name = "Holz";
+    } else if (marble) {
+      named.appearance = "marble";
+      named.category = "Material";
+      named.name = "Marmor";
+    } else if (stone) {
+      named.appearance = "stone";
+      named.category = "Material";
+      named.name = "Stein";
     } else if (
       glossyChromatic &&
       named.name !== "Schwarz" &&
